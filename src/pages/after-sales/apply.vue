@@ -87,7 +87,10 @@ async function submit() {
     return;
   }
   if (form.description.length < 5) {
-    uni.showToast({ title: "请详细描述问题", icon: "none" });
+    uni.showToast({
+      title: `退款原因至少 5 个字，还需输入 ${5 - form.description.length} 字`,
+      icon: "none",
+    });
     return;
   }
   if (!form.images.length) {
@@ -191,7 +194,11 @@ async function submit() {
         v-model="form.description"
         maxlength="300"
         placeholder="请说明商品出现了什么问题"
-      /><text class="label">问题凭证</text
+      /><text
+        v-if="form.description.length < 5"
+        class="desc-hint"
+        >退款原因至少 5 个字，还需输入 {{ 5 - form.description.length }} 字</text
+      ><text class="label">问题凭证</text
       ><view class="proof"><view v-for="image in form.images" :key="image" class="proof-item"><image :src="api.toAbsoluteUrl(image)" mode="aspectFill" @tap="uni.previewImage({ current: image, urls: form.images.map(api.toAbsoluteUrl) })" /><button :disabled="uploading || submitting" @tap="form.images = form.images.filter(url => url !== image)">移除</button></view></view>
       <ProofImagePicker v-model="form.images" :max="3" :disabled="submitting || !orderLoaded" label="上传问题凭证（至少1张）" @busy="uploading = $event" />
       </view
@@ -421,5 +428,12 @@ async function submit() {
 }
 .ic-pad--r {
   right: 4rpx;
+}
+/* 147 字数不足显式提示：输入区下方实时提示还差几个字 */
+.desc-hint {
+  display: block;
+  margin: -6rpx 0 14rpx 4rpx;
+  color: #d4762c;
+  font-size: 24rpx;
 }
 </style>
