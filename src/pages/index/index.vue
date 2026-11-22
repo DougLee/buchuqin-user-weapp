@@ -3,6 +3,7 @@ import { computed, getCurrentInstance, onUnmounted, ref } from "vue";
 import {
   onLoad,
   onHide,
+  onPullDownRefresh,
   onShareAppMessage,
   onShareTimeline,
   onShow,
@@ -305,6 +306,28 @@ async function loadHome() {
 }
 onShow(loadHome);
 onHide(() => { homeGeneration++; closeHomeOverlays(); });
+// IKX23R 首页下拉刷新：用户主动保底刷新手段
+onPullDownRefresh(async () => {
+  try {
+    await loadHome();
+  } finally {
+    uni.stopPullDownRefresh();
+  }
+});
+// IKX23R 首页停留 60 秒轻轮询：夜宵窗开启/楼长开业后，停留首页的用户
+// 最多 60 秒自动切换（inNightSession 翻转才全量重载，未翻转零请求零渲染）；
+// 仅首页前台时轮询（onShow 启动 / onHide 清除），离开即停不空转
+let statePollTimer: ReturnType<typeof setInterval> | undefined;
+onShow(() => {
+  clearInterval(statePollTimer);
+  statePollTimer = setInterval(async () => {
+    try {
+      const entry = await businessStore.ensureEntry();
+      if ((entry.inNightSession === true) !== nightMode.value) await loadHome();
+    } catch { /* 刷新失败保留当前态，下轮再试 */ }
+  }, 60_000);
+});
+onHide(() => clearInterval(statePollTimer));
 function closeHomeOverlays() {
   giftOpen.value = false; groupOpen.value = false; groupAdOpen.value = false; wheelOpen.value = false;
 }
