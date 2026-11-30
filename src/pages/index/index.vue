@@ -630,6 +630,7 @@ function search() {
       <text class="home-error__hint">请检查网络后重试，购物车已保留</text>
       <button @tap="loadHome">重新加载</button>
     </view>
+    <ParcelEntry v-if="parcelEntryEnabled" />
     <!-- IKU0KH 对齐配送端骨架屏标准：加载态=页内结构骨架（非文案卡） -->
     <view v-show="!homeError">
     <view v-if="homeBlocksError" class="card" style="padding: 16px; margin-bottom: 16px"><text>优惠券暂时加载失败，购物车已保留</text><button @tap="loadHome">重新加载优惠信息</button></view>
@@ -752,7 +753,6 @@ function search() {
         }}</view></view
       ></view
     >
-    <ParcelEntry v-if="parcelEntryEnabled" />
     <!-- 分类横滑条（2026-08-22）：单行展示，左右滑动看更多。
          IKCNRB：可滑动感知——右缘渐隐+「›」指示，滑到最右淡出
          IKDBFT（2026-09-04）：首页分类条下线（道哥），同款移至商品页搜索框下方；
