@@ -1,0 +1,143 @@
+@import "../../styles/theme.scss";
+.parcel-page {
+  padding-bottom: calc(50rpx + env(safe-area-inset-bottom));
+}
+.parcel-card {
+  padding: 26rpx;
+  margin-bottom: 20rpx;
+}
+.parcel-head,
+.parcel-row,
+.parcel-buttons,
+.parcel-nav {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+.parcel-head,
+.parcel-row {
+  justify-content: space-between;
+}
+.parcel-nav,
+.parcel-buttons {
+  flex-wrap: wrap;
+}
+.parcel-title {
+  font-size: 32rpx;
+  font-weight: 800;
+}
+.parcel-section {
+  font-size: 27rpx;
+  font-weight: 750;
+  display: block;
+  margin: 28rpx 0 12rpx;
+}
+.parcel-sub,
+.parcel-note {
+  font-size: 24rpx;
+  color: $muted;
+  display: block;
+}
+.parcel-note {
+  margin-top: 12rpx;
+}
+.parcel-line {
+  display: block;
+  margin: 12rpx 0;
+  word-break: break-all;
+}
+.parcel-badge {
+  font-size: 23rpx;
+  font-weight: bold;
+  background: $primary-soft;
+  color: $primary-dark;
+  padding: 5rpx 16rpx;
+  border-radius: 20rpx;
+}
+.parcel-row {
+  padding: 18rpx 0;
+  border-bottom: 1px solid $line;
+  min-height: 88rpx;
+}
+.parcel-row:last-child {
+  border: 0;
+}
+.parcel-row input,
+.parcel-row picker {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+}
+.parcel-row input {
+  padding: 0 4rpx;
+  height: 76rpx;
+}
+.parcel-chip,
+.parcel-secondary,
+.parcel-danger {
+  font-size: 26rpx;
+  font-weight: 650;
+  line-height: 1.5;
+  min-height: 80rpx;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 28rpx;
+  padding: 15rpx 24rpx;
+}
+.parcel-chip {
+  background: $paper;
+  color: $ink;
+}
+.parcel-chip.active,
+.parcel-secondary {
+  background: $primary-soft;
+  color: $primary-dark;
+}
+.parcel-danger {
+  background: #fff3ea;
+  color: #a23c16;
+}
+.parcel-empty {
+  padding: 48rpx 22rpx;
+  text-align: center;
+  font-size: 27rpx;
+  color: $muted;
+}
+.parcel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14rpx;
+  margin-top: 24rpx;
+}
+.parcel-actions .primary-btn,
+.parcel-actions .parcel-secondary {
+  margin: 0;
+  flex: auto;
+  min-width: 180rpx;
+}
+.parcel-entry-button {
+  margin: 0;
+  min-width: 0;
+  flex: 1;
+  min-height: 94rpx;
+  border-radius: 26rpx;
+}
+.parcel-field {
+  font-size: 28rpx;
+  min-width: 0;
+  word-break: break-all;
+}
+.parcel-textarea {
+  width: 100%;
+  border-radius: 16rpx;
+  background: $paper;
+  padding: 16rpx;
+  height: 160rpx;
+  margin: 12rpx 0;
+}
+.parcel-divider {
+  margin: 18rpx 0;
+  border-top: 1px dashed $line;
+}

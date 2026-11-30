@@ -267,12 +267,12 @@ export const api = {
   notifications: async () =>
     (await request<PageResult<Notification>>("/notifications")).items,
   /** 消息分页契约（IK9AWO）：滚动加载用 */
-  notificationsPage: (page = 1, pageSize = 20, businessType: "day" | "night" = "day") =>
+  notificationsPage: (page = 1, pageSize = 20, businessType: Notification["businessType"] = "day") =>
     request<PageResult<Notification>>(
       `/notifications?page=${page}&pageSize=${pageSize}&businessType=${businessType}`,
     ),
   /** 全部已读（IK9AWO）：POST /notifications/read-all */
-  readAllNotifications: (businessType: "day" | "night" = "day") =>
+  readAllNotifications: (businessType: Notification["businessType"] = "day") =>
     request<{ total: number; byType: Record<string, number> }>("/notifications/read-all", {
       method: "POST",
       data: { businessType },

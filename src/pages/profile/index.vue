@@ -223,6 +223,7 @@ async function onGetPhone(e: { detail: { code?: string } }) {
           }}</text></view
         >
       </button>
+      <view @tap="go('/pages/parcel/index')"><text>代拿订单与任务</text><view class="menu__cell"><text>查看进度与收益</text></view></view>
       <view @tap="goOrders"
         ><text>我的订单</text
         ><view class="menu__cell"

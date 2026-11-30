@@ -22,6 +22,8 @@ import { nightApi } from "../../api/night";
 import { useCartStore } from "../../stores/cart";
 import { useNightCartStore } from "../../stores/nightCart";
 import { useCampusStore } from "../../stores/campus";
+import ParcelEntry from "../../components/ParcelEntry.vue";
+import { parcelApi } from "../../api/parcel";
 import { useBusinessStore } from "../../stores/business";
 import { useSessionStore } from "../../stores/session";
 import { bannerClickable, openBannerTarget } from "../../utils/bannerLink";
@@ -305,6 +307,17 @@ async function loadHome() {
   }
 }
 onShow(loadHome);
+const parcelEntryEnabled = ref(false);
+let parcelEntryRequest = 0;
+onShow(async () => {
+  const current = ++parcelEntryRequest;
+  parcelEntryEnabled.value = false;
+  try {
+    const config = await parcelApi.entry(true);
+    if (current === parcelEntryRequest) parcelEntryEnabled.value = config.enabled;
+  } catch { /* A parcel outage must not interrupt shopping. */ }
+});
+onHide(() => { parcelEntryRequest++; parcelEntryEnabled.value = false; });
 onHide(() => { homeGeneration++; closeHomeOverlays(); });
 // IKX23R 首页下拉刷新：用户主动保底刷新手段
 onPullDownRefresh(async () => {
@@ -739,6 +752,7 @@ function search() {
         }}</view></view
       ></view
     >
+    <ParcelEntry v-if="parcelEntryEnabled" />
     <!-- 分类横滑条（2026-08-22）：单行展示，左右滑动看更多。
          IKCNRB：可滑动感知——右缘渐隐+「›」指示，滑到最右淡出
          IKDBFT（2026-09-04）：首页分类条下线（道哥），同款移至商品页搜索框下方；

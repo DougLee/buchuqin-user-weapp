@@ -246,7 +246,7 @@ export interface CouponBundle {
   mine: UserCoupon[];
 }
 export interface Notification {
-  businessType: "day" | "night";
+  businessType: "day" | "night" | "parcel";
   orderId?: string | null;
   id: string;
   type: string;

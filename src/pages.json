@@ -116,6 +116,17 @@
   // 2026-08-19 起自绘 tabBar：原生条图标(≈27px)/字号(≈10px)微信写死不可调，
   // 本配置仅为保留 tab 页身份（switchTab 页面缓存依赖），实际渲染走
   // components/TabBar.vue（4 个 tab 页各挂一份），原生条 App 启动即 hideTabBar。
+  "subPackages": [
+    { "root": "pages/parcel", "pages": [
+      { "path": "index", "style": { "navigationBarTitleText": "快递代拿" } },
+      { "path": "hall", "style": { "navigationBarTitleText": "抢单大厅" } },
+      { "path": "create", "style": { "navigationBarTitleText": "代拿下单" } },
+      { "path": "orders", "style": { "navigationBarTitleText": "代拿订单" } },
+      { "path": "detail", "style": { "navigationBarTitleText": "代拿订单详情" } },
+      { "path": "coupons", "style": { "navigationBarTitleText": "代拿优惠券" } },
+      { "path": "earnings", "style": { "navigationBarTitleText": "我的代拿收益" } }
+    ] }
+  ],
   "tabBar": {
     "color": "#747b76",
     "selectedColor": "#25b95a",

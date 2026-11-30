@@ -1,0 +1,73 @@
+import { BASE_URL } from "../../api/base";
+import type { ApiResult } from "../../types";
+const photoPath = (order: string) =>
+  BASE_URL + "/parcel/orders/" + encodeURIComponent(order) + "/photos";
+const token = () => String(uni.getStorageSync("token") || "");
+export function choosePhoto(live: boolean): Promise<string> {
+  return new Promise((resolve, reject) =>
+    uni.chooseImage({
+      count: 1,
+      sourceType: live ? ["camera"] : ["album", "camera"],
+      sizeType: ["compressed"],
+      success: (r) =>
+        resolve(
+          Array.isArray(r.tempFilePaths)
+            ? r.tempFilePaths[0]!
+            : r.tempFilePaths,
+        ),
+      fail: reject,
+    }),
+  );
+}
+export function uploadParcelPhoto(
+  order: string | null,
+  path: string,
+  stage: string,
+): Promise<string> {
+  const owner = token();
+  if (!owner) return Promise.reject(new Error("请重新登录"));
+  return new Promise((resolve, reject) =>
+    uni.uploadFile({
+      url: order ? photoPath(order) : BASE_URL + "/parcel/photos",
+      filePath: path,
+      name: "file",
+      formData: { stage },
+      header: { Authorization: "Bearer " + owner },
+      success: (r) => {
+        if (owner !== token()) {
+          reject(new Error("账号已切换"));
+          return;
+        }
+        try {
+          const b = JSON.parse(r.data) as ApiResult<{ id: string }>;
+          if (
+            r.statusCode < 200 ||
+            r.statusCode >= 300 ||
+            b.code !== 0 ||
+            !b.data?.id
+          )
+            throw Error(b.message || "照片上传失败");
+          resolve(b.data.id);
+        } catch (e) {
+          reject(e);
+        }
+      },
+      fail: () => reject(new Error("照片上传失败，请重试")),
+    }),
+  );
+}
+export function downloadPhoto(order: string, id: string): Promise<string> {
+  const owner = token();
+  if (!owner) return Promise.reject(new Error("请重新登录"));
+  return new Promise((resolve, reject) =>
+    uni.downloadFile({
+      url: photoPath(order) + "/" + encodeURIComponent(id),
+      header: { Authorization: "Bearer " + owner },
+      success: (r) => {
+        if (owner === token() && r.statusCode === 200) resolve(r.tempFilePath);
+        else reject(new Error("当前无法查看这张照片"));
+      },
+      fail: () => reject(new Error("照片加载失败，请重试")),
+    }),
+  );
+}

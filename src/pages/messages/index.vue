@@ -3,12 +3,12 @@ import { ref } from "vue";
 import { onLoad, onReachBottom, onShow } from "@dcloudio/uni-app";
 import { api } from "../../api";
 import type { Notification } from "../../types";
-import { businessUrl, resolveBusinessType, type BusinessType } from "../../utils/businessContext";
+import { businessUrl, resolveBusinessType } from "../../utils/businessContext";
 import { setupDefaultShare } from "../../utils/share";
 setupDefaultShare();
 const items = ref<Notification[]>([]), loading = ref(true), error = ref(false),
   page = ref(1), total = ref(0), loadingMore = ref(false), moreError = ref(false),
-  businessType = ref<BusinessType>("day"), marking = ref(false);
+  businessType = ref<Notification["businessType"]>("day"), marking = ref(false);
 let requestedType: unknown, generation = 0;
 onLoad(query => { requestedType = query?.businessType; });
 /** IKTZ7J：日夜双 Tab 移除——渠道唯一来源=服务端当前业务态（onShow 判定），深链 businessType 仍显式生效 */
@@ -19,7 +19,7 @@ async function load(reset = true) {
   if (reset) { loading.value = true; error.value = false; }
   else { loadingMore.value = true; moreError.value = false; }
   try {
-    const type = reset ? await resolveBusinessType(requestedType) : businessType.value;
+    const type = reset ? (requestedType === "parcel" ? "parcel" : await resolveBusinessType(requestedType)) : businessType.value;
     const result = await api.notificationsPage(reset ? 1 : page.value + 1, 20, type);
     if (current !== generation || identity !== uni.getStorageSync('token')) return;
     const seen = new Set(items.value.map(row => row.id));
@@ -39,7 +39,9 @@ async function read(item: Notification) {
   const current = generation;
   try {
     if (!item.read) { await api.readNotification(item.id); if (current !== generation) return; item.read = true; }
-    if (item.orderId) uni.navigateTo({ url: item.businessType === 'night'
+    if (item.orderId) uni.navigateTo({ url: item.businessType === 'parcel'
+      ? `/pages/parcel/detail?id=${encodeURIComponent(item.orderId)}`
+      : item.businessType === 'night'
       ? `/pages/night/order-detail?id=${encodeURIComponent(item.orderId)}`
       : businessUrl(`/pages/orders/detail?id=${encodeURIComponent(item.orderId)}`, 'day') });
   } catch { /* Keep unread state when the server rejects the operation. */ }

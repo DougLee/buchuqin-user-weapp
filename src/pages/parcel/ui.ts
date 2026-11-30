@@ -1,0 +1,101 @@
+import { onHide, onShow, onUnload } from "@dcloudio/uni-app";
+import { ref } from "vue";
+import type { OrderStatus, ParcelOrder } from "../../api/parcel";
+import { fenToYuan } from "../../utils/money";
+import type { WechatPayParams } from "../../types";
+export const sizeLabels = { small: "小件", medium: "中件", large: "大件" };
+export const sizeLimits = {
+  small: "1 公斤 · 30 厘米",
+  medium: "3 公斤 · 40 厘米",
+  large: "5 公斤 · 50 厘米",
+};
+export const modeLabels = { downstairs: "送到楼下", room: "送到寝室" };
+export const statuses: Record<OrderStatus, string> = {
+  pending_payment: "待支付",
+  waiting: "待接单",
+  accepted: "待取件",
+  delivering: "配送中",
+  delivered: "待确认收货",
+  completed: "已完成",
+  closed: "已关闭",
+};
+export const money = fenToYuan;
+export const activeOrder = (o: ParcelOrder) =>
+  !["completed", "closed"].includes(o.status);
+export const timeText = (v?: string) =>
+  v
+    ? new Date(v).toLocaleString("zh-CN", {
+        hour12: false,
+        month: "numeric",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "";
+export function remaining(end: string, now: number) {
+  const seconds = Math.max(
+    0,
+    Math.ceil((new Date(end).getTime() - now) / 1000),
+  );
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
+export const visit = (page: string, query = "") =>
+  uni.navigateTo({ url: "/pages/parcel/" + page + (query ? "?" + query : "") });
+export const detail = (id: string) =>
+  visit("detail", "id=" + encodeURIComponent(id));
+export const toast = (title: string) => uni.showToast({ title, icon: "none" });
+export const ask = (title: string, content: string, confirmText = "确认") =>
+  new Promise<boolean>((resolve) =>
+    uni.showModal({
+      title,
+      content,
+      confirmText,
+      success: (r) => resolve(!!r.confirm),
+      fail: () => resolve(false),
+    }),
+  );
+export const payWechat = (p: WechatPayParams) =>
+  new Promise<void>((resolve, reject) =>
+    uni.requestPayment({
+      provider: "wxpay",
+      timeStamp: p.timeStamp,
+      nonceStr: p.nonceStr,
+      package: p.package,
+      signType: p.signType,
+      paySign: p.paySign,
+      success: () => resolve(),
+      fail: reject,
+    }),
+  );
+/** Ignore old requests when a page hides or a newer refresh wins. */
+export function useRefresh(
+  task: (current: () => boolean) => Promise<void>,
+  clear?: () => void,
+) {
+  const loading = ref(true),
+    failed = ref(false);
+  let revision = 0;
+  async function refresh() {
+    const id = ++revision,
+      current = () => id === revision;
+    loading.value = true;
+    failed.value = false;
+    try {
+      await task(current);
+    } catch {
+      if (current()) failed.value = true;
+    } finally {
+      if (current()) loading.value = false;
+    }
+  }
+  function leave() {
+    revision++;
+    clear?.();
+  }
+  onShow(() => {
+    void refresh();
+  });
+  onHide(leave);
+  onUnload(leave);
+  return { loading, failed, refresh };
+}
