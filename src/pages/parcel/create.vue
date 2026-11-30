@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onLoad, onShow } from "@dcloudio/uni-app";
-import { computed, reactive, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
 import {
   parcelApi,
   type Entry,
@@ -186,35 +186,163 @@ async function pickShot() {
     screenshotId = "";
   } catch {}
 }
-function ready() {
-  if (!form.pickupCode.trim()) return "请填写驿站取件码";
-  if (!form.contactName.trim() || !/^1\d{10}$/.test(form.contactPhone))
-    return "请填写收货人和有效手机号";
-  if (station.value?.needName && !form.pickupName.trim())
-    return "该驿站要求提供取件人姓名";
-  if (station.value?.needPhone && !form.pickupPhone.trim())
-    return "该驿站要求提供取件手机号";
-  if (form.pickupPhone && !/^1\d{10}$/.test(form.pickupPhone))
-    return "请检查取件手机号";
-  if (form.mode === "room" && (!form.floor.trim() || !form.room.trim()))
-    return "请填写楼层和寝室号";
-  if (!form.authorized) return "请确认授权取件";
-  return "";
+const pickupFields = [
+  {
+    key: "pickupName",
+    requiredBy: "needName",
+    label: "取件人姓名",
+    type: "text",
+    limit: 50,
+  },
+  {
+    key: "pickupPhone",
+    requiredBy: "needPhone",
+    label: "取件手机号",
+    type: "number",
+    limit: 11,
+  },
+] as const;
+const extraOpen = ref(false);
+const pickupGroups = computed(() => [
+  {
+    optional: false,
+    fields: pickupFields.filter((f) => station.value?.[f.requiredBy]),
+  },
+  {
+    optional: true,
+    fields: pickupFields.filter((f) => !station.value?.[f.requiredBy]),
+  },
+]);
+const extraCount = computed(
+  () =>
+    Number(!!shot.value) +
+    pickupFields.filter((f) => !station.value?.[f.requiredBy] && !!form[f.key])
+      .length,
+);
+const contactFields = [
+  {
+    key: "contactName",
+    label: "收货联系人",
+    type: "text",
+    limit: 50,
+    placeholder: "填写姓名",
+  },
+  {
+    key: "contactPhone",
+    label: "收货手机号",
+    type: "number",
+    limit: 11,
+    placeholder: "方便交付时联系",
+  },
+  {
+    key: "floor",
+    label: "楼层",
+    type: "text",
+    limit: 15,
+    placeholder: "填写楼层",
+  },
+  {
+    key: "room",
+    label: "寝室号",
+    type: "text",
+    limit: 25,
+    placeholder: "填写寝室号",
+  },
+] as const;
+const visibleContactFields = computed(() =>
+  contactFields.filter(
+    (f) => form.mode === "room" || (f.key !== "floor" && f.key !== "room"),
+  ),
+);
+type Field = keyof typeof form;
+interface FormProblem {
+  field: Field;
+  message: string;
+}
+const phonePattern = /^1\d{10}$/;
+const firstProblem = computed<FormProblem | undefined>(() => {
+  if (!station.value) return { field: "stationId", message: "请选择取件驿站" };
+  if (!form.size) return { field: "size", message: "请选择包裹规格" };
+  if (!building.value)
+    return { field: "buildingId", message: "请选择收货楼栋" };
+  if (!modes.value.includes(form.mode as ParcelMode))
+    return { field: "mode", message: "请选择送到楼下或寝室" };
+  if (!form.pickupCode.trim())
+    return { field: "pickupCode", message: "请填写驿站取件码" };
+  if (station.value.needName && !form.pickupName.trim())
+    return { field: "pickupName", message: "该驿站要求填写取件人姓名" };
+  if (station.value.needPhone && !form.pickupPhone.trim())
+    return { field: "pickupPhone", message: "该驿站要求填写取件手机号" };
+  if (form.pickupPhone && !phonePattern.test(form.pickupPhone))
+    return { field: "pickupPhone", message: "请填写有效的取件手机号" };
+  if (!form.contactName.trim())
+    return { field: "contactName", message: "请填写收货联系人" };
+  if (!phonePattern.test(form.contactPhone))
+    return { field: "contactPhone", message: "请填写有效的收货手机号" };
+  if (form.mode === "room" && !form.floor.trim())
+    return { field: "floor", message: "请填写收货楼层" };
+  if (form.mode === "room" && !form.room.trim())
+    return { field: "room", message: "请填写寝室号" };
+  if (!form.authorized)
+    return { field: "authorized", message: "请先确认授权代拿人取件" };
+});
+const markedField = ref<Field>();
+const focusedField = ref<Field>();
+const shownProblem = computed(() =>
+  firstProblem.value?.field === markedField.value
+    ? firstProblem.value
+    : undefined,
+);
+function messageFor(field: Field) {
+  return shownProblem.value?.field === field ? shownProblem.value.message : "";
+}
+watch(firstProblem, (problem) => {
+  if (problem?.field !== markedField.value) markedField.value = undefined;
+});
+async function mark(problem: FormProblem) {
+  markedField.value = problem.field;
+  focusedField.value = undefined;
+  if (problem.field === "pickupPhone" && !station.value?.needPhone)
+    extraOpen.value = true;
+  await nextTick();
+  uni.pageScrollTo({
+    selector: "#parcel-" + problem.field,
+    offsetTop: -16,
+    duration: 180,
+  });
+  if (
+    !["stationId", "size", "buildingId", "mode", "authorized"].includes(
+      problem.field,
+    )
+  )
+    focusedField.value = problem.field;
+}
+function removeShot() {
+  shot.value = "";
+  screenshotId = "";
 }
 function go(id: string) {
   uni.redirectTo({ url: "/pages/parcel/detail?id=" + encodeURIComponent(id) });
 }
 async function submit() {
-  if (busy.value || !selection.value || !quote.value) return;
+  if (busy.value || quoting.value) return;
   if (token() !== context) {
     toast("账号或校区已变化，请重新下单");
     return;
   }
-  const error = ready();
-  if (error) {
-    toast(error);
+  if (!selection.value && firstProblem.value) {
+    await mark(firstProblem.value);
     return;
   }
+  if (!quote.value) {
+    await refreshQuote();
+    return;
+  }
+  if (firstProblem.value) {
+    await mark(firstProblem.value);
+    return;
+  }
+  if (!selection.value) return;
   requestSubscribeAuth();
   busy.value = true;
   try {
@@ -241,6 +369,8 @@ async function submit() {
         created.value = await parcelApi.create({
           ...form,
           ...selection.value,
+          floor: form.mode === "room" ? form.floor : "",
+          room: form.mode === "room" ? form.room : "",
           requestId,
           quotedFee: quote.value.fee,
           ...(screenshotId ? { pickupScreenshot: screenshotId } : {}),
@@ -282,7 +412,11 @@ async function submit() {
     <template v-else>
       <view class="card parcel-card">
         <text class="parcel-title">取送服务</text>
-        <view class="parcel-row">
+        <view
+          id="parcel-stationId"
+          class="parcel-row"
+          :class="{ 'field-invalid': messageFor('stationId') }"
+        >
           <text>取件驿站</text>
           <picker
             :disabled="immutable"
@@ -293,7 +427,16 @@ async function submit() {
             <text class="link-chip">{{ station?.name || "选择驿站" }}</text>
           </picker>
         </view>
-        <text class="parcel-section">包裹规格</text>
+        <text v-if="messageFor('stationId')" class="field-message" role="alert">
+          {{ messageFor("stationId") }}
+        </text>
+        <text
+          id="parcel-size"
+          class="parcel-section"
+          :class="{ 'field-invalid': messageFor('size') }"
+        >
+          包裹规格
+        </text>
         <view class="parcel-nav">
           <button
             v-for="s in sizes"
@@ -306,6 +449,9 @@ async function submit() {
             {{ sizeLabels[s] }}
           </button>
         </view>
+        <text v-if="messageFor('size')" class="field-message" role="alert">
+          {{ messageFor("size") }}
+        </text>
         <text class="parcel-note">
           {{
             form.size
@@ -317,7 +463,11 @@ async function submit() {
         <text class="parcel-note">
           超过大件上限、到付、另需付费、本人验身份、冷链及特殊搬运包裹暂不承接。
         </text>
-        <view class="parcel-row">
+        <view
+          id="parcel-buildingId"
+          class="parcel-row"
+          :class="{ 'field-invalid': messageFor('buildingId') }"
+        >
           <text>收货楼栋</text>
           <picker
             :disabled="immutable"
@@ -331,8 +481,21 @@ async function submit() {
             <text class="link-chip">{{ building?.name || "选择楼栋" }}</text>
           </picker>
         </view>
+        <text
+          v-if="messageFor('buildingId')"
+          class="field-message"
+          role="alert"
+        >
+          {{ messageFor("buildingId") }}
+        </text>
         <template v-if="building">
-          <text class="parcel-section">送到哪里</text>
+          <text
+            id="parcel-mode"
+            class="parcel-section"
+            :class="{ 'field-invalid': messageFor('mode') }"
+          >
+            送到哪里
+          </text>
           <view class="parcel-nav">
             <button
               v-for="m in modes"
@@ -348,6 +511,9 @@ async function submit() {
               </text>
             </button>
           </view>
+          <text v-if="messageFor('mode')" class="field-message" role="alert">
+            {{ messageFor("mode") }}
+          </text>
           <text v-if="form.mode === 'downstairs'" class="parcel-note">
             交接点 · {{ building.point }}
           </text>
@@ -402,124 +568,194 @@ async function submit() {
         </view>
         <view class="card parcel-card">
           <text class="parcel-title">驿站取件资料</text>
-          <label class="parcel-row">
+          <label
+            id="parcel-pickupCode"
+            class="parcel-row"
+            :class="{ 'field-invalid': messageFor('pickupCode') }"
+          >
             <text>取件码</text>
             <input
               v-model.trim="form.pickupCode"
               :disabled="immutable"
+              :focus="focusedField === 'pickupCode'"
+              @blur="focusedField = undefined"
               maxlength="120"
               placeholder="填写站点取件码"
             />
           </label>
-          <label class="parcel-row">
-            <text>取件人姓名</text>
-            <input
-              v-model.trim="form.pickupName"
-              :disabled="immutable"
-              maxlength="50"
-              :placeholder="station?.needName ? '驿站要求，必填' : '选填'"
-            />
-          </label>
-          <label class="parcel-row">
-            <text>取件手机号</text>
-            <input
-              v-model.trim="form.pickupPhone"
-              :disabled="immutable"
-              type="number"
-              maxlength="11"
-              :placeholder="station?.needPhone ? '驿站要求，必填' : '选填'"
-            />
-          </label>
-          <view class="parcel-row">
-            <text>取件短信截图</text>
+          <text
+            v-if="messageFor('pickupCode')"
+            class="field-message"
+            role="alert"
+          >
+            {{ messageFor("pickupCode") }}
+          </text>
+          <view
+            v-for="group in pickupGroups"
+            :key="group.optional ? 'extra' : 'required'"
+          >
             <button
-              class="parcel-secondary"
+              v-if="group.optional"
+              class="extra-toggle"
               :disabled="immutable"
-              @tap="pickShot"
+              :aria-expanded="extraOpen"
+              @tap="extraOpen = !extraOpen"
             >
-              {{ shot ? "更换截图" : "添加截图（选填）" }}
+              <text>补充取件资料（选填）</text>
+              <text class="link-chip">
+                {{ extraCount ? "已填 " + extraCount + " 项 · " : ""
+                }}{{ extraOpen ? "收起" : "展开" }}
+              </text>
             </button>
+            <template v-if="!group.optional || extraOpen">
+              <view v-for="f in group.fields" :key="f.key">
+                <label
+                  :id="'parcel-' + f.key"
+                  class="parcel-row"
+                  :class="{ 'field-invalid': messageFor(f.key) }"
+                >
+                  <text>{{ f.label }}</text>
+                  <input
+                    v-model.trim="form[f.key]"
+                    :disabled="immutable"
+                    :focus="focusedField === f.key"
+                    @blur="focusedField = undefined"
+                    :type="f.type"
+                    :maxlength="f.limit"
+                    :placeholder="group.optional ? '选填' : '驿站要求，必填'"
+                  />
+                </label>
+                <text
+                  v-if="messageFor(f.key)"
+                  class="field-message"
+                  role="alert"
+                >
+                  {{ messageFor(f.key) }}
+                </text>
+              </view>
+            </template>
+          </view>
+          <view v-if="extraOpen" class="parcel-row">
+            <text>取件短信截图</text>
+            <view class="parcel-buttons">
+              <button
+                class="parcel-secondary"
+                :disabled="immutable"
+                @tap="pickShot"
+              >
+                {{ shot ? "更换截图" : "添加截图" }}
+              </button>
+              <button
+                v-if="shot"
+                class="parcel-chip"
+                :disabled="immutable"
+                @tap="removeShot"
+              >
+                移除
+              </button>
+            </view>
           </view>
         </view>
         <view class="card parcel-card">
           <text class="parcel-title">收货信息</text>
-          <label class="parcel-row">
-            <text>收货联系人</text>
-            <input
-              v-model.trim="form.contactName"
-              :disabled="immutable"
-              maxlength="50"
-              placeholder="填写姓名"
-            />
-          </label>
-          <label class="parcel-row">
-            <text>收货手机号</text>
-            <input
-              v-model.trim="form.contactPhone"
-              :disabled="immutable"
-              type="number"
-              maxlength="11"
-              placeholder="方便交付时联系"
-            />
-          </label>
-          <template v-if="form.mode === 'room'">
-            <label class="parcel-row">
-              <text>楼层</text>
+          <view v-for="f in visibleContactFields" :key="f.key">
+            <label
+              :id="'parcel-' + f.key"
+              class="parcel-row"
+              :class="{ 'field-invalid': messageFor(f.key) }"
+            >
+              <text>{{ f.label }}</text>
               <input
-                v-model.trim="form.floor"
+                v-model.trim="form[f.key]"
                 :disabled="immutable"
-                maxlength="15"
-                placeholder="填写楼层"
+                :focus="focusedField === f.key"
+                @blur="focusedField = undefined"
+                :type="f.type"
+                :maxlength="f.limit"
+                :placeholder="f.placeholder"
               />
             </label>
-            <label class="parcel-row">
-              <text>寝室号</text>
-              <input
-                v-model.trim="form.room"
-                :disabled="immutable"
-                maxlength="25"
-                placeholder="填写寝室号"
-              />
-            </label>
-          </template>
+            <text v-if="messageFor(f.key)" class="field-message" role="alert">
+              {{ messageFor(f.key) }}
+            </text>
+          </view>
         </view>
-        <checkbox-group
-          @change="form.authorized = !!$event.detail.value.length"
+        <view
+          id="parcel-authorized"
+          :class="{ 'field-invalid': messageFor('authorized') }"
         >
-          <label class="parcel-line">
-            <checkbox
-              value="yes"
-              :checked="form.authorized"
-              :disabled="immutable"
-              color="#07883b"
-            />
-            我授权代拿人凭本单资料取件，包裹符合所选规格。
-          </label>
-        </checkbox-group>
-        <text v-if="submissionUncertain" class="parcel-note">
-          提交结果待确认，请重试核对这笔订单。
-        </text>
-        <button
-          class="primary-btn"
-          :disabled="busy || !quote || quoting"
-          @tap="submit"
-        >
-          {{
-            busy
-              ? "处理中…"
-              : submissionUncertain
-                ? "核对订单"
-                : created
-                  ? "继续处理订单"
-                  : quote?.payable === 0
-                    ? "确认下单"
-                    : "提交并支付"
-          }}
-        </button>
+          <checkbox-group
+            @change="form.authorized = !!$event.detail.value.length"
+          >
+            <label class="parcel-line">
+              <checkbox
+                value="yes"
+                :checked="form.authorized"
+                :disabled="immutable"
+                color="#07883b"
+              />
+              我授权代拿人凭本单资料取件，包裹符合所选规格。
+            </label>
+          </checkbox-group>
+          <text
+            v-if="messageFor('authorized')"
+            class="field-message"
+            role="alert"
+          >
+            {{ messageFor("authorized") }}
+          </text>
+        </view>
       </template>
+      <text v-if="submissionUncertain" class="parcel-note">
+        提交结果待确认，请重试核对这笔订单。
+      </text>
+      <button class="primary-btn" :disabled="busy || quoting" @tap="submit">
+        {{
+          busy
+            ? "处理中…"
+            : submissionUncertain
+              ? "核对订单"
+              : created
+                ? "继续处理订单"
+                : !selection
+                  ? "继续填写"
+                  : quoting
+                    ? "正在获取报价…"
+                    : !quote
+                      ? "重新获取报价"
+                      : quote.payable === 0
+                        ? "确认下单"
+                        : "提交并支付"
+        }}
+      </button>
     </template>
   </view>
 </template>
 <style scoped lang="scss">
 @import "./parcel.scss";
+.extra-toggle {
+  width: 100%;
+  min-height: 88rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  padding: 12rpx 0;
+  background: transparent;
+  color: $ink;
+  font-size: 27rpx;
+  text-align: left;
+}
+.field-invalid {
+  background: #fff6ef;
+  box-shadow: inset 5rpx 0 #ad451b;
+  padding-left: 12rpx;
+  border-radius: 8rpx;
+}
+.field-message {
+  color: #97350e;
+  font-size: 24rpx;
+  display: block;
+  margin: 4rpx 0 12rpx;
+}
 </style>

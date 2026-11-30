@@ -1,6 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import { onLoad } from "@dcloudio/uni-app";
+import { computed, nextTick, ref, watch } from "vue";
+import {
+  onHide,
+  onLoad,
+  onPageScroll,
+  onPullDownRefresh,
+  onShow,
+  onUnload,
+} from "@dcloudio/uni-app";
 import { parcelApi, type Entry, type ParcelOrder } from "../../api/parcel";
 import { useSessionStore } from "../../stores/session";
 import {
@@ -11,20 +18,26 @@ import {
   sizeLabels,
   timeText,
   toast,
-  useRefresh,
 } from "./ui";
-const session = useSessionStore(),
-  entry = ref<Entry>(),
-  rows = ref<ParcelOrder[]>([]),
-  lastAccepted = ref<ParcelOrder>(),
-  pending = ref<ParcelOrder>();
-const station = ref(""),
-  building = ref(""),
-  mode = ref(""),
-  page = ref(1),
-  total = ref(0),
-  busy = ref(false),
-  more = ref(false);
+
+const session = useSessionStore();
+const entry = ref<Entry>();
+const rows = ref<ParcelOrder[]>([]);
+const lastAccepted = ref<ParcelOrder>();
+const pending = ref<ParcelOrder>();
+const station = ref("");
+const building = ref("");
+const mode = ref("");
+const page = ref(1);
+const total = ref(0);
+const busy = ref(false);
+const more = ref(false);
+const loading = ref(true);
+const failed = ref(false);
+const hasList = ref(false);
+const updatesAvailable = ref(false);
+const notice = ref("");
+const qualified = computed(() => entry.value?.verified && entry.value.agreed);
 const allStations = computed(() => [
   { id: "", name: "所有驿站" },
   ...(entry.value?.service.stations || []),
@@ -44,151 +57,393 @@ const bound = computed(
       (b) => b.id === entry.value?.boundBuildingId,
     )?.name,
 );
-let generation = 0;
+const boundIndex = computed(() =>
+  Math.max(
+    0,
+    entry.value?.service.buildings.findIndex(
+      (b) => b.id === entry.value?.boundBuildingId,
+    ) ?? 0,
+  ),
+);
+const stationIndex = computed(() =>
+  allStations.value.findIndex((o) => o.id === station.value),
+);
+const buildingIndex = computed(() =>
+  allBuildings.value.findIndex((o) => o.id === building.value),
+);
+const modeIndex = computed(() =>
+  allModes.findIndex((o) => o.id === mode.value),
+);
+const PAGE_SIZE = 20;
+const MAX_PAGE_SIZE = 100;
+const TOP_THRESHOLD = 40;
+let visible = true;
+let hadOwner = !!session.user;
+let scrollTop = 0;
+let viewRevision = 0;
+let listRevision = 0;
+let refreshRevision = 0;
 let focusId = "";
+let pollTimer: ReturnType<typeof setInterval> | undefined;
 onLoad((q) => {
   focusId = String(q?.focus || "");
 });
-async function list(append = false) {
-  const ticket = ++generation;
+
+function unique(orders: ParcelOrder[]) {
+  return [...new Map(orders.map((order) => [order.id, order])).values()];
+}
+function headChanged(first: ParcelOrder[], count: number) {
+  if (
+    count !== total.value ||
+    first.length !== Math.min(PAGE_SIZE, rows.value.length)
+  )
+    return true;
+  return first.some((o, i) => {
+    const before = rows.value[i];
+    return (
+      o.id !== before?.id || o.tip !== before.tip || o.reward !== before.reward
+    );
+  });
+}
+
+async function list(kind: "refresh" | "poll" | "append" = "refresh") {
+  if (!visible || (kind !== "refresh" && more.value)) return;
+  const ticket = ++listRevision;
+  const current = () => visible && ticket === listRevision;
+  const filters = {
+    stationId: station.value,
+    buildingId: building.value,
+    mode: mode.value,
+  };
+  const read = (n: number, pageSize: number) =>
+    parcelApi.hall(n, filters, { pageSize, silent: kind === "poll" });
   more.value = true;
-  const next = append ? page.value + 1 : 1;
   try {
-    const res = await parcelApi.hall(next, {
-      stationId: station.value,
-      buildingId: building.value,
-      mode: mode.value,
-    });
-    if (ticket === generation) {
-      rows.value = append
-        ? [
-            ...rows.value,
-            ...res.list.filter((o) => !rows.value.some((p) => p.id === o.id)),
-          ]
-        : res.list;
-      total.value = res.total;
-      page.value = next;
+    if (kind === "append") {
+      const nextPage = page.value + 1;
+      const result = await read(nextPage, PAGE_SIZE);
+      if (!current()) return;
+      rows.value = unique([...rows.value, ...result.list]);
+      total.value = result.total;
+      page.value = nextPage;
+      return;
     }
+    const wanted = page.value * PAGE_SIZE;
+    const batch = Math.min(wanted, MAX_PAGE_SIZE);
+    let result;
+    if (kind === "poll") {
+      // 阅读中只查第一页，保留屏幕上的卡片顺序。
+      const first = await read(1, PAGE_SIZE);
+      if (!current()) return;
+      const changed =
+        headChanged(first.list, first.total) || updatesAvailable.value;
+      if (scrollTop > TOP_THRESHOLD) {
+        updatesAvailable.value = changed;
+        return;
+      }
+      if (page.value > 1 && !changed) return;
+      result = page.value === 1 ? first : await read(1, batch);
+    } else {
+      result = await read(1, batch);
+    }
+    if (!current()) return;
+    const items = [...result.list];
+    for (
+      let offset = batch;
+      offset < Math.min(wanted, result.total);
+      offset += MAX_PAGE_SIZE
+    ) {
+      const chunk = await read(1 + offset / MAX_PAGE_SIZE, MAX_PAGE_SIZE);
+      if (!current()) return;
+      items.push(...chunk.list);
+    }
+    if (kind === "poll" && scrollTop > TOP_THRESHOLD) {
+      updatesAvailable.value = true;
+      return;
+    }
+    rows.value = unique(items.slice(0, wanted));
+    total.value = result.total;
+    page.value = Math.max(
+      1,
+      Math.min(page.value, Math.ceil(result.total / PAGE_SIZE)),
+    );
+    updatesAvailable.value = false;
+    hasList.value = true;
+    failed.value = false;
+  } catch {
+    if (current() && !hasList.value) failed.value = true;
   } finally {
-    if (ticket === generation) more.value = false;
+    if (current()) more.value = false;
   }
 }
-const { loading, failed, refresh } = useRefresh(
-  async (current) => {
-    const e = await parcelApi.entry();
+
+const unavailableText =
+  "这单已被接走、已到期或已不在可接范围，请选择其他订单。";
+function unavailable(id: string) {
+  if (pending.value?.id === id) pending.value = undefined;
+  if (rows.value.some((o) => o.id === id)) {
+    rows.value = rows.value.filter((o) => o.id !== id);
+    total.value = Math.max(0, total.value - 1);
+  }
+  notice.value = unavailableText;
+}
+function gone(error: unknown) {
+  const status = (error as { status?: number } | null)?.status;
+  return status === 404 || status === 403;
+}
+async function checkSelection(current: () => boolean) {
+  const shared = focusId;
+  const id = shared || pending.value?.id;
+  if (!id) return;
+  const stillSelected = () =>
+    current() && (shared ? focusId === shared : pending.value?.id === id);
+  try {
+    const order = await parcelApi.order(id, true);
+    if (!stillSelected()) return;
+    if (shared) focusId = "";
+    if (!order.actions.includes("accept")) {
+      unavailable(id);
+      return "unavailable";
+    }
+    pending.value = order;
+    notice.value = "";
+  } catch (error) {
+    if (!stillSelected()) return;
+    if (gone(error)) {
+      unavailable(id);
+      if (shared) focusId = "";
+      return "unavailable";
+    }
+    if (shared) notice.value = "暂时无法读取分享的订单，下拉可重试。";
+    else if (qualified.value)
+      notice.value = "订单状态暂未更新，可点「继续接这单」重试。";
+  }
+}
+async function refresh(keepPosition = false) {
+  if (!visible) return;
+  const ticket = ++refreshRevision;
+  const current = () => visible && ticket === refreshRevision;
+  ++listRevision;
+  more.value = true;
+  loading.value = !hasList.value;
+  try {
+    const result = await parcelApi.entry();
     if (!current()) return;
-    entry.value = e;
-    await list();
-    if (focusId && current()) {
-      const focused = await parcelApi.order(focusId);
-      if (current() && focused.actions.includes("accept")) {
-        rows.value = [
-          focused,
-          ...rows.value.filter((r) => r.id !== focused.id),
-        ];
-        pending.value = focused;
-      }
-      focusId = "";
+    entry.value = result;
+    more.value = false;
+    await list(
+      keepPosition && hasList.value && scrollTop > TOP_THRESHOLD
+        ? "poll"
+        : "refresh",
+    );
+    if (current()) await checkSelection(current);
+  } catch {
+    if (current()) {
+      more.value = false;
+      if (!hasList.value) failed.value = true;
+    }
+  } finally {
+    if (current()) {
+      loading.value = false;
+    }
+  }
+}
+
+function hide() {
+  visible = false;
+  ++viewRevision;
+  ++refreshRevision;
+  ++listRevision;
+  if (pollTimer !== undefined) clearInterval(pollTimer);
+  pollTimer = undefined;
+  busy.value = more.value = false;
+  lastAccepted.value = undefined;
+}
+onHide(hide);
+onUnload(hide);
+onShow(async () => {
+  visible = true;
+  const revision = viewRevision;
+  if (pollTimer !== undefined) clearInterval(pollTimer);
+  pollTimer = setInterval(() => {
+    if (visible && hasList.value && !busy.value) void list("poll");
+  }, 30_000);
+  try {
+    await session.ensureLogin();
+    if (visible && revision === viewRevision) await refresh(true);
+  } catch {
+    if (visible && revision === viewRevision) {
+      loading.value = false;
+      failed.value = true;
+    }
+  }
+});
+onPageScroll((event) => {
+  scrollTop = event.scrollTop;
+});
+onPullDownRefresh(async () => {
+  try {
+    await refresh();
+  } finally {
+    uni.stopPullDownRefresh();
+  }
+});
+function seeUpdates() {
+  uni.pageScrollTo({ scrollTop: 0, duration: 0 });
+  scrollTop = 0;
+  void list();
+}
+watch(
+  () =>
+    session.user &&
+    JSON.stringify([session.user.id, session.user.campusId, session.user.role]),
+  (owner, before) => {
+    if (!before && !hadOwner && !entry.value && !hasList.value) {
+      hadOwner = !!owner;
+      return; // 首次登录由正在等待的 onShow 加载。
+    }
+    if (owner) hadOwner = true;
+    ++viewRevision;
+    ++refreshRevision;
+    ++listRevision;
+    busy.value =
+      more.value =
+      failed.value =
+      updatesAvailable.value =
+      hasList.value =
+        false;
+    entry.value = pending.value = lastAccepted.value = undefined;
+    station.value = building.value = mode.value = focusId = notice.value = "";
+    rows.value = [];
+    page.value = 1;
+    total.value = scrollTop = 0;
+    loading.value = true;
+    if (visible) {
+      uni.pageScrollTo({ scrollTop: 0, duration: 0 });
+      if (owner) void refresh();
     }
   },
-  () => {
-    generation++;
-    rows.value = [];
-    entry.value = undefined;
-    pending.value = undefined;
-    lastAccepted.value = undefined;
-  },
+  { flush: "sync" },
 );
+
 async function changeFilter(kind: string, id: string) {
-  if (kind === "station") station.value = id;
-  else if (kind === "building") building.value = id;
-  else mode.value = id;
+  const filter =
+    kind === "station" ? station : kind === "building" ? building : mode;
+  if (filter.value === id) return;
+  filter.value = id;
+  page.value = 1;
+  total.value = 0;
   rows.value = [];
+  hasList.value = updatesAvailable.value = failed.value = false;
+  await list();
+}
+
+async function withAction(action: (current: () => boolean) => Promise<void>) {
+  if (busy.value || !visible) return;
+  const revision = viewRevision;
+  const current = () => visible && revision === viewRevision;
+  busy.value = true;
   try {
-    await list();
+    await action(current);
   } catch {
-    failed.value = true;
+    // request 层统一展示接口失败原因。
+  } finally {
+    if (current()) busy.value = false;
   }
 }
 async function bind(index: number) {
   const selected = entry.value?.service.buildings[index];
-  if (
-    !selected ||
-    busy.value ||
-    !(await ask(
+  if (!selected) return;
+  await withAction(async (current) => {
+    const confirmed = await ask(
       "绑定接单楼栋",
       "在本校区绑定「" + selected.name + "」，用于抢受限楼栋的寝室单。",
       "确认绑定",
-    ))
-  )
-    return;
-  busy.value = true;
-  try {
+    );
+    if (!current() || !confirmed) return;
     await parcelApi.bind(selected.id);
-    await refresh();
-  } catch {
-  } finally {
-    busy.value = false;
+    if (current()) await refresh();
+  });
+}
+async function reloadQualifications(current: () => boolean) {
+  if (!current()) return;
+  const result = await parcelApi.entry();
+  if (!current()) return;
+  entry.value = result;
+  if (
+    qualified.value &&
+    (await checkSelection(current)) === "unavailable" &&
+    current()
+  ) {
+    await list();
   }
 }
 async function agree() {
-  if (busy.value || !entry.value) return;
-  if (
-    !(await ask(
+  if (!pending.value) return;
+  await withAction(async (current) => {
+    const confirmed = await ask(
       "代拿接单规则",
       "每次只接一个包裹。取出后由你保管，逐单拍照、当面交付，不提前索取收货码；遇异常联系校区运营。",
       "同意规则",
-    ))
-  )
-    return;
-  busy.value = true;
-  try {
+    );
+    if (!current() || !confirmed) return;
     await parcelApi.agree();
-    entry.value = await parcelApi.entry();
-  } catch {
-  } finally {
-    busy.value = false;
-  }
+    await reloadQualifications(current);
+  });
 }
 async function phone(event: { detail: { code?: string } }) {
-  if (!event.detail.code) {
-    toast("接单需要微信验证手机号");
-    return;
-  }
-  busy.value = true;
-  try {
-    await session.bindPhoneByCode(event.detail.code);
-    entry.value = await parcelApi.entry();
-  } catch {
-  } finally {
-    busy.value = false;
-  }
+  if (!pending.value || busy.value) return;
+  const code = event.detail.code;
+  if (!code) return toast("接单需要微信验证手机号");
+  await withAction(async (current) => {
+    await session.bindPhoneByCode(code);
+    await reloadQualifications(current);
+  });
 }
 async function accept(order: ParcelOrder) {
-  pending.value = order;
-  if (!entry.value?.verified || !entry.value.agreed || busy.value) return;
+  if (!entry.value || busy.value) return;
+  notice.value = "";
+  if (!qualified.value) {
+    pending.value = order;
+    await nextTick();
+    uni.pageScrollTo({ selector: "#parcel-pending", duration: 200 });
+    return;
+  }
+  const revision = viewRevision;
   const room = order.mode === "room";
-  if (
-    !(await ask(
+  busy.value = true;
+  try {
+    const confirmed = await ask(
       "确认接单",
       room
         ? "请确认你能进入" + order.buildingName + "并直接送到寝室。"
         : "请在取件时限内到" + order.stationName + "取件，并当面交付。",
       "确认抢单",
-    ))
-  )
-    return;
-  busy.value = true;
-  try {
+    );
+    if (revision !== viewRevision || !confirmed) return;
+    // 服务端在同一事务内复核当前接单资格及订单状态。
     const result = await parcelApi.act(order.id, "accept", { canEnter: room });
+    if (revision !== viewRevision) return;
     lastAccepted.value = result;
     pending.value = undefined;
-    await list();
+    rows.value = rows.value.filter((o) => o.id !== order.id);
     toast("接单成功");
-  } catch {
-    await list().catch(() => {});
+    await list();
+  } catch (error) {
+    if (revision !== viewRevision) return;
+    const failure = error as { kind?: string; message?: string };
+    if (
+      gone(error) ||
+      /已被接走|已失效|已过驿站取件时间/.test(failure.message || "")
+    ) {
+      unavailable(order.id);
+    } else if (failure.kind === "business" && pending.value?.id === order.id) {
+      // 在手单量等资质原因也可能拒单，查询原单后决定是否保留。
+      await checkSelection(() => revision === viewRevision);
+    }
+    if (revision === viewRevision) await list();
   } finally {
-    busy.value = false;
+    if (revision === viewRevision) busy.value = false;
   }
 }
 const selected = (opts: { id: string; name: string }[], id: string) =>
@@ -196,7 +451,7 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
 </script>
 <template>
   <view class="page parcel-page">
-    <view v-if="failed" class="card parcel-empty" @tap="refresh">
+    <view v-if="failed && !hasList" class="card parcel-empty" @tap="refresh()">
       大厅暂时无法加载，点击重试
     </view>
     <view v-else-if="loading" class="parcel-empty">正在加载可接订单…</view>
@@ -206,6 +461,7 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
           <text>接单楼栋</text>
           <picker
             :range="entry.service.buildings"
+            :value="boundIndex"
             range-key="name"
             @change="bind(Number($event.detail.value))"
           >
@@ -215,6 +471,7 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
         <view class="parcel-nav">
           <picker
             :range="allStations"
+            :value="stationIndex"
             range-key="name"
             @change="
               changeFilter(
@@ -229,6 +486,7 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
           </picker>
           <picker
             :range="allBuildings"
+            :value="buildingIndex"
             range-key="name"
             @change="
               changeFilter(
@@ -243,6 +501,7 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
           </picker>
           <picker
             :range="allModes"
+            :value="modeIndex"
             range-key="name"
             @change="
               changeFilter('mode', allModes[Number($event.detail.value)]!.id)
@@ -263,14 +522,30 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
           去取件
         </button>
       </view>
-      <view
-        v-if="pending && (!entry.verified || !entry.agreed)"
-        class="card parcel-card"
-      >
-        <text class="parcel-title">首次接单</text>
-        <text class="parcel-note">
-          接单前请完成微信手机号验证并同意取送规则。
-        </text>
+      <view v-if="notice" class="card parcel-card">{{ notice }}</view>
+      <view v-if="pending" id="parcel-pending" class="card parcel-card">
+        <view class="parcel-head">
+          <text class="parcel-title">{{
+            qualified ? "待确认接单" : "首次接单"
+          }}</text>
+          <text class="price"
+            >报酬 ¥{{ money(pending.reward + pending.tip) }}</text
+          >
+        </view>
+        <text class="parcel-line"
+          >{{ pending.stationName }} → {{ pending.buildingName }}</text
+        >
+        <text class="parcel-sub"
+          >{{ modeLabels[pending.mode] }} · {{ sizeLabels[pending.size] }}</text
+        >
+        <text
+          v-if="pending.mode === 'room' && pending.requirement"
+          class="parcel-note"
+          >{{ pending.requirement }}</text
+        >
+        <text v-if="!qualified" class="parcel-note"
+          >接单前请完成微信手机号验证并同意取送规则。</text
+        >
         <view class="parcel-actions">
           <!-- #ifdef MP-WEIXIN -->
           <button
@@ -296,6 +571,21 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
           >
             查看并同意规则
           </button>
+          <button
+            v-if="qualified"
+            class="primary-btn"
+            :disabled="busy"
+            @tap="accept(pending)"
+          >
+            继续接这单
+          </button>
+          <button
+            class="parcel-secondary"
+            :disabled="busy"
+            @tap="pending = undefined"
+          >
+            暂不接
+          </button>
         </view>
       </view>
       <view v-for="o in rows" :key="o.id" class="card parcel-card">
@@ -320,19 +610,40 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
           原报酬 ¥{{ money(o.reward) }} ＋ 加价 ¥{{ money(o.tip) }}
         </text>
         <view class="parcel-actions">
-          <button class="primary-btn" :disabled="busy" @tap="accept(o)">
-            抢这单
+          <button
+            class="primary-btn"
+            :disabled="busy || pending?.id === o.id"
+            @tap="accept(o)"
+          >
+            {{ pending?.id === o.id ? "已选此单" : "抢这单" }}
           </button>
         </view>
       </view>
-      <view v-if="!rows.length" class="card parcel-empty">
-        当前筛选下暂无可接订单
+      <view v-if="!rows.length && !hasList" class="parcel-empty"
+        >正在加载可接订单…</view
+      >
+      <view v-else-if="!rows.length" class="card parcel-empty">
+        <text>当前筛选下暂无可接订单</text>
+        <button
+          class="parcel-secondary hall-refresh"
+          :disabled="more"
+          @tap="list()"
+        >
+          刷新大厅
+        </button>
       </view>
       <button
-        v-if="rows.length < total"
+        v-if="updatesAvailable"
+        class="parcel-secondary hall-updates"
+        @tap="seeUpdates"
+      >
+        回到顶部查看更新
+      </button>
+      <button
+        v-if="page * PAGE_SIZE < total"
         class="parcel-secondary"
         :disabled="more"
-        @tap="list(true).catch(() => {})"
+        @tap="list('append')"
       >
         加载更多
       </button>
@@ -341,4 +652,18 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
 </template>
 <style scoped lang="scss">
 @import "./parcel.scss";
+.hall-refresh {
+  display: flex;
+  margin: 20rpx auto 0;
+  width: fit-content;
+}
+.hall-updates {
+  position: fixed;
+  z-index: 2;
+  bottom: calc(32rpx + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  box-shadow: 0 4rpx 18rpx rgba(0, 0, 0, 0.12);
+}
 </style>

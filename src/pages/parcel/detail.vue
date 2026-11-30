@@ -64,6 +64,17 @@ const isBuyer = computed(
 const isRunner = computed(
   () => !!order.value?.runnerId && order.value.runnerId === session.user?.id,
 );
+const canOrderAgain = computed(
+  () =>
+    isBuyer.value &&
+    order.value?.status !== "pending_payment" &&
+    entry.value?.enabled &&
+    entry.value.open,
+);
+function orderAgain() {
+  if (current.value && canOrderAgain.value && order.value)
+    visit("create", "repeat=" + encodeURIComponent(order.value.id));
+}
 const visibleStatus = computed(() =>
   order.value ? statuses[order.value.status] : "",
 );
@@ -365,12 +376,21 @@ async function verify() {
           <text class="parcel-title">{{ visibleStatus }}</text>
           <text class="parcel-badge">{{ modeLabels[order.mode] }}</text>
         </view>
-        <text
-          v-if="order.status === 'waiting' && order.acceptBy"
-          class="parcel-line"
+        <view
+          v-if="order.status === 'waiting'"
+          class="parcel-head waiting-actions"
         >
-          剩余接单时间 {{ remaining(order.acceptBy, now) }}
-        </text>
+          <text v-if="order.acceptBy" class="parcel-line">
+            剩余接单时间 {{ remaining(order.acceptBy, now) }}
+          </text>
+          <button
+            v-if="canOrderAgain"
+            class="parcel-secondary"
+            @tap="orderAgain"
+          >
+            再下一单
+          </button>
+        </view>
         <text
           v-if="order.status === 'accepted' && order.pickupBy"
           class="parcel-line"
@@ -642,14 +662,9 @@ async function verify() {
             联系校区客服
           </button>
           <button
-            v-if="
-              isBuyer &&
-              order.status !== 'pending_payment' &&
-              entry?.open &&
-              entry.enabled
-            "
+            v-if="canOrderAgain && order.status !== 'waiting'"
             class="parcel-secondary"
-            @tap="visit('create', 'repeat=' + encodeURIComponent(id))"
+            @tap="orderAgain"
           >
             再下一单
           </button>
@@ -751,6 +766,13 @@ async function verify() {
 </template>
 <style scoped lang="scss">
 @import "./parcel.scss";
+.waiting-actions {
+  flex-wrap: wrap;
+  margin-top: 12rpx;
+}
+.waiting-actions .parcel-line {
+  margin: 0;
+}
 .receipt {
   font-weight: 800;
   letter-spacing: 4rpx;

@@ -176,7 +176,12 @@ export const parcelApi = {
   hall: (
     page = 1,
     filters: { stationId?: string; buildingId?: string; mode?: string } = {},
-  ) => get<Page<ParcelOrder>>("/hall?" + query({ ...filters, page })),
+    options: { pageSize?: number; silent?: boolean } = {},
+  ) =>
+    get<Page<ParcelOrder>>(
+      "/hall?" + query({ ...filters, page, pageSize: options.pageSize }),
+      options.silent,
+    ),
   act: (id: string, action: OrderAction, body?: object) =>
     post<ParcelOrder>("/orders/" + enc(id) + "/" + action, body),
   pay: (id: string) => post<Payment>("/orders/" + enc(id) + "/pay"),

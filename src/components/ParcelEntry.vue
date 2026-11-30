@@ -5,7 +5,10 @@ function openParcel() {
 </script>
 <template>
   <view class="parcel-entry card" role="button" @tap="openParcel">
-    <text class="parcel-entry__title">快递代拿</text>
+    <view class="parcel-entry__copy">
+      <text class="parcel-entry__title">快递代拿</text>
+      <text class="parcel-entry__hint">找人取快递，也可以帮人取件</text>
+    </view>
     <text class="link-chip">进入</text>
   </view>
 </template>
@@ -18,10 +21,22 @@ function openParcel() {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 20rpx;
+}
+.parcel-entry__copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
 }
 .parcel-entry__title {
   color: $ink;
   font-size: 30rpx;
   font-weight: 800;
+}
+.parcel-entry__hint {
+  color: $muted;
+  font-size: 24rpx;
 }
 </style>

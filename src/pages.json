@@ -119,7 +119,7 @@
   "subPackages": [
     { "root": "pages/parcel", "pages": [
       { "path": "index", "style": { "navigationBarTitleText": "快递代拿" } },
-      { "path": "hall", "style": { "navigationBarTitleText": "抢单大厅" } },
+      { "path": "hall", "style": { "navigationBarTitleText": "抢单大厅", "enablePullDownRefresh": true } },
       { "path": "create", "style": { "navigationBarTitleText": "代拿下单" } },
       { "path": "orders", "style": { "navigationBarTitleText": "代拿订单" } },
       { "path": "detail", "style": { "navigationBarTitleText": "代拿订单详情" } },
