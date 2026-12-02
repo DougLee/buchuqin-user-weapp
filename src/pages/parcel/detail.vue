@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, reactive } from "vue";
+import { computed, ref, reactive, watch } from "vue";
 import {
   onLoad,
   onShow,
@@ -52,7 +52,11 @@ const handoffPhoto = ref(""),
   shownPhoto = ref(""),
   now = ref(Date.now());
 let id = "",
-  ticket = 0,
+  entryVersion = 0,
+  readVersion = 0,
+  reading: Promise<void> | undefined,
+  photoVersion = 0,
+  selectedPhoto = "",
   visible = false,
   clock: ReturnType<typeof setInterval> | undefined,
   poll: ReturnType<typeof setInterval> | undefined;
@@ -87,31 +91,89 @@ const waitTip = computed(
 onLoad((q) => {
   id = String(q?.id || "");
 });
-async function reload(showSpinner = false) {
-  const revision = ++ticket;
+function invalidateRead() {
+  readVersion++;
+  reading = undefined;
+}
+function clearPhoto() {
+  photoVersion++;
+  selectedPhoto = "";
+  shownPhoto.value = "";
+}
+function canReadPhoto(r: ParcelOrder | undefined, photo: string) {
+  return (
+    !!photo &&
+    !!r &&
+    [r.pickupScreenshot, r.pickupPhoto, r.deliveryPhoto].includes(photo)
+  );
+}
+function reload(showSpinner = false) {
+  if (!visible) return Promise.resolve();
   if (showSpinner) loading.value = true;
+  return (reading ??= readOrder(readVersion, showSpinner));
+}
+async function readOrder(version: number, showSpinner: boolean) {
   try {
     await session.ensureLogin();
+    if (!visible || version !== readVersion) return;
     const r = await parcelApi.order(id, !showSpinner);
-    if (!visible || revision !== ticket) return;
+    if (!visible || version !== readVersion) return;
     if (
       order.value &&
       (r.runnerId !== order.value.runnerId || r.status !== order.value.status)
     ) {
-      shownPhoto.value = "";
+      clearPhoto();
       form.value = null;
-    }
+    } else if (selectedPhoto && !canReadPhoto(r, selectedPhoto)) clearPhoto();
     order.value = r;
     current.value = true;
     failed.value = false;
   } catch {
-    if (revision === ticket) {
+    if (version === readVersion) {
       failed.value = true;
       current.value = false;
-      shownPhoto.value = "";
+      clearPhoto();
     }
   } finally {
-    if (revision === ticket) loading.value = false;
+    if (version === readVersion) {
+      reading = undefined;
+      loading.value = false;
+    }
+  }
+}
+const viewer = () =>
+  session.user
+    ? JSON.stringify([
+        session.user.id,
+        session.user.campusId,
+        session.user.role,
+      ])
+    : "";
+watch(
+  viewer,
+  (next, previous) => {
+    if (!previous && reading) return;
+    invalidateRead();
+    clearPhoto();
+    order.value = undefined;
+    current.value = false;
+    form.value = null;
+    entryVersion++;
+    entry.value = undefined;
+    if (visible && next) {
+      void reload(true);
+      void loadEntry();
+    }
+  },
+  { flush: "sync" },
+);
+async function loadEntry() {
+  const version = ++entryVersion;
+  try {
+    const result = await parcelApi.entry(true);
+    if (visible && version === entryVersion) entry.value = result;
+  } catch {
+    /* Current-campus ordering is optional while viewing an existing order. */
   }
 }
 onShow(() => {
@@ -119,12 +181,7 @@ onShow(() => {
   void preloadPayTemplates();
   now.value = Date.now();
   void reload(true);
-  void parcelApi
-    .entry(true)
-    .then((r) => {
-      if (visible) entry.value = r;
-    })
-    .catch(() => {});
+  void loadEntry();
   clock = setInterval(() => {
     now.value = Date.now();
   }, 1000);
@@ -134,9 +191,10 @@ onShow(() => {
 });
 function hide() {
   visible = false;
-  ticket++;
+  entryVersion++;
+  invalidateRead();
   current.value = false;
-  shownPhoto.value = "";
+  clearPhoto();
   clearInterval(clock);
   clearInterval(poll);
 }
@@ -145,13 +203,19 @@ onUnload(hide);
 async function run(fn: () => Promise<void>) {
   if (busy.value) return;
   busy.value = true;
+  const actingViewer = viewer();
+  invalidateRead();
+  clearPhoto();
   try {
     await fn();
   } catch {
     /* request displays errors; reload the authoritative state */
   } finally {
+    if (visible && viewer() === actingViewer) {
+      invalidateRead();
+      await reload();
+    }
     busy.value = false;
-    if (visible) await reload();
   }
 }
 async function action(a: OrderAction, data?: object) {
@@ -220,12 +284,21 @@ async function useShot(stage: "pickup" | "deliver", photo: string) {
   );
 }
 async function showPhoto(photo: string) {
-  const before = ticket;
+  if (!visible || !current.value || !canReadPhoto(order.value, photo)) return;
+  const version = ++photoVersion;
+  selectedPhoto = photo;
+  shownPhoto.value = "";
   try {
     const path = await downloadPhoto(id, photo);
-    if (visible && before === ticket && current.value) shownPhoto.value = path;
+    if (
+      visible &&
+      version === photoVersion &&
+      current.value &&
+      canReadPhoto(order.value, photo)
+    )
+      shownPhoto.value = path;
   } catch {
-    toast("照片当前不可查看");
+    if (visible && version === photoVersion) toast("照片当前不可查看");
   }
 }
 function openCorrect() {
@@ -302,6 +375,11 @@ const eventNames: Record<string, string> = {
   correct: "取件资料已补正",
   closed: "订单已关闭",
   report: "问题已提交运营",
+  refund: "运营已核定退款",
+  "refund-allocation-pending": "运营正在核对分笔退款金额",
+  "retry-refund": "运营已登记重办退款",
+  takeover: "校区运营已接管实物",
+  "admin-confirm": "校区运营已核实收货",
   "handoff-ready": "原保管人确认交接",
   "handoff-accept": "新代拿人已接手",
   assign: "校区已发出接手邀请",

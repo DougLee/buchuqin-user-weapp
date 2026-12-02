@@ -142,7 +142,22 @@ export interface ParcelEarning {
   orderId: string;
   amount: number;
   status: string;
+  billPeriod?: string | null;
   createdAt?: string;
+}
+export interface ParcelEarningBill {
+  id: string;
+  campusName: string | null;
+  period: string;
+  status: string;
+  payable: number;
+  transferAmount: number | null;
+  paidAt: string | null;
+  transferRecordedAt: string | null;
+  carryIn: number;
+  carryOut: number;
+  differencePeriod: string | null;
+  differenceSources: { period: string; amount: number }[];
 }
 export interface Page<T> {
   list: T[];
@@ -194,4 +209,6 @@ export const parcelApi = {
   claim: (id: string) => post("/coupons/" + enc(id) + "/claim"),
   earnings: (page = 1) =>
     get<Page<ParcelEarning>>("/earnings?" + query({ page })),
+  earningBills: (page = 1) =>
+    get<Page<ParcelEarningBill>>("/earnings?" + query({ view: "bills", page })),
 };

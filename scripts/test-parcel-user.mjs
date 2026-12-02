@@ -5,7 +5,7 @@ import vm from "node:vm";
 import ts from "typescript";
 import { reactive, computed, ref, watch, nextTick } from "vue";
 
-function page(name, exposed, api, extra = {}) {
+function page(name, exposed, api, extra = {}, globals = {}) {
   const source = fs
     .readFileSync(
       new URL("../src/pages/parcel/" + name + ".vue", import.meta.url),
@@ -64,6 +64,7 @@ function page(name, exposed, api, extra = {}) {
     ...extra,
   };
   vm.runInNewContext(js, {
+    ...globals,
     exports,
     uni,
     require: (id) => {
@@ -445,4 +446,226 @@ test("资格补齐时原单已失效，立即提示，不再要求用户点确�
   assert.equal(p.rows.value.length, 0);
   assert.match(p.notice.value, /已被接走/);
   assert.equal(attempts, 0);
+});
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { resolve, reject, promise };
+}
+
+function detailPage() {
+  const reads = [],
+    photos = [],
+    timers = new Map();
+  let show, hide;
+  const pending = (list) => {
+    const job = deferred();
+    list.push(job);
+    return job.promise;
+  };
+  const session = reactive({
+    user: { id: "buyer", campusId: "campus" },
+    ensureLogin: async () => {},
+  });
+  const p = page(
+    "detail",
+    "order,shownPhoto,showPhoto,busy,current,loading,run",
+    {
+      order: () => pending(reads),
+      entry: async () => entry,
+    },
+    {
+      "../../stores/session": { useSessionStore: () => session },
+      "./media": { downloadPhoto: () => pending(photos) },
+      "@dcloudio/uni-app": {
+        onLoad: () => {},
+        onUnload: () => {},
+        onShareAppMessage: () => {},
+        onShow: (fn) => {
+          show = fn;
+        },
+        onHide: (fn) => {
+          hide = fn;
+        },
+      },
+    },
+    {
+      setInterval: (fn, ms) => {
+        timers.set(ms, fn);
+        return ms;
+      },
+      clearInterval: (ms) => timers.delete(ms),
+    },
+  );
+  return {
+    p,
+    reads,
+    photos,
+    session,
+    show,
+    hide,
+    poll: () => timers.get(10000)(),
+  };
+}
+
+const deliveredOrder = {
+  id: "order",
+  status: "delivered",
+  buyerId: "buyer",
+  deliveryPhoto: "delivery-photo",
+  actions: ["confirm"],
+};
+
+test("每次详情响应慢于轮询间隔仍只发一次，正常刷新期间可以打开凭证", async () => {
+  const { p, reads, photos, show, poll } = detailPage();
+  show();
+  for (let i = 0; i < 4; i++) {
+    poll();
+    await tick();
+  }
+  assert.equal(reads.length, 1);
+  reads[0].resolve(deliveredOrder);
+  await tick();
+  assert.equal(p.loading.value, false);
+  assert.equal(p.current.value, true);
+  const photo = p.showPhoto(deliveredOrder.deliveryPhoto);
+  poll();
+  await tick();
+  reads[1].resolve({ ...deliveredOrder });
+  await tick();
+  photos[0].resolve("private-file");
+  await photo;
+  assert.equal(p.shownPhoto.value, "private-file");
+});
+
+test("重新进入会丢弃旧页面的响应，写入之后的读数不会被慢轮询覆盖", async () => {
+  const { p, reads, show, hide, poll } = detailPage();
+  show();
+  await tick();
+  hide();
+  show();
+  await tick();
+  reads[1].resolve(deliveredOrder);
+  await tick();
+  reads[0].resolve({ ...deliveredOrder, status: "waiting" });
+  await tick();
+  assert.equal(p.order.value.status, "delivered");
+  poll();
+  await tick();
+  const operation = deferred();
+  const mutation = p.run(() => operation.promise);
+  poll();
+  await tick();
+  assert.equal(reads.length, 3);
+  operation.resolve();
+  await tick();
+  reads[3].resolve({ ...deliveredOrder, status: "completed", actions: [] });
+  await mutation;
+  reads[2].resolve(deliveredOrder);
+  await tick();
+  assert.equal(p.order.value.status, "completed");
+});
+
+test("凭证下载中发生撤权、页面隐藏或账号变化均不会显示先前的照片", async () => {
+  const { p, reads, photos, session, show, hide, poll } = detailPage();
+  show();
+  await tick();
+  reads[0].resolve(deliveredOrder);
+  await tick();
+  const removed = p.showPhoto(deliveredOrder.deliveryPhoto);
+  poll();
+  await tick();
+  reads[1].resolve({ ...deliveredOrder, deliveryPhoto: null });
+  await tick();
+  photos[0].resolve("revoked");
+  await removed;
+  assert.equal(p.shownPhoto.value, "");
+  poll();
+  await tick();
+  reads[2].resolve(deliveredOrder);
+  await tick();
+  const hidden = p.showPhoto(deliveredOrder.deliveryPhoto);
+  hide();
+  show();
+  await tick();
+  reads[3].resolve(deliveredOrder);
+  await tick();
+  photos[1].resolve("previous-visit");
+  await hidden;
+  assert.equal(p.shownPhoto.value, "");
+  const priorViewer = p.showPhoto(deliveredOrder.deliveryPhoto);
+  session.user.id = "different-user";
+  await tick();
+  photos[2].resolve("previous-user");
+  await priorViewer;
+  assert.equal(p.current.value, false);
+  assert.equal(p.shownPhoto.value, "");
+  reads[4].reject(new Error("no access"));
+  await tick();
+});
+
+test("个人收益独立分页，切换后不混入旧页或重复预计收益，历史实付未知不会当作到账", async () => {
+  const reads = [];
+  const first = {
+    id: "post",
+    amount: 800,
+    orderId: "own-order",
+    billPeriod: "2026-11-02",
+    status: "unknown",
+  };
+  const second = {
+    id: "prior",
+    amount: 1200,
+    orderId: "another-order",
+    status: "estimated",
+  };
+  const bank = {
+    id: "bill",
+    payable: 2000,
+    transferAmount: 1500,
+    status: "paid",
+    differencePeriod: "2026-11-16",
+  };
+  const p = page(
+    "earnings",
+    "view,orders,bills,total,page,next,select,refresh,billState,difference",
+    {
+      earnings: (n) => {
+        reads.push(["orders", n]);
+        if (n === 1) return Promise.resolve({ list: [first], total: 2 });
+        return late.promise;
+      },
+      earningBills: (n) => {
+        reads.push(["bills", n]);
+        return Promise.resolve({ list: [bank], total: 1 });
+      },
+    },
+  );
+  const late = deferred();
+  await p.refresh();
+  const pendingOrder = p.next();
+  p.select("bills");
+  await tick();
+  late.resolve({ list: [second], total: 2 });
+  await pendingOrder;
+  assert.equal(p.page.value, 1);
+  assert.equal(p.total.value, 1);
+  assert.equal(p.bills.value.length, 1);
+  assert.equal(p.orders.value.length, 0);
+  assert.equal(p.difference(bank), 500);
+  assert.equal(p.difference({ ...bank, transferAmount: 2500 }), -500);
+  assert.equal(p.billState({ ...bank, transferAmount: null }), "到账金额待核");
+  assert.equal(p.difference({ ...bank, transferAmount: null }), 0);
+  assert.equal(p.billState({ ...bank, status: "processing" }), "到账待核");
+  await p.next();
+  assert.deepEqual(reads, [
+    ["orders", 1],
+    ["orders", 2],
+    ["bills", 1],
+  ]);
 });
