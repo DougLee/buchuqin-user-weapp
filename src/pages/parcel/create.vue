@@ -407,7 +407,11 @@ async function submit() {
       加载失败，点击重试
     </view>
     <view v-else-if="!entry?.enabled || !entry.open" class="card parcel-empty">
-      当前未开放下单 {{ entry?.service.openAt }}–{{ entry?.service.closeAt }}
+      当前暂未营业，暂不接受新单{{
+        entry?.service.openAt && entry?.service.closeAt
+          ? "（" + entry.service.openAt + "–" + entry.service.closeAt + "）"
+          : ""
+      }}
     </view>
     <template v-else>
       <view class="card parcel-card">
