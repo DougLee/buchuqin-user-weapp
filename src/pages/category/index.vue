@@ -778,6 +778,7 @@ const open = (id: string) => {
   <view v-if="contextError" class="page"><view class="cat-retry card" @tap="enterPage"><text class="cat-retry__title">店铺信息加载失败</text><text class="muted">点击重试</text></view><TabBar :current="1" /></view>
   <view v-else-if="contextPending" class="page"><view class="card cat-skeleton" style="padding: 20rpx"><view class="cat-skeleton__bar" /><view v-for="n in 4" :key="n" class="cat-skeleton__block" /></view><TabBar :current="1" /></view>
   <view v-else class="page"
+    :class="{ 'page--night': nightMode, 'page--night-cart': nightMode && nightCartCount > 0 }"
     ><!-- 道哥 2026-11-09：夜场店头身份卡删除，与首页同口径 -->
     <template v-if="nightMode"><view v-if="nightNoAddress" class="cat-retry card" role="button" @tap="goNightAddress"><text class="cat-retry__title">先完善收货地址</text><text class="muted">添加本楼寝室地址后，自动进入本楼夜宵店</text></view><view v-else-if="!nightNoAddress && nightMissing" class="cat-retry card" role="button" @tap="goRecruitNight"><text class="cat-retry__title">{{ nightBuildingName }}·夜宵店筹备中</text><text class="muted">本楼夜宵店正在招募楼长，点击了解报名</text></view><view v-else-if="error" class="cat-retry card" role="button" @tap="loadNight"><text class="cat-retry__title">夜宵商品加载失败</text><text class="muted">点击重试，已保留购物车</text></view><view v-else-if="loading" class="cat-skeleton"><view v-for="n in 4" :key="n" class="cat-skeleton__block" /></view><NightProductShelf v-else-if="nightStoreId" :products="nightProducts" :store-id="nightStoreId" :building-id="nightBuildingId" :building-name="nightBuildingName" :open="nightOpen" /></template><template v-else><view class="search card"
       ><view class="search__field"
@@ -967,12 +968,22 @@ const open = (id: string) => {
 </template>
 <style scoped lang="scss">
 @import "../../styles/theme.scss";
+$tabbar-offset: 120rpx;
+$night-cartbar-height: 96rpx;
+$shelf-bottom-gap: 20rpx;
+
 .page {
   display: flex;
   flex-direction: column;
   /* IKG8PC 终版：页面级滚动——min-height 让内容撑开页面，滚动归页面 */
   min-height: 100vh;
   padding-bottom: 0;
+}
+.page--night {
+  padding-bottom: calc(#{$tabbar-offset + $shelf-bottom-gap} + env(safe-area-inset-bottom));
+}
+.page--night-cart {
+  padding-bottom: calc(#{$tabbar-offset + $night-cartbar-height + $shelf-bottom-gap} + env(safe-area-inset-bottom));
 }
 .search {
   height: 88rpx;
@@ -1274,12 +1285,14 @@ const open = (id: string) => {
   position: fixed;
   left: 24rpx;
   right: 24rpx;
-  bottom: calc(120rpx + env(safe-area-inset-bottom));
+  bottom: calc(#{$tabbar-offset} + env(safe-area-inset-bottom));
   z-index: 60;
   display: flex;
   align-items: center;
   gap: 20rpx;
-  padding: 22rpx 36rpx;
+  height: $night-cartbar-height;
+  box-sizing: border-box;
+  padding: 0 36rpx;
   border-radius: 999rpx;
   background: #10381f;
   color: #fff;
