@@ -669,3 +669,83 @@ test("个人收益独立分页，切换后不混入旧页或重复预计收益�
     ["bills", 1],
   ]);
 });
+
+test("首页快递代拿入口等待登录完成后再查询，切号丢弃晚到结果且下拉刷新同步更新", async () => {
+  const indexSource = fs.readFileSync(
+    new URL("../src/pages/index/index.vue", import.meta.url),
+    "utf8",
+  );
+  const script = indexSource.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
+  assert.match(script, /onPullDownRefresh[\s\S]*loadParcelEntry\(\)/);
+  const ast = ts.createSourceFile("index.ts", script, ts.ScriptTarget.Latest, true);
+  const loader = ast.statements
+    .filter((s) => ts.isFunctionDeclaration(s) && s.name?.text === "loadParcelEntry")
+    .map((s) => s.getText(ast))
+    .join("\n");
+  const login = deferred();
+  const entryReply = deferred();
+  const storage = new Map();
+  let entryCalls = 0;
+  const parcelEntryEnabled = { value: false };
+  const exports = {};
+  vm.runInNewContext(
+    ts.transpileModule(
+      `let parcelEntryRequest = 0;\n${loader}\nexport { loadParcelEntry };`,
+      { compilerOptions: { module: ts.ModuleKind.CommonJS } },
+    ).outputText,
+    {
+      exports,
+      parcelEntryEnabled,
+      uni: { getStorageSync: (k) => storage.get(k) || "" },
+      useSessionStore: () => ({
+        ensureLogin: async () => {
+          await login.promise;
+          storage.set("token", "user-a");
+        },
+      }),
+      parcelApi: {
+        entry: (silent) => {
+          assert.equal(silent, true);
+          assert.equal(storage.get("token"), "user-a");
+          entryCalls++;
+          return entryReply.promise;
+        },
+      },
+    },
+  );
+  const running = exports.loadParcelEntry();
+  await tick();
+  assert.equal(entryCalls, 0);
+  login.resolve();
+  await tick();
+  await tick();
+  assert.equal(entryCalls, 1);
+  entryReply.resolve({ enabled: true });
+  await running;
+  assert.equal(parcelEntryEnabled.value, true);
+
+  // 切号后晚到响应不能覆盖当前态
+  const stale = deferred();
+  const staleBox = { value: false };
+  const staleExports = {};
+  const staleStorage = new Map([["token", "user-a"]]);
+  vm.runInNewContext(
+    ts.transpileModule(
+      `let parcelEntryRequest = 0;\n${loader}\nexport { loadParcelEntry };`,
+      { compilerOptions: { module: ts.ModuleKind.CommonJS } },
+    ).outputText,
+    {
+      exports: staleExports,
+      parcelEntryEnabled: staleBox,
+      uni: { getStorageSync: (k) => staleStorage.get(k) || "" },
+      useSessionStore: () => ({ ensureLogin: async () => {} }),
+      parcelApi: { entry: () => stale.promise },
+    },
+  );
+  const oldRun = staleExports.loadParcelEntry();
+  await tick();
+  staleStorage.set("token", "user-b");
+  stale.resolve({ enabled: true });
+  await oldRun;
+  assert.equal(staleBox.value, false);
+});

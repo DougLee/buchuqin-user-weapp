@@ -309,20 +309,33 @@ async function loadHome() {
 onShow(loadHome);
 const parcelEntryEnabled = ref(false);
 let parcelEntryRequest = 0;
-onShow(async () => {
+async function loadParcelEntry() {
   const current = ++parcelEntryRequest;
   parcelEntryEnabled.value = false;
   try {
+    await useSessionStore().ensureLogin();
+    const identity = String(uni.getStorageSync("token") || "");
+    if (current !== parcelEntryRequest || !identity) return;
     const config = await parcelApi.entry(true);
-    if (current === parcelEntryRequest) parcelEntryEnabled.value = config.enabled;
+    if (
+      current === parcelEntryRequest &&
+      identity === String(uni.getStorageSync("token") || "")
+    ) {
+      parcelEntryEnabled.value = config.enabled === true;
+    }
   } catch { /* A parcel outage must not interrupt shopping. */ }
-});
+}
+function reloadHome() {
+  void loadHome();
+  void loadParcelEntry();
+}
+onShow(loadParcelEntry);
 onHide(() => { parcelEntryRequest++; parcelEntryEnabled.value = false; });
 onHide(() => { homeGeneration++; closeHomeOverlays(); });
 // IKX23R 首页下拉刷新：用户主动保底刷新手段
 onPullDownRefresh(async () => {
   try {
-    await loadHome();
+    await Promise.all([loadHome(), loadParcelEntry()]);
   } finally {
     uni.stopPullDownRefresh();
   }
@@ -628,7 +641,7 @@ function search() {
     <view v-if="homeError" class="home-error card">
       <text>首页暂时没加载出来</text>
       <text class="home-error__hint">请检查网络后重试，购物车已保留</text>
-      <button @tap="loadHome">重新加载</button>
+      <button @tap="reloadHome">重新加载</button>
     </view>
     <ParcelEntry v-if="parcelEntryEnabled" />
     <!-- IKU0KH 对齐配送端骨架屏标准：加载态=页内结构骨架（非文案卡） -->
