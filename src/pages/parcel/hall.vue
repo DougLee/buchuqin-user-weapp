@@ -51,20 +51,6 @@ const allModes = [
   { id: "downstairs", name: "送到楼下" },
   { id: "room", name: "送到寝室" },
 ];
-const bound = computed(
-  () =>
-    entry.value?.service.buildings.find(
-      (b) => b.id === entry.value?.boundBuildingId,
-    )?.name,
-);
-const boundIndex = computed(() =>
-  Math.max(
-    0,
-    entry.value?.service.buildings.findIndex(
-      (b) => b.id === entry.value?.boundBuildingId,
-    ) ?? 0,
-  ),
-);
 const stationIndex = computed(() =>
   allStations.value.findIndex((o) => o.id === station.value),
 );
@@ -416,7 +402,9 @@ async function accept(order: ParcelOrder) {
     const confirmed = await ask(
       "确认接单",
       room
-        ? "请确认你能进入" + order.buildingName + "并直接送到寝室。"
+        ? "本单需送至【" +
+          order.buildingName +
+          "】寝室，请确认你能进入该楼并直接交付。"
         : "请在取件时限内到" + order.stationName + "取件，并当面交付。",
       "确认抢单",
     );
@@ -457,17 +445,6 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
     <view v-else-if="loading" class="parcel-empty">正在加载可接订单…</view>
     <template v-else-if="entry">
       <view class="card parcel-card">
-        <view class="parcel-row">
-          <text>接单楼栋</text>
-          <picker
-            :range="entry.service.buildings"
-            :value="boundIndex"
-            range-key="name"
-            @change="bind(Number($event.detail.value))"
-          >
-            <text class="link-chip">{{ bound || "绑定楼栋" }}</text>
-          </picker>
-        </view>
         <view class="parcel-nav">
           <picker
             :range="allStations"

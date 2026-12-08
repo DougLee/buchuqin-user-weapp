@@ -44,6 +44,7 @@ function page(name, exposed, api, extra = {}, globals = {}) {
         onLoad = f;
       },
     },
+    "../../api": { api: { addresses: async () => [] } },
     "../../api/parcel": { parcelApi: api },
     "../../stores/session": { useSessionStore: () => ({}) },
     "./ui": {
@@ -748,4 +749,59 @@ test("首页快递代拿入口等待登录完成后再查询，切号丢弃晚�
   stale.resolve({ enabled: true });
   await oldRun;
   assert.equal(staleBox.value, false);
+});
+
+test("下单页自动预填用户默认收货地址的楼栋、楼层、寝室与联系方式", async () => {
+  const p = page(
+    "create",
+    "form,load",
+    {
+      entry: async () => ({
+        enabled: true,
+        open: true,
+        verified: true,
+        agreed: true,
+        service: {
+          stations: [{ id: "st1", name: "东门驿站", open: true }],
+          buildings: [
+            { id: "b1", name: "西区5栋", downstairs: true, room: true, point: "楼下门口" },
+            { id: "b2", name: "西区6栋", downstairs: true, room: true, point: "楼下门口" },
+          ],
+          prices: {
+            small: { downstairs: 300, room: 500 },
+            medium: { downstairs: 500, room: 700 },
+            large: { downstairs: 800, room: 1000 },
+          },
+          tips: [100, 200, 300],
+        },
+      }),
+      coupons: async () => ({ available: [], owned: [] }),
+      quote: async () => ({ fee: 300, discount: 0, payAmount: 300 }),
+    },
+    {
+      "../../api": {
+        api: {
+          addresses: async () => [
+            {
+              id: "addr-1",
+              buildingId: "b2",
+              buildingName: "西区6栋",
+              floor: 4,
+              room: "408",
+              contactName: "张三",
+              phone: "13800138000",
+              isDefault: true,
+            },
+          ],
+        },
+      },
+    },
+  );
+  await p.load();
+  assert.equal(p.form.stationId, "st1");
+  assert.equal(p.form.buildingId, "b2");
+  assert.equal(p.form.contactName, "张三");
+  assert.equal(p.form.contactPhone, "13800138000");
+  assert.equal(p.form.floor, "4");
+  assert.equal(p.form.room, "408");
 });

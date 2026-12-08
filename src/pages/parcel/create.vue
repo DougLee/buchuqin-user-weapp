@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { onLoad, onShow } from "@dcloudio/uni-app";
 import { computed, nextTick, reactive, ref, watch } from "vue";
+import { api } from "../../api";
+import { useSessionStore } from "../../stores/session";
 import {
   parcelApi,
   type Entry,
@@ -111,9 +113,12 @@ async function load() {
     entry.value = await parcelApi.entry();
     context = token();
     if (!entry.value.enabled || !entry.value.open) return;
-    const [c, prior] = await Promise.all([
+    const [c, prior, addresses] = await Promise.all([
       parcelApi.coupons(),
       repeatId ? parcelApi.order(repeatId) : Promise.resolve(undefined),
+      repeatId
+        ? Promise.resolve([])
+        : api.addresses().catch(() => []),
     ]);
     owned.value = c.owned;
     if (prior) {
@@ -125,6 +130,35 @@ async function load() {
         form.buildingId = prior.buildingId;
         form.floor = prior.floor || "";
         form.room = prior.room || "";
+      }
+    } else {
+      const availableBuildings = entry.value.service.buildings;
+      const matchBuilding = (a: (typeof addresses)[number]) =>
+        availableBuildings.find(
+          (b) =>
+            (a.buildingId && b.id === a.buildingId) ||
+            (a.buildingName && b.name === a.buildingName),
+        );
+      const preferred =
+        addresses.find((a) => a.isDefault && matchBuilding(a)) ||
+        addresses.find((a) => matchBuilding(a)) ||
+        addresses.find((a) => a.isDefault) ||
+        addresses[0];
+      if (preferred) {
+        const matched = matchBuilding(preferred);
+        if (matched && !form.buildingId) form.buildingId = matched.id;
+        if (!form.contactName && preferred.contactName)
+          form.contactName = preferred.contactName;
+        if (!form.contactPhone && preferred.phone)
+          form.contactPhone = preferred.phone;
+        if (!form.floor && preferred.floor != null)
+          form.floor = String(preferred.floor);
+        if (!form.room && preferred.room) form.room = preferred.room;
+      } else {
+        const user = useSessionStore().user;
+        if (!form.contactName && user?.nickname && user.nickname !== "微信用户")
+          form.contactName = user.nickname;
+        if (!form.contactPhone && user?.phone) form.contactPhone = user.phone;
       }
     }
     if (!form.stationId && stations.value.length === 1)
