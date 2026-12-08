@@ -217,7 +217,7 @@ function difference(b: ParcelEarningBill) {
       <view v-if="!count" class="parcel-card parcel-empty">
         <view class="parcel-empty__badge">¥</view>
         <text class="parcel-empty__title">{{
-          view === "orders" ? "暂无代拿收益记录" : "暂无已出周账"
+          view === "orders" ? "暂无跑腿收益记录" : "暂无已出周账"
         }}</text>
         <text class="parcel-sub">完成取送任务后收益会自动记录并按周结算</text>
       </view>

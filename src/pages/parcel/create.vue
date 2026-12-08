@@ -318,7 +318,7 @@ const firstProblem = computed<FormProblem | undefined>(() => {
   if (form.mode === "room" && !form.room.trim())
     return { field: "room", message: "请填写寝室号" };
   if (!form.authorized)
-    return { field: "authorized", message: "请先确认授权代拿人取件" };
+    return { field: "authorized", message: "请先确认授权跑腿员取件" };
 });
 const markedField = ref<Field>();
 const focusedField = ref<Field>();
@@ -458,7 +458,7 @@ async function submit() {
     </view>
     <template v-else>
       <view class="create-head">
-        <text class="create-head__kicker">校园顺路代拿</text>
+        <text class="create-head__kicker">校园跑腿服务</text>
         <text class="create-head__route">
           {{ station?.name || "选择取件驿站" }} → {{ building?.name || "选择收货楼栋" }}
         </text>
@@ -582,7 +582,7 @@ async function submit() {
         <view class="parcel-card parcel-card--warm">
           <text class="parcel-card-title">费用明细</text>
           <view class="parcel-row">
-            <text class="p-label">代拿优惠券</text>
+            <text class="p-label">跑腿优惠券</text>
             <picker
               :disabled="immutable"
               :range="couponOptions"
@@ -603,7 +603,7 @@ async function submit() {
             </picker>
           </view>
           <text v-if="couponOptions.length > 1" class="parcel-note">
-            有 {{ couponOptions.length - 1 }} 张代拿券可用
+            有 {{ couponOptions.length - 1 }} 张跑腿券可用
           </text>
           <text v-for="c in unavailableCoupons" :key="c.id" class="parcel-note">
             {{ c.name }} · {{ c.reason }}
@@ -761,7 +761,7 @@ async function submit() {
                 color="#07883b"
               />
               <text class="auth-text"
-                >我授权代拿人凭本单资料取件，包裹符合所选规格。</text
+                >我授权跑腿员凭本单资料取件，包裹符合所选规格。</text
               >
             </label>
           </checkbox-group>

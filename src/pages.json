@@ -119,12 +119,12 @@
   "subPackages": [
     { "root": "pages/parcel", "pages": [
       { "path": "hall", "style": { "navigationBarTitleText": "抢单大厅", "navigationBarBackgroundColor": "#e7f6ec", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5", "enablePullDownRefresh": true } },
-      { "path": "index", "style": { "navigationBarTitleText": "我的代拿", "navigationBarBackgroundColor": "#e7f6ec", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } },
-      { "path": "create", "style": { "navigationBarTitleText": "发单找人拿", "navigationBarBackgroundColor": "#f4f7f5", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } },
-      { "path": "orders", "style": { "navigationBarTitleText": "我的代拿记录", "navigationBarBackgroundColor": "#f4f7f5", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } },
-      { "path": "detail", "style": { "navigationBarTitleText": "代拿订单详情", "navigationBarBackgroundColor": "#e7f6ec", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } },
-      { "path": "coupons", "style": { "navigationBarTitleText": "代拿优惠券", "navigationBarBackgroundColor": "#f4f7f5", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } },
-      { "path": "earnings", "style": { "navigationBarTitleText": "我的代拿收益", "navigationBarBackgroundColor": "#f4f7f5", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } }
+      { "path": "index", "style": { "navigationBarTitleText": "我的跑腿", "navigationBarBackgroundColor": "#e7f6ec", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } },
+      { "path": "create", "style": { "navigationBarTitleText": "发布跑腿", "navigationBarBackgroundColor": "#f4f7f5", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } },
+      { "path": "orders", "style": { "navigationBarTitleText": "我的接单", "navigationBarBackgroundColor": "#f4f7f5", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } },
+      { "path": "detail", "style": { "navigationBarTitleText": "跑腿订单详情", "navigationBarBackgroundColor": "#e7f6ec", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } },
+      { "path": "coupons", "style": { "navigationBarTitleText": "跑腿优惠券", "navigationBarBackgroundColor": "#f4f7f5", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } },
+      { "path": "earnings", "style": { "navigationBarTitleText": "我的跑腿收益", "navigationBarBackgroundColor": "#f4f7f5", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } }
     ] }
   ],
   "tabBar": {

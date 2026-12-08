@@ -7,10 +7,10 @@ function openParcelHall() {
   <view class="parcel-banner" role="button" @tap="openParcelHall">
     <view class="parcel-banner__copy">
       <view class="parcel-banner__top">
-        <text class="parcel-banner__title">校园快递代拿</text>
+        <text class="parcel-banner__title">跑腿服务</text>
         <text class="parcel-banner__pill">顺路赚零花</text>
       </view>
-      <text class="parcel-banner__hint">顺路帮拿赚服务费 · 2 元起送到楼下或寝室</text>
+      <text class="parcel-banner__hint">顺路接单赚服务费 · 2 元起送到楼下或寝室</text>
     </view>
     <view class="parcel-banner__cut" />
     <view class="parcel-banner__cta">

@@ -20,7 +20,7 @@ const channels = computed(() => {
   if (!nightVisible.value && !parcelVisible.value) return [];
   const list: Array<[string, string]> = [["all", "全部订单"], ["day", "白天单"]];
   if (nightVisible.value) list.push(["night", "夜宵单"]);
-  if (parcelVisible.value) list.push(["parcel", "代拿单"]);
+  if (parcelVisible.value) list.push(["parcel", "跑腿单"]);
   return list;
 });
 const parcelSizeText: Record<string, string> = { small: "小件", medium: "中件", large: "大件" };
@@ -52,7 +52,7 @@ function mapParcelOrder(o: ParcelOrder): UserOrderRow {
     paidAt: o.status !== "pending_payment" && o.status !== "closed" ? o.createdAt : null,
     payableAmount: Math.max(0, o.fee - o.discount),
     deliveryText: `${o.stationName} → ${o.buildingName}`,
-    items: [{ id: o.id, name: `${parcelSizeText[o.size] || "快递"} · ${parcelModeText[o.mode] || "代拿"}`, image: "", quantity: 1 }],
+    items: [{ id: o.id, name: `${parcelSizeText[o.size] || "跑腿"} · ${parcelModeText[o.mode] || "配送"}`, image: "", quantity: 1 }],
   };
 }
 const paying = ref(""), loading = ref(true), error = ref(false), moreError = ref(false), loadingMore = ref(false);
@@ -168,16 +168,16 @@ onPullDownRefresh(async () => { try { await load(); } finally { uni.stopPullDown
   <view class="page">
     <view v-if="channels.length" class="order-channels"><button v-for="c in channels" :key="c[0]" :class="{ selected: channel === c[0] }" @tap="selectChannel(c[0]!)">{{ c[1] }}</button></view>
     <scroll-view scroll-x class="tabs"><view class="tabs__inner"><view v-for="t in tabs" :key="t[0]" class="tab" :class="{ 'tab--active': active === t[0] }" @tap="selectStatus(t[0]!)">{{ t[1] }}</view></view></scroll-view>
-    <view v-if="partial.length" class="order-warning"><text>{{ partial.map(c => c === 'night' ? '夜宵' : c === 'parcel' ? '代拿' : '白天').join('、') }}订单加载失败，当前列表不完整</text><button @tap="load()">重新加载</button></view>
+    <view v-if="partial.length" class="order-warning"><text>{{ partial.map(c => c === 'night' ? '夜宵' : c === 'parcel' ? '跑腿' : '白天').join('、') }}订单加载失败，当前列表不完整</text><button @tap="load()">重新加载</button></view>
     <view v-if="error" class="empty" @tap="load()"><text class="empty__mark">!</text><text class="empty__title">订单加载失败</text><text class="muted">点击重试，订单不会丢失</text></view>
     <view v-else-if="loading" class="orders-skeleton"><view v-for="n in 3" :key="n" class="skeleton-block" /></view>
-    <view v-else-if="!orders.length && !partial.length" class="empty"><text class="empty__title">这里还没有订单</text><text class="muted">{{ channels.length ? '商城与代拿订单都会显示在这里' : '下单后可在这里查看订单进度' }}</text></view>
+    <view v-else-if="!orders.length && !partial.length" class="empty"><text class="empty__title">这里还没有订单</text><text class="muted">{{ channels.length ? '商城与跑腿订单都会显示在这里' : '下单后可在这里查看订单进度' }}</text></view>
     <template v-else>
       <view v-for="order in orders" :key="order.key" class="order card" @tap="open(order)">
-        <view class="order__head"><view><text v-if="channels.length" class="order-channel" :class="{ night: order.businessType === 'night', parcel: order.businessType === 'parcel' }">{{ order.businessType === 'night' ? '夜宵单' : order.businessType === 'parcel' ? '代拿单' : '白天单' }}</text><text>订单 {{ order.orderNo.slice(-8) }}</text></view><text class="order__status">{{ order.statusText }}</text></view>
+        <view class="order__head"><view><text v-if="channels.length" class="order-channel" :class="{ night: order.businessType === 'night', parcel: order.businessType === 'parcel' }">{{ order.businessType === 'night' ? '夜宵单' : order.businessType === 'parcel' ? '跑腿单' : '白天单' }}</text><text>订单 {{ order.orderNo.slice(-8) }}</text></view><text class="order__status">{{ order.statusText }}</text></view>
         <view v-if="order.businessType === 'parcel'" class="order__parcel">
           <text class="order__parcel-route">{{ order.deliveryText }}</text>
-          <text class="order__parcel-spec">{{ order.items[0]?.name || '快递代拿' }}</text>
+          <text class="order__parcel-spec">{{ order.items[0]?.name || '跑腿服务' }}</text>
         </view>
         <view v-else class="order__goods"><image v-for="(line, index) in order.items.slice(0, 3)" :key="`${line.id}:${index}`" :src="line.image" mode="aspectFit" /><text class="muted">共 {{ order.items.reduce((n, i) => n + i.quantity, 0) }} 件</text></view>
         <text class="order-date">{{ new Date(order.createdAt).toLocaleString('zh-CN', { hour12: false }) }}</text>

@@ -53,7 +53,7 @@ async function claim(c: ParcelCoupon) {
     </view>
     <template v-else>
       <view class="p-sec-bar" style="margin-top: 4rpx">
-        <text class="p-sec-bar__title">可领取代拿券</text>
+        <text class="p-sec-bar__title">可领取跑腿券</text>
       </view>
       <view v-for="c in available" :key="c.id" class="cpn-card">
         <view class="cpn-card__left">
@@ -67,7 +67,7 @@ async function claim(c: ParcelCoupon) {
         <view class="cpn-card__cut" />
         <view class="cpn-card__body">
           <text class="cpn-card__name">{{ c.name }}</text>
-          <text class="parcel-sub">仅限本校区快递代拿</text>
+          <text class="parcel-sub">仅限本校区跑腿服务</text>
         </view>
         <button
           class="cpn-card__btn"
@@ -78,11 +78,11 @@ async function claim(c: ParcelCoupon) {
         </button>
       </view>
       <view v-if="!available.length" class="parcel-card parcel-empty">
-        <text class="parcel-sub">暂无可领取的代拿券</text>
+        <text class="parcel-sub">暂无可领取的跑腿券</text>
       </view>
 
       <view class="p-sec-bar">
-        <text class="p-sec-bar__title">我的代拿券</text>
+        <text class="p-sec-bar__title">我的跑腿券</text>
       </view>
       <view
         v-for="c in owned"
@@ -114,7 +114,7 @@ async function claim(c: ParcelCoupon) {
         </view>
       </view>
       <view v-if="!owned.length" class="parcel-card parcel-empty">
-        <text class="parcel-sub">还没有领取代拿券</text>
+        <text class="parcel-sub">还没有领取跑腿券</text>
       </view>
     </template>
   </view>

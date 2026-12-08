@@ -266,7 +266,7 @@ async function pickTip(index: number) {
     await pay(n);
 }
 onShareAppMessage(() => ({
-  title: "校园快递代拿",
+  title: "校园跑腿服务",
   imageUrl: "/static/logo.png",
   path:
     order.value?.status === "waiting"
@@ -364,7 +364,7 @@ const refundStates: Record<string, string> = {
 };
 const eventNames: Record<string, string> = {
   created: "已提交订单",
-  accept: "代拿人已接单",
+  accept: "跑腿员已接单",
   paid: "服务费支付成功",
   pay: "服务费支付成功",
   tip: "自愿加价已生效",
@@ -381,7 +381,7 @@ const eventNames: Record<string, string> = {
   takeover: "校区运营已接管实物",
   "admin-confirm": "校区运营已核实收货",
   "handoff-ready": "原保管人确认交接",
-  "handoff-accept": "新代拿人已接手",
+  "handoff-accept": "新跑腿员已接手",
   assign: "校区已发出接手邀请",
 };
 async function handoffReady() {
@@ -573,7 +573,7 @@ async function verify() {
               <text class="p-val">¥{{ money(order.fee) }}</text>
             </view>
             <view v-if="order.discount" class="parcel-row">
-              <text class="p-label">代拿券抵扣</text>
+              <text class="p-label">跑腿券抵扣</text>
               <text class="p-money">−¥{{ money(order.discount) }}</text>
             </view>
             <view class="parcel-row">
@@ -600,7 +600,7 @@ async function verify() {
             </text>
           </view>
           <text v-if="order.formerRunner" class="parcel-note">
-            已转派 · 本单代拿收益 ¥0.00
+            已转派 · 本单跑腿收益 ¥0.00
           </text>
           <text v-if="isRunner && order.status === 'closed'" class="parcel-note">
             异常终止后的核定金额请查看收益明细。
@@ -618,7 +618,7 @@ async function verify() {
               <text class="code-box__val">{{ order.pickupCode }}</text>
             </view>
             <view v-if="order.receiptCode" class="code-box code-box--receipt">
-              <text class="code-box__label">6 位收货码（收到包裹后再提供给代拿人）</text>
+              <text class="code-box__label">6 位收货码（收到包裹后再提供给跑腿员）</text>
               <text class="code-box__val receipt">{{ order.receiptCode }}</text>
             </view>
             <view

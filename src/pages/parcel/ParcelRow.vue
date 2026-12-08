@@ -59,7 +59,7 @@ defineProps<{ order: ParcelOrder; role?: ParcelRole }>();
         </text>
       </view>
       <text v-if="order.formerRunner" class="parcel-sub">
-        已转派 · 本单代拿收益 ¥0.00
+        已转派 · 本单跑腿收益 ¥0.00
       </text>
     </view>
     <view class="p-ticket__cut" />

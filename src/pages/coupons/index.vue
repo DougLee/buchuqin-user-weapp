@@ -185,7 +185,7 @@ async function claim(coupon: CouponCard) {
     ><view v-if="parcelVisible" class="cp-cats">
       <view class="cp-cat" :class="{ active: category === 'all' }" @tap="category = 'all'">全部</view>
       <view class="cp-cat" :class="{ active: category === 'shop' }" @tap="category = 'shop'">{{ businessType === 'night' ? '夜宵券' : '商城券' }}</view>
-      <view class="cp-cat" :class="{ active: category === 'parcel' }" @tap="category = 'parcel'">代拿券</view>
+      <view class="cp-cat" :class="{ active: category === 'parcel' }" @tap="category = 'parcel'">跑腿券</view>
     </view
     ><template v-if="filteredClaimable.length"
       ><view class="section-title"
@@ -201,7 +201,7 @@ async function claim(coupon: CouponCard) {
             ><text>{{ fenToYuan(c.amount) }}</text></view
           ></view
         ><view class="coupon__body"
-          ><view class="coupon__name-row"><text v-if="parcelVisible" class="coupon__tag" :class="{ 'coupon__tag--parcel': c.source === 'parcel' }">{{ c.source === 'parcel' ? '代拿券' : '商城券' }}</text><text class="coupon__name">{{ c.name }}</text></view
+          ><view class="coupon__name-row"><text v-if="parcelVisible" class="coupon__tag" :class="{ 'coupon__tag--parcel': c.source === 'parcel' }">{{ c.source === 'parcel' ? '跑腿券' : '商城券' }}</text><text class="coupon__name">{{ c.name }}</text></view
           ><text v-if="isPartner(c)" class="muted">{{ c.remark }}</text
           ><text v-else class="muted"
           >{{ c.threshold > 0 ? `满 ${fenToYuan(c.threshold)} 元可用` : '无门槛可用' }}</text
@@ -232,7 +232,7 @@ async function claim(coupon: CouponCard) {
             ><text>{{ fenToYuan(c.coupon.amount) }}</text></view
           ></view
         ><view class="coupon__body"
-          ><!-- IKA57M：状态文字移出卡面（与按钮重叠），只留在按钮上 --><view class="coupon__name-row"><text v-if="parcelVisible" class="coupon__tag" :class="{ 'coupon__tag--parcel': c.source === 'parcel' }">{{ c.source === 'parcel' ? '代拿券' : '商城券' }}</text><text
+          ><!-- IKA57M：状态文字移出卡面（与按钮重叠），只留在按钮上 --><view class="coupon__name-row"><text v-if="parcelVisible" class="coupon__tag" :class="{ 'coupon__tag--parcel': c.source === 'parcel' }">{{ c.source === 'parcel' ? '跑腿券' : '商城券' }}</text><text
             class="coupon__name"
             >{{ c.coupon.name }}</text></view
           ><text v-if="isPartner(c.coupon)" class="muted">{{

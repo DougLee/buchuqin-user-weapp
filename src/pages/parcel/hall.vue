@@ -370,7 +370,7 @@ async function agree() {
   if (!pending.value) return;
   await withAction(async (current) => {
     const confirmed = await ask(
-      "代拿接单规则",
+      "跑腿接单规则",
       "每次只接一个包裹。取出后由你保管，逐单拍照、当面交付，不提前索取收货码；遇异常联系校区运营。",
       "同意规则",
     );
@@ -463,7 +463,7 @@ function openCreate() {
                   ? entry.enabled && entry.open
                     ? "本校区 · 实时抢单大厅"
                     : "本校区 · 暂停新单"
-                  : "本校区 · 校园快递代拿"
+                  : "本校区 · 校园跑腿服务"
               }}
             </text>
           </view>
@@ -685,7 +685,7 @@ function openCreate() {
           </view>
           <view class="p-ticket__cut" />
           <view class="p-ticket__stub">
-            <text class="p-ticket__stub-label">代拿收益</text>
+            <text class="p-ticket__stub-label">跑腿收益</text>
             <text class="p-ticket__amount">
               <text class="p-ticket__yen">¥</text>{{ money(o.reward + o.tip) }}
             </text>

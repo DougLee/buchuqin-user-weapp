@@ -14,7 +14,7 @@ let serial = 0;
 onLoad((q) => {
   role.value = q?.role === "buyer" ? "buyer" : "runner";
   uni.setNavigationBarTitle({
-    title: role.value === "runner" ? "我的接单" : "我下的代拿单",
+    title: role.value === "runner" ? "我的接单" : "我下的跑腿单",
   });
 });
 const { loading, failed, refresh } = useRefresh(
@@ -73,7 +73,7 @@ function openBuyerOrders() {
     :class="{ 'parcel-page--dock': role === 'runner' }"
   >
     <view v-if="role === 'runner'" class="runner-tip-bar" @tap="openBuyerOrders">
-      <text class="runner-tip-bar__text">我下的代拿单已并入主「我的订单」</text>
+      <text class="runner-tip-bar__text">我下的跑腿单已并入主「我的订单」</text>
       <text class="runner-tip-bar__link">去查看 ›</text>
     </view>
     <view v-else class="p-segment">

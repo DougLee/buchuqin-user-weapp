@@ -251,7 +251,7 @@ async function onGetPhone(e: { detail: { code?: string } }) {
           }}</text></view
         >
       </button>
-      <view v-if="parcelEntryVisible" @tap="go('/pages/parcel/hall')"><text>快递代拿 · 接单与收益</text><view class="menu__cell"><text>抢单大厅、我的接单与收益</text></view></view>
+      <view v-if="parcelEntryVisible" @tap="go('/pages/parcel/hall')"><text>跑腿服务 · 接单与收益</text><view class="menu__cell"><text>抢单大厅、我的接单与收益</text></view></view>
       <view @tap="goOrders"
         ><text>我的订单</text
         ><view class="menu__cell"

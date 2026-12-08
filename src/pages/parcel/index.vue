@@ -33,7 +33,7 @@ const { loading, failed, refresh } = useRefresh(async (current) => {
       <view class="p-hero__glow" />
       <view class="p-hero__top">
         <view>
-          <text class="p-hero__title">我的代拿</text>
+          <text class="p-hero__title">我的跑腿</text>
           <text class="p-hero__sub">
             {{
               entry?.service.openAt && entry?.service.closeAt
@@ -84,7 +84,7 @@ const { loading, failed, refresh } = useRefresh(async (current) => {
             @tap="entry.open && entry.enabled && visit('create')"
           >
             <text class="hub-card__kicker">同学帮取</text>
-            <text class="hub-card__title">发单代拿</text>
+            <text class="hub-card__title">发布跑腿</text>
             <text class="hub-card__desc">
               {{ entry.open && entry.enabled ? "10 秒快速下单 ›" : "当前暂未营业" }}
             </text>
@@ -94,7 +94,7 @@ const { loading, failed, refresh } = useRefresh(async (current) => {
         <view class="hub-tools">
           <view class="hub-tool" @tap="uni.navigateTo({ url: '/pages/coupons/index?category=parcel' })">
             <text class="hub-tool__icon">券</text>
-            <text class="hub-tool__name">代拿优惠券</text>
+            <text class="hub-tool__name">跑腿优惠券</text>
           </view>
           <view class="hub-tool" @tap="visit('earnings')">
             <text class="hub-tool__icon">¥</text>
@@ -102,7 +102,7 @@ const { loading, failed, refresh } = useRefresh(async (current) => {
           </view>
           <view class="hub-tool" @tap="serviceMessages">
             <text class="hub-tool__icon">信</text>
-            <text class="hub-tool__name">代拿消息</text>
+            <text class="hub-tool__name">跑腿消息</text>
           </view>
         </view>
 
@@ -114,7 +114,7 @@ const { loading, failed, refresh } = useRefresh(async (current) => {
         </view>
         <ParcelRow v-for="o in mine" :key="o.id" :order="o" role="buyer" />
         <view v-if="!mine.length" class="parcel-card hub-empty-slim">
-          <text class="parcel-sub">暂无进行中的代拿订单</text>
+          <text class="parcel-sub">暂无进行中的跑腿订单</text>
         </view>
 
         <view class="p-sec-bar">
