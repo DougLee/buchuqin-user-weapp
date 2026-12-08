@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { onShow, onHide, onReachBottom, onPullDownRefresh } from "@dcloudio/uni-app";
 import { api } from "../../api";
+import { parcelApi, type ParcelOrder } from "../../api/parcel";
 import { useCartStore } from "../../stores/cart";
 import { useSessionStore } from "../../stores/session";
 import { fenToYuan } from "../../utils/money";
@@ -13,8 +14,47 @@ import { setupDefaultShare } from "../../utils/share";
 setupDefaultShare();
 const session = useSessionStore();
 const orders = ref<UserOrderRow[]>([]), active = ref("all"), channel = ref("all");
-const nightVisible = ref(false);
-const channels = computed(() => nightVisible.value ? [['all','全部订单'],['day','白天单'],['night','夜宵单']] : []);
+const nightVisible = ref(false), parcelVisible = ref(false);
+const backendSupportsParcel = ref(false);
+const channels = computed(() => {
+  if (!nightVisible.value && !parcelVisible.value) return [];
+  const list: Array<[string, string]> = [["all", "全部订单"], ["day", "白天单"]];
+  if (nightVisible.value) list.push(["night", "夜宵单"]);
+  if (parcelVisible.value) list.push(["parcel", "代拿单"]);
+  return list;
+});
+const parcelSizeText: Record<string, string> = { small: "小件", medium: "中件", large: "大件" };
+const parcelModeText: Record<string, string> = { downstairs: "送到楼下", room: "送到寝室" };
+const parcelStatusText: Record<string, string> = {
+  pending_payment: "待支付", waiting: "待接单", accepted: "待取件",
+  delivering: "配送中", delivered: "待确认收货", completed: "已完成", closed: "已关闭",
+};
+function mapParcelOrder(o: ParcelOrder): UserOrderRow {
+  const issueOpen = o.issueStatus === "open";
+  const mappedStatus = issueOpen
+    ? "exception"
+    : o.status === "pending_payment"
+      ? "pending-payment"
+      : ["waiting", "accepted", "delivering", "delivered"].includes(o.status)
+        ? "delivering"
+        : o.status === "completed"
+          ? "completed"
+          : "cancelled";
+  return {
+    key: `parcel:${o.id}`,
+    businessType: "parcel",
+    id: o.id,
+    orderNo: o.id,
+    status: mappedStatus,
+    statusText: issueOpen ? "订单异常" : parcelStatusText[o.status] || o.status,
+    createdAt: o.createdAt,
+    timeoutAt: o.status === "pending_payment" && o.payBy ? o.payBy : null,
+    paidAt: o.status !== "pending_payment" && o.status !== "closed" ? o.createdAt : null,
+    payableAmount: Math.max(0, o.fee - o.discount),
+    deliveryText: `${o.stationName} → ${o.buildingName}`,
+    items: [{ id: o.id, name: `${parcelSizeText[o.size] || "快递"} · ${parcelModeText[o.mode] || "代拿"}`, image: "", quantity: 1 }],
+  };
+}
 const paying = ref(""), loading = ref(true), error = ref(false), moreError = ref(false), loadingMore = ref(false);
 const partial = ref<string[]>([]), page = ref(1), total = ref(0);
 const now = useVisibleNow();
@@ -22,7 +62,7 @@ let generation = 0, displayIdentity = "";
 const identity = () => `${String(uni.getStorageSync('token') || '')}:${String(uni.getStorageSync('nightCartOwner') || '')}`;
 function bindIdentity() {
   const next = identity();
-  if (displayIdentity !== next) { orders.value = []; total.value = 0; partial.value = []; page.value = 1; nightVisible.value = false; channel.value = 'all'; displayIdentity = next; }
+  if (displayIdentity !== next) { orders.value = []; total.value = 0; partial.value = []; page.value = 1; nightVisible.value = false; parcelVisible.value = false; backendSupportsParcel.value = false; channel.value = 'all'; displayIdentity = next; }
 }
 const tabs = [["all", "全部"], ["pending-payment", "待支付"], ["delivering", "配送中"], ["completed", "已完成"], ["cancelled", "已取消"], ["refunded", "退款"], ["exception", "异常"]];
 async function load(status = active.value, append = false) {
@@ -39,14 +79,43 @@ async function load(status = active.value, append = false) {
     const before = displayIdentity; bindIdentity();
     if (before !== displayIdentity) append = false;
     const owner = identity(), next = append ? page.value + 1 : 1;
-    const result = await api.userOrders(channel.value, status, next);
+    const apiChannel = channel.value === "parcel" && !backendSupportsParcel.value ? "all" : channel.value;
+    const result = await api.userOrders(apiChannel, status, next);
     if (ticket !== generation) return;
     if (owner !== identity()) throw Error('身份已变化，请重试');
     if (!Array.isArray(result.errors)) throw Error('订单服务未就绪，请重试');
     nightVisible.value = result.nightVisible === true;
-    if (!nightVisible.value) channel.value = 'all';
-    orders.value = append ? [...orders.value, ...result.items.filter(row => !orders.value.some(old => old.key === row.key))] : result.items;
-    partial.value = result.errors; total.value = result.total; page.value = next;
+    const serverHasParcel = typeof result.parcelVisible === "boolean";
+    backendSupportsParcel.value = serverHasParcel;
+    let mergedItems = result.items;
+    let mergedTotal = result.total;
+    if (serverHasParcel) {
+      parcelVisible.value = result.parcelVisible === true;
+    } else if (!append) {
+      const [pEntry, pBuyer] = await Promise.all([
+        parcelApi.entry(true).catch(() => null),
+        parcelApi.orders("buyer", 1, false).catch(() => ({ list: [] as ParcelOrder[], total: 0, page: 1, pageSize: 20 })),
+      ]);
+      if (ticket !== generation || owner !== identity()) return;
+      const mapped = pBuyer.list.map(mapParcelOrder);
+      parcelVisible.value = pEntry?.enabled === true || mapped.length > 0;
+      const filteredParcel = mapped.filter((row) => status === "all" || row.status === status);
+      if (channel.value === "parcel") {
+        mergedItems = filteredParcel;
+        mergedTotal = filteredParcel.length;
+      } else if (channel.value === "all" && filteredParcel.length) {
+        const terminal = (r: UserOrderRow) => ["completed", "cancelled", "refunded"].includes(r.status);
+        mergedItems = [...mergedItems, ...filteredParcel].sort(
+          (a, b) => Number(terminal(a)) - Number(terminal(b)) || b.createdAt.localeCompare(a.createdAt),
+        );
+        mergedTotal += filteredParcel.length;
+      }
+    }
+    if ((channel.value === "night" && !nightVisible.value) || (channel.value === "parcel" && !parcelVisible.value)) {
+      channel.value = "all";
+    }
+    orders.value = append ? [...orders.value, ...mergedItems.filter(row => !orders.value.some(old => old.key === row.key))] : mergedItems;
+    partial.value = result.errors; total.value = mergedTotal; page.value = next;
   } catch {
     if (ticket === generation) { bindIdentity(); if (append) moreError.value = true; else error.value = true; }
   } finally {
@@ -56,6 +125,10 @@ async function load(status = active.value, append = false) {
 function selectChannel(type: string) { channel.value = type; orders.value = []; void load(); }
 function selectStatus(status: string) { orders.value = []; void load(status); }
 function open(order: UserOrderRow) {
+  if (order.businessType === "parcel") {
+    uni.navigateTo({ url: `/pages/parcel/detail?id=${encodeURIComponent(order.id)}` });
+    return;
+  }
   uni.navigateTo({ url: order.businessType === 'night' ? `/pages/night/order-detail?id=${encodeURIComponent(order.id)}` : `/pages/orders/detail?id=${encodeURIComponent(order.id)}` });
 }
 function amountLabel(order: UserOrderRow) {
@@ -68,6 +141,10 @@ function countdownText(order: UserOrderRow) {
   return `剩 ${Math.floor(remaining / 60000)}:${String(Math.floor((remaining % 60000) / 1000)).padStart(2, '0')} 自动关闭`;
 }
 async function pay(order: UserOrderRow) {
+  if (order.businessType === "parcel") {
+    open(order);
+    return;
+  }
   if (paying.value) return;
   paying.value = order.key;
   const owner = `${session.user?.id}:${session.user?.campusId}`;
@@ -89,18 +166,22 @@ onPullDownRefresh(async () => { try { await load(); } finally { uni.stopPullDown
 </script>
 <template>
   <view class="page">
-    <view v-if="nightVisible" class="order-channels"><button v-for="c in channels" :key="c[0]" :class="{ selected: channel === c[0] }" @tap="selectChannel(c[0]!)">{{ c[1] }}</button></view>
+    <view v-if="channels.length" class="order-channels"><button v-for="c in channels" :key="c[0]" :class="{ selected: channel === c[0] }" @tap="selectChannel(c[0]!)">{{ c[1] }}</button></view>
     <scroll-view scroll-x class="tabs"><view class="tabs__inner"><view v-for="t in tabs" :key="t[0]" class="tab" :class="{ 'tab--active': active === t[0] }" @tap="selectStatus(t[0]!)">{{ t[1] }}</view></view></scroll-view>
-    <view v-if="partial.length" class="order-warning"><text>{{ partial.map(c => c === 'night' ? '夜宵' : '白天').join('、') }}订单加载失败，当前列表不完整</text><button @tap="load()">重新加载</button></view>
+    <view v-if="partial.length" class="order-warning"><text>{{ partial.map(c => c === 'night' ? '夜宵' : c === 'parcel' ? '代拿' : '白天').join('、') }}订单加载失败，当前列表不完整</text><button @tap="load()">重新加载</button></view>
     <view v-if="error" class="empty" @tap="load()"><text class="empty__mark">!</text><text class="empty__title">订单加载失败</text><text class="muted">点击重试，订单不会丢失</text></view>
     <view v-else-if="loading" class="orders-skeleton"><view v-for="n in 3" :key="n" class="skeleton-block" /></view>
-    <view v-else-if="!orders.length && !partial.length" class="empty"><text class="empty__title">这里还没有订单</text><text class="muted">{{ nightVisible ? '白天与夜宵订单都会显示在这里' : '下单后可在这里查看订单进度' }}</text></view>
+    <view v-else-if="!orders.length && !partial.length" class="empty"><text class="empty__title">这里还没有订单</text><text class="muted">{{ channels.length ? '商城与代拿订单都会显示在这里' : '下单后可在这里查看订单进度' }}</text></view>
     <template v-else>
       <view v-for="order in orders" :key="order.key" class="order card" @tap="open(order)">
-        <view class="order__head"><view><text v-if="nightVisible" class="order-channel" :class="{ night: order.businessType === 'night' }">{{ order.businessType === 'night' ? '夜宵单' : '白天单' }}</text><text>订单 {{ order.orderNo.slice(-8) }}</text></view><text class="order__status">{{ order.statusText }}</text></view>
-        <view class="order__goods"><image v-for="(line, index) in order.items.slice(0, 3)" :key="`${line.id}:${index}`" :src="line.image" mode="aspectFit" /><text class="muted">共 {{ order.items.reduce((n, i) => n + i.quantity, 0) }} 件</text></view>
+        <view class="order__head"><view><text v-if="channels.length" class="order-channel" :class="{ night: order.businessType === 'night', parcel: order.businessType === 'parcel' }">{{ order.businessType === 'night' ? '夜宵单' : order.businessType === 'parcel' ? '代拿单' : '白天单' }}</text><text>订单 {{ order.orderNo.slice(-8) }}</text></view><text class="order__status">{{ order.statusText }}</text></view>
+        <view v-if="order.businessType === 'parcel'" class="order__parcel">
+          <text class="order__parcel-route">{{ order.deliveryText }}</text>
+          <text class="order__parcel-spec">{{ order.items[0]?.name || '快递代拿' }}</text>
+        </view>
+        <view v-else class="order__goods"><image v-for="(line, index) in order.items.slice(0, 3)" :key="`${line.id}:${index}`" :src="line.image" mode="aspectFit" /><text class="muted">共 {{ order.items.reduce((n, i) => n + i.quantity, 0) }} 件</text></view>
         <text class="order-date">{{ new Date(order.createdAt).toLocaleString('zh-CN', { hour12: false }) }}</text>
-        <view class="order__bottom"><text>{{ order.deliveryText }}</text><text class="order__price">{{ amountLabel(order) }} ¥{{ fenToYuan(order.payableAmount) }}</text></view>
+        <view class="order__bottom"><text>{{ order.businessType === 'parcel' ? '点击查看取件与收货进度' : order.deliveryText }}</text><text class="order__price">{{ amountLabel(order) }} ¥{{ fenToYuan(order.payableAmount) }}</text></view>
         <view v-if="order.status === 'pending-payment'" class="order__pay" @tap.stop><text class="order__countdown">{{ countdownText(order) }}</text><button class="order__pay-btn" :disabled="!!paying" @tap="pay(order)">{{ paying === order.key ? '正在支付…' : '去支付' }}</button></view>
       </view>
       <view v-if="moreError" class="order-warning" @tap="load(active, true)">加载更多失败，点击重试</view>
@@ -258,6 +339,27 @@ onPullDownRefresh(async () => { try { await load(); } finally { uni.stopPullDown
 .order-channels button.selected { background: #214e35; color: #fff; }
 .order-channel { display: inline-block; padding: 4rpx 12rpx; margin-right: 12rpx; border-radius: 12rpx; background: #e8f3e8; color: #315c3f; font-size: 22rpx; }
 .order-channel.night { background: #253f31; color: #ffe0a0; }
+.order-channel.parcel { background: #e6f7ec; color: #0f7a38; font-weight: 700; }
+.order__parcel {
+  margin: 20rpx 0 14rpx;
+  padding: 20rpx 22rpx;
+  border-radius: 18rpx;
+  background: #f6fbf8;
+  border: 1px solid #e0ece4;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+.order__parcel-route {
+  font-size: 28rpx;
+  font-weight: 800;
+  color: #13221a;
+}
+.order__parcel-spec {
+  font-size: 23rpx;
+  color: #476855;
+  font-weight: 600;
+}
 .order-date { display: block; font-size: 22rpx; color: #849184; margin-bottom: 16rpx; }
 .order-warning { padding: 22rpx; background: #fff2d6; color: #725829; font-size: 24rpx; border-radius: 20rpx; margin-bottom: 20rpx; }
 .order-warning button { font-size: 24rpx; margin-top: 14rpx; }

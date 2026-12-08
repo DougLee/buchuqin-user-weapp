@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { onShow, onHide } from "@dcloudio/uni-app";
 import { api } from "../../api";
 import { nightApi } from "../../api/night";
+import { parcelApi, type ParcelCoupon } from "../../api/parcel";
 import { businessUrl, resolveBusinessType, type BusinessType } from "../../utils/businessContext";
 const businessType = ref<BusinessType>("day");
 const channelKnown = ref(false);
@@ -28,6 +29,7 @@ const session = useSessionStore(),
   // 2026-09-08 道哥：券中心待领取数
   claimableCouponCount = ref(0),
   orderCount = ref(0),
+  parcelEntryVisible = ref(false),
   /** 进群二维码（IKQXSD 统一）：校区售后福利群码，空串=入口不渲染 */
   group = ref(""),
   groupOpen = ref(false),
@@ -57,6 +59,7 @@ async function loadProfile() {
     loadedOwner = ownerKey; loaded.value = false;
     addresses.value = []; campusName.value = ""; group.value = "";
     usableCouponCount.value = 0; claimableCouponCount.value = 0; orderCount.value = 0;
+    parcelEntryVisible.value = false;
   }
   const hasData = loaded.value;
   contextPending.value = !hasData;
@@ -78,15 +81,19 @@ async function loadProfile() {
   });
   // 各请求独立容错（IK9AWK）：部分失败不清零其他栏位
   // （IK9SO5：消息中心入口已隐藏，notifications 不再拉取）
-  const [a, b, o, c] = await Promise.allSettled([
+  const [a, b, o, c, pEntry, pCoupons, pRunner, pBuyer] = await Promise.allSettled([
     api.addresses(),
     couponsRequest,
     api.userOrders().then(result => {
       if (!Array.isArray(result.errors) || result.errors.length) throw Error('订单列表不完整，请重试');
-      return result.total;
+      return result;
     }),
     // IKAJT2：当前校区名（切换后 onShow 重拉即刷新）
     api.currentCampus(),
+    parcelApi.entry(true),
+    parcelApi.coupons(),
+    parcelApi.orders("runner", 1, false),
+    parcelApi.orders("buyer", 1, false),
   ]);
   if (generation !== loadGeneration || identity !== uni.getStorageSync("token")) return;
   if (type) businessType.value = type;
@@ -95,6 +102,9 @@ async function loadProfile() {
   usableCouponCount.value = 0;
   claimableCouponCount.value = 0;
   orderCount.value = 0;
+  parcelEntryVisible.value =
+    (pEntry.status === "fulfilled" && pEntry.value.enabled === true) ||
+    (pRunner.status === "fulfilled" && pRunner.value.total > 0);
   addresses.value = a.status === "fulfilled" ? a.value : [];
   campusName.value = c.status === "fulfilled" ? c.value.name : "";
   // IKQXSD 统一：进群码=校区售后福利群（campus store 随 currentCampus 刷新）
@@ -109,15 +119,33 @@ async function loadProfile() {
     couponReady.value = true;
     const now = Date.now();
     const holdings: Array<{ status: string; coupon: { expiresAt: string | null } }> = b.value.mine;
-    usableCouponCount.value = holdings.filter(
+    const shopUsable = holdings.filter(
       (item) =>
         (item.status === "claimed" || item.status === "released") &&
         (!item.coupon.expiresAt || new Date(item.coupon.expiresAt).getTime() > now),
     ).length;
+    const parcelEnabled = pEntry.status === "fulfilled" && pEntry.value.enabled === true;
+    const parcelOwned: ParcelCoupon[] = pCoupons.status === "fulfilled" ? pCoupons.value.owned : [];
+    const parcelUsable = parcelOwned.filter((item) => {
+      if (item.reason) return false;
+      const st = item.status || "available";
+      if (!["available", "active", "unused", "ready"].includes(st)) return false;
+      return !item.endsAt || new Date(item.endsAt).getTime() > now;
+    }).length;
+    const parcelClaimable =
+      parcelEnabled && pCoupons.status === "fulfilled" ? pCoupons.value.available.length : 0;
+    usableCouponCount.value = shopUsable + parcelUsable;
     // 2026-09-08 道哥：优惠券行同时显示「可领」数——引导去券中心领取
-    claimableCouponCount.value = b.value.claimable.length;
+    claimableCouponCount.value = b.value.claimable.length + parcelClaimable;
   }
-  if (o.status === "fulfilled") { orderCount.value = o.value; orderReady.value = true; }
+  if (o.status === "fulfilled") {
+    const extraParcel =
+      typeof o.value.parcelVisible !== "boolean" && pBuyer.status === "fulfilled"
+        ? pBuyer.value.total
+        : 0;
+    orderCount.value = o.value.total + extraParcel;
+    orderReady.value = true;
+  }
   loaded.value = true;
   } catch { if (generation === loadGeneration) contextError.value = true; }
   finally { if (generation === loadGeneration) contextPending.value = false; }
@@ -223,7 +251,7 @@ async function onGetPhone(e: { detail: { code?: string } }) {
           }}</text></view
         >
       </button>
-      <view @tap="go('/pages/parcel/index')"><text>代拿订单与任务</text><view class="menu__cell"><text>查看进度与收益</text></view></view>
+      <view v-if="parcelEntryVisible" @tap="go('/pages/parcel/hall')"><text>快递代拿 · 接单与收益</text><view class="menu__cell"><text>抢单大厅、我的接单与收益</text></view></view>
       <view @tap="goOrders"
         ><text>我的订单</text
         ><view class="menu__cell"

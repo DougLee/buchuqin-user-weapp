@@ -1,6 +1,6 @@
 export interface UserOrderRow {
   key: string;
-  businessType: 'day' | 'night';
+  businessType: 'day' | 'night' | 'parcel';
   id: string;
   orderNo: string;
   status: string;
@@ -15,9 +15,10 @@ export interface UserOrderRow {
 }
 export interface UserOrderPage {
   nightVisible: boolean;
+  parcelVisible?: boolean;
   items: UserOrderRow[];
   total: number;
   page: number;
   pageSize: number;
-  errors: Array<'day' | 'night'>;
+  errors: Array<'day' | 'night' | 'parcel'>;
 }

@@ -6,6 +6,7 @@ import {
   type ParcelEarningBill,
 } from "../../api/parcel";
 import { money, useRefresh, timeText, detail } from "./ui";
+import ParcelDock from "./ParcelDock.vue";
 type View = "orders" | "bills";
 const view = ref<View>("orders");
 const orders = ref<ParcelEarning[]>([]);
@@ -85,7 +86,7 @@ function difference(b: ParcelEarningBill) {
 }
 </script>
 <template>
-  <view class="page parcel-page">
+  <view class="page parcel-page parcel-page--dock">
     <view class="p-segment">
       <button
         class="p-segment__item"
@@ -230,6 +231,7 @@ function difference(b: ParcelEarningBill) {
         {{ more ? "加载中…" : "加载更多" }}
       </button>
     </template>
+    <ParcelDock active="earnings" />
   </view>
 </template>
 <style scoped lang="scss">

@@ -438,6 +438,13 @@ async function accept(order: ParcelOrder) {
 }
 const selected = (opts: { id: string; name: string }[], id: string) =>
   opts.find((o) => o.id === id)?.name;
+function openCreate() {
+  if (!entry.value?.enabled || !entry.value?.open) {
+    toast("当前暂未开放新单");
+    return;
+  }
+  visit("create");
+}
 </script>
 <template>
   <view class="page parcel-page parcel-page--hero parcel-page--dock">
@@ -471,8 +478,12 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
             }}
           </text>
         </view>
-        <view class="p-hero__pill" @tap="visit('index')">
-          <text>我的代拿 ›</text>
+        <view
+          class="hall-hero-cta"
+          :class="{ 'hall-hero-cta--off': entry && (!entry.enabled || !entry.open) }"
+          @tap="openCreate"
+        >
+          <text>+ 我要下单</text>
         </view>
       </view>
       <view class="p-hero__chips">
@@ -732,11 +743,7 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
       ↑ 有新订单更新，回顶部查看
     </button>
 
-    <ParcelDock
-      v-if="entry"
-      active="hall"
-      :can-create="entry.enabled && entry.open"
-    />
+    <ParcelDock v-if="entry" active="hall" />
   </view>
 </template>
 <style scoped lang="scss">
@@ -753,6 +760,28 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
   font-size: 22rpx;
   font-weight: 700;
   color: $p-deep-mid;
+}
+
+.hall-hero-cta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14rpx 26rpx;
+  border-radius: 999rpx;
+  background: $p-brand;
+  color: #ffffff;
+  font-size: 25rpx;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 8rpx 20rpx rgba(22, 158, 75, 0.24);
+}
+
+.hall-hero-cta--off {
+  background: #ffffff;
+  color: $p-sub;
+  border: 1px solid $p-border;
+  box-shadow: none;
 }
 
 .hall-filter-bar {

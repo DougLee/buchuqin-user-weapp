@@ -92,7 +92,7 @@ const { loading, failed, refresh } = useRefresh(async (current) => {
         </view>
 
         <view class="hub-tools">
-          <view class="hub-tool" @tap="visit('coupons')">
+          <view class="hub-tool" @tap="uni.navigateTo({ url: '/pages/coupons/index?category=parcel' })">
             <text class="hub-tool__icon">券</text>
             <text class="hub-tool__name">代拿优惠券</text>
           </view>
@@ -131,9 +131,8 @@ const { loading, failed, refresh } = useRefresh(async (current) => {
     </view>
     <ParcelDock
       v-if="entry"
-      active="mine"
-      :can-create="entry.enabled && entry.open"
-      :badge="mine.length + tasks.length"
+      active="tasks"
+      :badge="tasks.length"
     />
   </view>
 </template>

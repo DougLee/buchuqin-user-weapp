@@ -2,11 +2,10 @@
 import { computed, ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 import { parcelApi } from "../../api/parcel";
-import { activeOrder, visit } from "./ui";
+import { activeOrder } from "./ui";
 
 const props = defineProps<{
-  active: "hall" | "mine";
-  canCreate?: boolean;
+  active: "hall" | "tasks" | "earnings";
   badge?: number;
 }>();
 
@@ -18,28 +17,22 @@ const badgeCount = computed(() =>
 onShow(async () => {
   if (typeof props.badge === "number") return;
   try {
-    const [buying, running] = await Promise.all([
-      parcelApi.orders("buyer", 1, true),
-      parcelApi.orders("runner", 1, true),
-    ]);
-    fetchedBadge.value =
-      buying.list.filter(activeOrder).length +
-      running.list.filter(activeOrder).length;
+    const running = await parcelApi.orders("runner", 1, true);
+    fetchedBadge.value = running.list.filter(activeOrder).length;
   } catch {
-    /* Badge lookup is best-effort and never blocks the hall. */
+    /* Badge lookup is best-effort and never blocks the page. */
   }
 });
 
-function switchTab(target: "hall" | "mine") {
+function switchTab(target: "hall" | "tasks" | "earnings") {
   if (target === props.active) return;
   const url =
-    target === "hall" ? "/pages/parcel/hall" : "/pages/parcel/index";
+    target === "hall"
+      ? "/pages/parcel/hall"
+      : target === "tasks"
+        ? "/pages/parcel/orders?role=runner"
+        : "/pages/parcel/earnings";
   uni.redirectTo({ url });
-}
-
-function openCreate() {
-  if (props.canCreate === false) return;
-  visit("create");
 }
 </script>
 <template>
@@ -61,32 +54,35 @@ function openCreate() {
         <text class="dock-tab__text">抢单大厅</text>
       </view>
 
-      <button
-        class="dock-cta"
-        :class="{ 'dock-cta--off': canCreate === false }"
-        :disabled="canCreate === false"
-        @tap="openCreate"
-      >
-        <view class="ico-plus" />
-        <text>{{ canCreate === false ? "暂停发单" : "发单找人拿" }}</text>
-      </button>
-
       <view
         class="dock-tab"
-        :class="{ active: active === 'mine' }"
+        :class="{ active: active === 'tasks' }"
         role="tab"
-        @tap="switchTab('mine')"
+        @tap="switchTab('tasks')"
       >
         <view class="dock-tab__icon-box">
-          <view class="ico-user">
-            <view class="ico-user__head" />
-            <view class="ico-user__body" />
+          <view class="ico-list">
+            <view class="ico-list__line" />
+            <view class="ico-list__line" />
+            <view class="ico-list__line ico-list__line--short" />
           </view>
           <text v-if="badgeCount > 0" class="dock-badge">
             {{ badgeCount > 99 ? "99+" : badgeCount }}
           </text>
         </view>
-        <text class="dock-tab__text">我的代拿</text>
+        <text class="dock-tab__text">我的接单</text>
+      </view>
+
+      <view
+        class="dock-tab"
+        :class="{ active: active === 'earnings' }"
+        role="tab"
+        @tap="switchTab('earnings')"
+      >
+        <view class="ico-wallet">
+          <text class="ico-wallet__yen">¥</text>
+        </view>
+        <text class="dock-tab__text">我的收益</text>
       </view>
     </view>
   </view>
@@ -98,16 +94,14 @@ function openCreate() {
   right: 24rpx;
   bottom: max(16rpx, calc(env(safe-area-inset-bottom) - 18rpx));
   z-index: 30;
-  pointer-events: none;
 }
 
 .dock-capsule {
-  pointer-events: auto;
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: repeat(3, 1fr);
   align-items: center;
-  gap: 12rpx;
-  padding: 14rpx 16rpx;
+  gap: 8rpx;
+  padding: 12rpx 14rpx;
   border-radius: 44rpx;
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(16px);
@@ -116,17 +110,19 @@ function openCreate() {
 }
 
 .dock-tab {
-  min-height: 88rpx;
-  border-radius: 28rpx;
+  min-height: 86rpx;
+  border-radius: 32rpx;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 6rpx;
   color: #64786c;
+  transition: background 0.14s ease, color 0.14s ease;
 }
 
 .dock-tab.active {
+  background: #e6f7ec;
   color: #0f7a38;
 }
 
@@ -163,33 +159,6 @@ function openCreate() {
   line-height: 32rpx;
   text-align: center;
   font-variant-numeric: tabular-nums;
-}
-
-.dock-cta {
-  margin: 0;
-  height: 88rpx;
-  padding: 0 36rpx;
-  border-radius: 30rpx;
-  background: #169e4b;
-  color: #ffffff;
-  font-size: 28rpx;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10rpx;
-  border: none;
-  box-shadow: 0 12rpx 28rpx rgba(22, 158, 75, 0.28);
-  white-space: nowrap;
-}
-
-.dock-cta::after {
-  border: none;
-}
-
-.dock-cta--off {
-  opacity: 0.48;
-  box-shadow: none;
 }
 
 /* Crisp CSS vector icons matching C1 */
@@ -253,62 +222,43 @@ function openCreate() {
   }
 }
 
-.ico-user {
-  width: 36rpx;
+.ico-list {
+  width: 34rpx;
   height: 36rpx;
+  border: 3rpx solid currentColor;
+  border-radius: 8rpx;
+  padding: 7rpx 6rpx;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  align-items: center;
   justify-content: space-between;
-  padding-top: 2rpx;
-  box-sizing: border-box;
 }
 
-.ico-user__head {
-  width: 15rpx;
-  height: 15rpx;
+.ico-list__line {
+  height: 3rpx;
+  width: 100%;
+  background: currentColor;
+  border-radius: 2rpx;
+}
+
+.ico-list__line--short {
+  width: 65%;
+}
+
+.ico-wallet {
+  width: 36rpx;
+  height: 36rpx;
   border: 3rpx solid currentColor;
-  border-radius: 50%;
+  border-radius: 10rpx;
   box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.ico-user__body {
-  width: 30rpx;
-  height: 14rpx;
-  border: 3rpx solid currentColor;
-  border-bottom: none;
-  border-radius: 16rpx 16rpx 0 0;
-  box-sizing: border-box;
-}
-
-.ico-plus {
-  position: relative;
-  width: 22rpx;
-  height: 22rpx;
-  flex: none;
-
-  &::before,
-  &::after {
-    content: "";
-    position: absolute;
-    background: #ffffff;
-    border-radius: 3rpx;
-  }
-
-  &::before {
-    left: 0;
-    right: 0;
-    top: 50%;
-    height: 4rpx;
-    transform: translateY(-50%);
-  }
-
-  &::after {
-    top: 0;
-    bottom: 0;
-    left: 50%;
-    width: 4rpx;
-    transform: translateX(-50%);
-  }
+.ico-wallet__yen {
+  font-size: 22rpx;
+  font-weight: 800;
+  line-height: 1;
 }
 </style>

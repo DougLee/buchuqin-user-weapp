@@ -334,6 +334,7 @@ watch(firstProblem, (problem) => {
   if (problem?.field !== markedField.value) markedField.value = undefined;
 });
 async function mark(problem: FormProblem) {
+  toast(problem.message);
   markedField.value = problem.field;
   focusedField.value = undefined;
   if (problem.field === "pickupPhone" && !station.value?.needPhone)

@@ -3,17 +3,18 @@ import { onLoad } from "@dcloudio/uni-app";
 import { ref } from "vue";
 import { parcelApi, type ParcelOrder, type ParcelRole } from "../../api/parcel";
 import ParcelRow from "./ParcelRow.vue";
-import { useRefresh } from "./ui";
-const role = ref<ParcelRole>("buyer"),
+import ParcelDock from "./ParcelDock.vue";
+import { activeOrder, useRefresh } from "./ui";
+const role = ref<ParcelRole>("runner"),
   items = ref<ParcelOrder[]>([]),
   page = ref(1),
   total = ref(0),
   more = ref(false);
 let serial = 0;
 onLoad((q) => {
-  role.value = q?.role === "runner" ? "runner" : "buyer";
+  role.value = q?.role === "buyer" ? "buyer" : "runner";
   uni.setNavigationBarTitle({
-    title: role.value === "runner" ? "我接的单" : "我下的单",
+    title: role.value === "runner" ? "我的接单" : "我下的代拿单",
   });
 });
 const { loading, failed, refresh } = useRefresh(
@@ -62,23 +63,31 @@ async function next() {
     if (n === serial) more.value = false;
   }
 }
+function openBuyerOrders() {
+  uni.navigateTo({ url: "/pages/orders/index" });
+}
 </script>
 <template>
-  <view class="page parcel-page">
-    <view class="p-segment">
+  <view
+    class="page parcel-page"
+    :class="{ 'parcel-page--dock': role === 'runner' }"
+  >
+    <view v-if="role === 'runner'" class="runner-tip-bar" @tap="openBuyerOrders">
+      <text class="runner-tip-bar__text">我下的代拿单已并入主「我的订单」</text>
+      <text class="runner-tip-bar__link">去查看 ›</text>
+    </view>
+    <view v-else class="p-segment">
       <button
-        class="p-segment__item"
-        :class="{ active: role === 'buyer' }"
+        class="p-segment__item active"
         @tap="switchRole('buyer')"
       >
         我下的单
       </button>
       <button
         class="p-segment__item"
-        :class="{ active: role === 'runner' }"
         @tap="switchRole('runner')"
       >
-        我接的单
+        我的接单
       </button>
     </view>
     <view v-if="failed" class="parcel-card parcel-empty" @tap="refresh">
@@ -108,8 +117,36 @@ async function next() {
         {{ more ? "加载中…" : "加载更多" }}
       </button>
     </template>
+    <ParcelDock
+      v-if="role === 'runner'"
+      active="tasks"
+      :badge="items.filter(activeOrder).length"
+    />
   </view>
 </template>
 <style scoped lang="scss">
 @import "./parcel.scss";
+
+.runner-tip-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18rpx 22rpx;
+  margin-bottom: 20rpx;
+  border-radius: 20rpx;
+  background: $p-mint-top;
+  border: 1px solid $p-border;
+}
+
+.runner-tip-bar__text {
+  font-size: 24rpx;
+  color: $p-deep-mid;
+  font-weight: 600;
+}
+
+.runner-tip-bar__link {
+  font-size: 24rpx;
+  color: $p-brand-ink;
+  font-weight: 700;
+}
 </style>
