@@ -96,7 +96,7 @@ function openCreate() {
   position: fixed;
   left: 24rpx;
   right: 24rpx;
-  bottom: calc(22rpx + env(safe-area-inset-bottom));
+  bottom: max(16rpx, calc(env(safe-area-inset-bottom) - 18rpx));
   z-index: 30;
   pointer-events: none;
 }
