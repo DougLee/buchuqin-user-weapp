@@ -453,14 +453,14 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
               {{
                 entry
                   ? entry.enabled && entry.open
-                    ? "本校区 · 实时顺路大厅"
+                    ? "本校区 · 实时抢单大厅"
                     : "本校区 · 暂停新单"
                   : "本校区 · 校园快递代拿"
               }}
             </text>
           </view>
           <text class="p-hero__title">
-            {{ total > 0 ? `${total} 单顺路待取` : "顺路抢单大厅" }}
+            {{ total > 0 ? `${total} 单待抢` : "抢单大厅" }}
           </text>
           <text class="p-hero__sub">
             {{

@@ -118,7 +118,7 @@
   // components/TabBar.vue（4 个 tab 页各挂一份），原生条 App 启动即 hideTabBar。
   "subPackages": [
     { "root": "pages/parcel", "pages": [
-      { "path": "hall", "style": { "navigationBarTitleText": "顺路抢单大厅", "navigationBarBackgroundColor": "#e7f6ec", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5", "enablePullDownRefresh": true } },
+      { "path": "hall", "style": { "navigationBarTitleText": "抢单大厅", "navigationBarBackgroundColor": "#e7f6ec", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5", "enablePullDownRefresh": true } },
       { "path": "index", "style": { "navigationBarTitleText": "我的代拿", "navigationBarBackgroundColor": "#e7f6ec", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } },
       { "path": "create", "style": { "navigationBarTitleText": "发单找人拿", "navigationBarBackgroundColor": "#f4f7f5", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } },
       { "path": "orders", "style": { "navigationBarTitleText": "我的代拿记录", "navigationBarBackgroundColor": "#f4f7f5", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } },
