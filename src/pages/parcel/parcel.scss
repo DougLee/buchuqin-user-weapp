@@ -1,20 +1,26 @@
 @import "../../styles/theme.scss";
 
 $p-canvas: #f4f7f5;
-$p-deep: #0b3b24;
-$p-deep-mid: #105c36;
-$p-brand: #07883b;
-$p-brand-bright: #16984b;
-$p-paper: #fffef9;
-$p-ticket-tint: #f8fbf6;
-$p-border: #e3ece5;
-$p-border-warm: #eadfd0;
-$p-ink: #16241c;
-$p-sub: #5f6f65;
-$p-money: #c84b17;
-$p-money-soft: #fff2ea;
-$p-room-bg: #fff5e6;
-$p-room-ink: #a8520b;
+$p-deep: #0f331e;
+$p-deep-mid: #476855;
+$p-mint-top: #e7f6ec;
+$p-mint-bot: #f1faf4;
+$p-brand: #169e4b;
+$p-brand-bright: #1db056;
+$p-brand-soft: #e6f7ec;
+$p-brand-ink: #0f7a38;
+$p-paper: #ffffff;
+$p-ticket-tint: #f6fbf8;
+$p-border: #e0ece4;
+$p-border-strong: #c9dfd1;
+$p-dash: #cfe4d6;
+$p-border-warm: #d6e7dc;
+$p-ink: #13221a;
+$p-sub: #6f8076;
+$p-money: #e55a1b;
+$p-money-soft: #fff4e8;
+$p-room-bg: #fff4e8;
+$p-room-ink: #a64d0a;
 
 .parcel-page {
   min-height: 100vh;
@@ -40,13 +46,14 @@ $p-room-ink: #a8520b;
   padding: 0 24rpx;
 }
 
-/* ---------- 顶部墨绿质感 Hero ---------- */
+/* ---------- 顶部 C1 浅薄荷白 Hero ---------- */
 .p-hero {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(150deg, $p-deep 0%, $p-deep-mid 65%, #167a45 100%);
+  background: linear-gradient(180deg, $p-mint-top 0%, $p-mint-bot 100%);
+  border-bottom: 1px solid $p-border;
   padding: 20rpx 28rpx 52rpx;
-  color: #ffffff;
+  color: $p-deep;
 }
 
 .p-hero__glow {
@@ -56,7 +63,7 @@ $p-room-ink: #a8520b;
   width: 320rpx;
   height: 320rpx;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(165, 243, 194, 0.2) 0%, rgba(165, 243, 194, 0) 70%);
+  background: radial-gradient(circle, rgba(22, 158, 75, 0.1) 0%, rgba(22, 158, 75, 0) 70%);
   pointer-events: none;
 }
 
@@ -69,42 +76,64 @@ $p-room-ink: #a8520b;
 
 .p-hero__title {
   display: block;
-  font-size: 40rpx;
+  font-size: 42rpx;
   font-weight: 800;
-  letter-spacing: 0.5rpx;
-  color: #ffffff;
+  letter-spacing: -0.5rpx;
+  color: $p-deep;
 }
 
 .p-hero__sub {
   display: block;
   margin-top: 8rpx;
   font-size: 24rpx;
-  color: rgba(232, 249, 238, 0.82);
+  color: $p-deep-mid;
 }
 
 .p-hero__pill {
   display: inline-flex;
   align-items: center;
   gap: 8rpx;
-  padding: 8rpx 18rpx;
+  padding: 8rpx 20rpx;
   border-radius: 999rpx;
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: #ffffff;
+  border: 1px solid $p-border-strong;
   font-size: 23rpx;
   font-weight: 700;
-  color: #f0fff5;
+  color: $p-deep;
   white-space: nowrap;
+  box-shadow: 0 4rpx 12rpx rgba(15, 62, 34, 0.04);
 }
 
 .p-hero__dot {
   width: 12rpx;
   height: 12rpx;
   border-radius: 50%;
-  background: #4ade80;
+  background: #16a34a;
+  box-shadow: 0 0 0 6rpx rgba(22, 163, 74, 0.2);
 }
 
 .p-hero__dot--off {
-  background: #fbbf24;
+  background: #f59e0b;
+  box-shadow: 0 0 0 6rpx rgba(245, 158, 11, 0.2);
+}
+
+.p-hero__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 20rpx;
+}
+
+.p-hero__chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 8rpx 18rpx;
+  border-radius: 16rpx;
+  background: #ffffff;
+  border: 1px solid $p-border;
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #43574b;
 }
 
 .p-hero-overlap {
@@ -124,7 +153,7 @@ $p-room-ink: #a8520b;
 }
 
 .parcel-card--warm {
-  background: $p-paper;
+  background: $p-ticket-tint;
   border-color: $p-border-warm;
 }
 
@@ -269,16 +298,16 @@ $p-room-ink: #a8520b;
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- 票据双栏卡（大厅 & 订单共用） ---------- */
+/* ---------- 票据双栏卡（C1 浅薄荷白轻盈票券） ---------- */
 .p-ticket {
   position: relative;
   display: flex;
   align-items: stretch;
   background: $p-paper;
-  border: 1px solid #e1ebe2;
-  border-radius: 26rpx;
+  border: 1px solid $p-border;
+  border-radius: 30rpx;
   margin-bottom: 22rpx;
-  box-shadow: 0 10rpx 28rpx rgba(16, 42, 27, 0.05);
+  box-shadow: 0 4rpx 24rpx rgba(15, 62, 34, 0.045);
   overflow: hidden;
 }
 
@@ -295,7 +324,7 @@ $p-room-ink: #a8520b;
   position: relative;
   width: 2rpx;
   flex: none;
-  border-left: 2rpx dashed #d5e0d7;
+  border-left: 3rpx dashed $p-dash;
   margin: 18rpx 0;
 }
 
@@ -308,7 +337,7 @@ $p-room-ink: #a8520b;
   height: 24rpx;
   border-radius: 50%;
   background: $p-canvas;
-  border: 1px solid #e1ebe2;
+  border: 1px solid $p-border;
 }
 
 .p-ticket__cut::before {
@@ -322,8 +351,8 @@ $p-room-ink: #a8520b;
 .p-ticket__stub {
   flex: none;
   width: 214rpx;
-  padding: 24rpx 22rpx;
-  background: linear-gradient(180deg, #fafcf8 0%, #f4f8f2 100%);
+  padding: 24rpx 20rpx;
+  background: $p-ticket-tint;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -493,17 +522,17 @@ $p-room-ink: #a8520b;
 
 .p-stub-btn {
   width: 100%;
-  min-height: 68rpx;
+  min-height: 70rpx;
   padding: 0 18rpx;
-  border-radius: 999rpx;
-  background: linear-gradient(135deg, $p-brand-bright 0%, $p-brand 100%);
+  border-radius: 20rpx;
+  background: $p-brand;
   color: #ffffff;
   font-size: 25rpx;
   font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 6rpx 16rpx rgba(7, 136, 59, 0.2);
+  box-shadow: 0 6rpx 16rpx rgba(22, 158, 75, 0.18);
 }
 
 .p-stub-btn::after {
@@ -526,15 +555,15 @@ $p-room-ink: #a8520b;
 .p-segment {
   display: flex;
   padding: 8rpx;
-  background: #e8efe9;
-  border-radius: 999rpx;
+  background: #e6f0e9;
+  border-radius: 24rpx;
   margin-bottom: 22rpx;
 }
 
 .p-segment__item {
   flex: 1;
   min-height: 70rpx;
-  border-radius: 999rpx;
+  border-radius: 18rpx;
   font-size: 27rpx;
   font-weight: 700;
   color: $p-sub;
@@ -554,10 +583,10 @@ $p-room-ink: #a8520b;
 .p-segment__item.active {
   background: #ffffff;
   color: $p-deep;
-  box-shadow: 0 4rpx 12rpx rgba(16, 42, 27, 0.08);
+  box-shadow: 0 4rpx 12rpx rgba(15, 62, 34, 0.08);
 }
 
-/* ---------- 底部悬浮操作栏 ---------- */
+/* ---------- 底部悬浮操作栏（C1 通透白底） ---------- */
 .p-dock {
   position: fixed;
   left: 0;
@@ -566,12 +595,12 @@ $p-room-ink: #a8520b;
   z-index: 20;
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(14px);
-  border-top: 1px solid #e4ece6;
+  border-top: 1px solid #d8eadf;
   padding: 16rpx 24rpx calc(18rpx + env(safe-area-inset-bottom));
   display: flex;
   align-items: center;
   gap: 18rpx;
-  box-shadow: 0 -8rpx 26rpx rgba(16, 42, 27, 0.06);
+  box-shadow: 0 -8rpx 28rpx rgba(15, 62, 34, 0.07);
 }
 
 /* ---------- 空态与辅助 ---------- */

@@ -5,19 +5,16 @@ function openParcelHall() {
 </script>
 <template>
   <view class="parcel-banner" role="button" @tap="openParcelHall">
-    <view class="parcel-banner__glow" />
-    <view class="parcel-banner__icon">
-      <text class="parcel-banner__glyph">取</text>
-    </view>
     <view class="parcel-banner__copy">
       <view class="parcel-banner__top">
-        <text class="parcel-banner__title">快递代拿</text>
+        <text class="parcel-banner__title">校园快递代拿</text>
         <text class="parcel-banner__pill">顺路赚零花</text>
       </view>
-      <text class="parcel-banner__hint">实时抢单大厅 · 发单送到楼下或寝室</text>
+      <text class="parcel-banner__hint">顺路帮拿赚服务费 · 2 元起送到楼下或寝室</text>
     </view>
+    <view class="parcel-banner__cut" />
     <view class="parcel-banner__cta">
-      <text>去大厅</text>
+      <text>抢单大厅</text>
       <text class="parcel-banner__arrow">›</text>
     </view>
   </view>
@@ -29,42 +26,14 @@ function openParcelHall() {
   position: relative;
   overflow: hidden;
   margin: 18rpx 0 22rpx;
-  padding: 24rpx 26rpx;
-  border-radius: 26rpx;
-  background: linear-gradient(135deg, #0b3b24 0%, #105c36 58%, #167c46 100%);
-  box-shadow: 0 12rpx 28rpx rgba(11, 59, 36, 0.18);
+  padding: 26rpx 24rpx 26rpx 28rpx;
+  border-radius: 30rpx;
+  background: linear-gradient(135deg, #e5f6eb 0%, #f3fbf6 100%);
+  border: 1px solid #d1e7d8;
+  box-shadow: 0 8rpx 24rpx rgba(15, 62, 34, 0.06);
   display: flex;
   align-items: center;
   gap: 20rpx;
-}
-
-.parcel-banner__glow {
-  position: absolute;
-  right: -40rpx;
-  top: -50rpx;
-  width: 220rpx;
-  height: 220rpx;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(163, 240, 189, 0.22) 0%, rgba(163, 240, 189, 0) 70%);
-  pointer-events: none;
-}
-
-.parcel-banner__icon {
-  flex: none;
-  width: 78rpx;
-  height: 78rpx;
-  border-radius: 22rpx;
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.parcel-banner__glyph {
-  color: #e9ffef;
-  font-size: 36rpx;
-  font-weight: 800;
 }
 
 .parcel-banner__copy {
@@ -82,26 +51,33 @@ function openParcelHall() {
 }
 
 .parcel-banner__title {
-  color: #ffffff;
+  color: #0f331e;
   font-size: 32rpx;
   font-weight: 800;
-  letter-spacing: 0.5rpx;
+  letter-spacing: -0.5rpx;
 }
 
 .parcel-banner__pill {
   font-size: 20rpx;
   font-weight: 700;
-  color: #fff6e5;
-  background: rgba(255, 166, 77, 0.28);
-  border: 1px solid rgba(255, 198, 128, 0.42);
-  padding: 2rpx 12rpx;
+  color: #11803b;
+  background: #ffffff;
+  border: 1px solid #cce5d5;
+  padding: 3rpx 14rpx;
   border-radius: 999rpx;
 }
 
 .parcel-banner__hint {
-  color: rgba(233, 250, 238, 0.84);
+  color: #476855;
   font-size: 23rpx;
-  line-height: 1.35;
+  line-height: 1.4;
+}
+
+.parcel-banner__cut {
+  flex: none;
+  width: 2rpx;
+  height: 68rpx;
+  border-left: 3rpx dashed rgba(16, 125, 58, 0.24);
 }
 
 .parcel-banner__cta {
@@ -109,13 +85,13 @@ function openParcelHall() {
   display: inline-flex;
   align-items: center;
   gap: 4rpx;
-  padding: 12rpx 22rpx;
+  padding: 14rpx 22rpx;
   border-radius: 999rpx;
-  background: #ffffff;
-  color: #0b3b24;
+  background: #169e4b;
+  color: #ffffff;
   font-size: 24rpx;
-  font-weight: 800;
-  box-shadow: 0 4rpx 12rpx rgba(0, 0, 0, 0.12);
+  font-weight: 700;
+  box-shadow: 0 6rpx 16rpx rgba(22, 158, 75, 0.22);
 }
 
 .parcel-banner__arrow {

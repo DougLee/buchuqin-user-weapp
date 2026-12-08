@@ -922,12 +922,13 @@ async function verify() {
   margin-top: 24rpx;
   padding: 20rpx 24rpx;
   border-radius: 22rpx;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: #ffffff;
+  border: 1px solid $p-border-strong;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16rpx;
+  box-shadow: 0 4rpx 14rpx rgba(15, 62, 34, 0.04);
 }
 
 .detail-timer {
@@ -939,14 +940,14 @@ async function verify() {
 .detail-timer__num {
   font-size: 48rpx;
   font-weight: 800;
-  color: #ffffff;
+  color: $p-deep;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 
 .detail-timer__label {
   font-size: 23rpx;
-  color: rgba(235, 252, 240, 0.85);
+  color: $p-deep-mid;
 }
 
 .detail-hero-btn {
@@ -954,10 +955,10 @@ async function verify() {
   min-height: 66rpx;
   padding: 0 26rpx;
   border-radius: 999rpx;
-  background: #ffffff;
-  color: $p-deep;
+  background: $p-brand;
+  color: #ffffff;
   font-size: 25rpx;
-  font-weight: 800;
+  font-weight: 700;
   display: inline-flex;
   align-items: center;
 }
@@ -985,9 +986,9 @@ async function verify() {
 
 .code-box {
   padding: 20rpx 22rpx;
-  border-radius: 18rpx;
-  background: #eef7f1;
-  border: 1px solid #cfe8d7;
+  border-radius: 20rpx;
+  background: $p-ticket-tint;
+  border: 2rpx dashed $p-dash;
   margin-bottom: 16rpx;
   display: flex;
   flex-direction: column;
@@ -995,8 +996,8 @@ async function verify() {
 }
 
 .code-box--receipt {
-  background: #fff7eb;
-  border-color: #f4dec0;
+  background: #fff8f0;
+  border-color: #f3d6b4;
 }
 
 .code-box__label {

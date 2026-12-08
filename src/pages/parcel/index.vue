@@ -142,7 +142,7 @@ const { loading, failed, refresh } = useRefresh(async (current) => {
 }
 
 .hub-card--hall {
-  background: linear-gradient(145deg, #16984b 0%, #07883b 100%);
+  background: linear-gradient(145deg, $p-brand-bright 0%, $p-brand 100%);
   color: #ffffff;
 }
 
@@ -195,8 +195,8 @@ const { loading, failed, refresh } = useRefresh(async (current) => {
   width: 68rpx;
   height: 68rpx;
   border-radius: 20rpx;
-  background: #edf7f0;
-  color: $p-brand;
+  background: $p-brand-soft;
+  color: $p-brand-ink;
   font-size: 30rpx;
   font-weight: 800;
   display: flex;

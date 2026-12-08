@@ -1006,7 +1006,7 @@ async function submit() {
 
 .field-invalid {
   background: #fff6ef;
-  box-shadow: inset 6rpx 0 #c84b17;
+  box-shadow: inset 6rpx 0 $p-money;
   padding-left: 14rpx;
   border-radius: 12rpx;
 }

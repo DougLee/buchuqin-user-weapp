@@ -444,28 +444,40 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
       <view class="p-hero__glow" />
       <view class="p-hero__top">
         <view>
-          <text class="p-hero__title">抢单大厅</text>
+          <view class="hall-live-row">
+            <view
+              class="p-hero__dot"
+              :class="{ 'p-hero__dot--off': entry && (!entry.enabled || !entry.open) }"
+            />
+            <text class="hall-kicker">
+              {{
+                entry
+                  ? entry.enabled && entry.open
+                    ? "本校区 · 实时顺路大厅"
+                    : "本校区 · 暂停新单"
+                  : "本校区 · 校园快递代拿"
+              }}
+            </text>
+          </view>
+          <text class="p-hero__title">
+            {{ total > 0 ? `${total} 单顺路待取` : "顺路抢单大厅" }}
+          </text>
           <text class="p-hero__sub">
             {{
-              entry
-                ? entry.enabled && entry.open
-                  ? total > 0
-                    ? `当前 ${total} 单可接 · 顺路取送赚报酬`
-                    : "营业中 · 同学互助取送，顺路赚零花"
-                  : entry.enabled
-                    ? "当前已打烊 · 暂不接新单"
-                    : "当前校区暂未开放新单"
-                : "实时查看校内可接快递"
+              entry && (!entry.enabled || !entry.open)
+                ? "已接订单可继续完成交付与核验"
+                : "回寝室顺手带一件，同学互助赚零花"
             }}
           </text>
         </view>
         <view class="p-hero__pill" @tap="visit('index')">
-          <view
-            class="p-hero__dot"
-            :class="{ 'p-hero__dot--off': entry && (!entry.enabled || !entry.open) }"
-          />
           <text>我的代拿 ›</text>
         </view>
+      </view>
+      <view class="p-hero__chips">
+        <text class="p-hero__chip">顺路赚服务费</text>
+        <text class="p-hero__chip">拍照留证</text>
+        <text class="p-hero__chip">收货码秒结</text>
       </view>
     </view>
 
@@ -747,6 +759,19 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
 <style scoped lang="scss">
 @import "./parcel.scss";
 
+.hall-live-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-bottom: 6rpx;
+}
+
+.hall-kicker {
+  font-size: 22rpx;
+  font-weight: 700;
+  color: $p-deep-mid;
+}
+
 .hall-filter-bar {
   display: flex;
   gap: 12rpx;
@@ -888,11 +913,11 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
   white-space: nowrap;
   padding: 14rpx 28rpx;
   border-radius: 999rpx;
-  background: $p-deep;
+  background: $p-brand;
   color: #ffffff;
   font-size: 24rpx;
   font-weight: 700;
-  box-shadow: 0 10rpx 26rpx rgba(11, 59, 36, 0.28);
+  box-shadow: 0 10rpx 26rpx rgba(22, 158, 75, 0.28);
   border: none;
   line-height: 1.4;
 }
@@ -920,8 +945,8 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
   width: 44rpx;
   height: 44rpx;
   border-radius: 14rpx;
-  background: #eef6f0;
-  color: $p-deep;
+  background: $p-brand-soft;
+  color: $p-brand-ink;
   font-size: 23rpx;
   font-weight: 800;
   display: flex;

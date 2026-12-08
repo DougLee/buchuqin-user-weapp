@@ -141,7 +141,7 @@ async function claim(c: ParcelCoupon) {
   flex: none;
   width: 196rpx;
   padding: 28rpx 16rpx;
-  background: linear-gradient(145deg, #fff5eb 0%, #ffebd6 100%);
+  background: $p-mint-top;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -152,7 +152,7 @@ async function claim(c: ParcelCoupon) {
 .cpn-card__val {
   font-size: 44rpx;
   font-weight: 800;
-  color: $p-money;
+  color: $p-brand-ink;
   line-height: 1.05;
   font-variant-numeric: tabular-nums;
 }
@@ -164,14 +164,14 @@ async function claim(c: ParcelCoupon) {
 
 .cpn-card__cond {
   font-size: 21rpx;
-  color: #9e4b15;
+  color: $p-deep-mid;
   font-weight: 600;
 }
 
 .cpn-card__cut {
   width: 2rpx;
   align-self: stretch;
-  border-left: 2rpx dashed #e7d7c6;
+  border-left: 3rpx dashed $p-dash;
 }
 
 .cpn-card__body {
