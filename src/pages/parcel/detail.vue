@@ -533,21 +533,34 @@ async function verify() {
         </view>
 
         <view class="parcel-card">
-          <view class="p-route" style="margin-bottom: 18rpx">
-            <view class="p-stop">
-              <text class="p-stop__dot p-stop__dot--pick">取</text>
-              <text class="p-stop__name">{{ order.stationName }}</text>
+          <view class="detail-route">
+            <view class="detail-stop">
+              <view class="detail-stop__rail">
+                <view class="detail-stop__dot detail-stop__dot--pick" />
+                <view class="detail-stop__line" />
+              </view>
+              <view class="detail-stop__content">
+                <text class="detail-stop__label detail-stop__label--pick">取件驿站</text>
+                <text class="detail-stop__name">{{ order.stationName }}</text>
+              </view>
             </view>
-            <view class="p-stop">
-              <text class="p-stop__dot p-stop__dot--drop">送</text>
-              <text class="p-stop__name">
-                {{ order.buildingName }}
-                {{
-                  order.mode === "downstairs"
-                    ? order.point
-                    : (order.floor || "") + " " + (order.room || "")
-                }}
-              </text>
+            <view class="detail-stop">
+              <view class="detail-stop__rail">
+                <view class="detail-stop__dot detail-stop__dot--drop" />
+              </view>
+              <view class="detail-stop__content">
+                <text class="detail-stop__label detail-stop__label--drop">
+                  {{ order.mode === "downstairs" ? "送达楼下" : "送达寝室" }}
+                </text>
+                <text class="detail-stop__name">
+                  {{ order.buildingName }}
+                  {{
+                    order.mode === "downstairs"
+                      ? order.point
+                      : (order.floor ? order.floor + "楼 " : "") + (order.room || "")
+                  }}
+                </text>
+              </view>
             </view>
           </view>
           <view class="parcel-row">
@@ -965,6 +978,91 @@ async function verify() {
 
 .detail-hero-btn::after {
   border: none;
+}
+
+.detail-route {
+  padding: 20rpx 22rpx;
+  margin-bottom: 12rpx;
+  border-radius: 20rpx;
+  background: $p-ticket-tint;
+  border: 1px solid $p-border;
+  display: flex;
+  flex-direction: column;
+}
+
+.detail-stop {
+  display: flex;
+  align-items: stretch;
+  gap: 18rpx;
+}
+
+.detail-stop__rail {
+  flex: none;
+  width: 24rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 10rpx;
+}
+
+.detail-stop__dot {
+  flex: none;
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
+}
+
+.detail-stop__dot--pick {
+  background: $p-brand;
+  box-shadow: 0 0 0 6rpx rgba(22, 158, 75, 0.16);
+}
+
+.detail-stop__dot--drop {
+  background: $p-ink;
+  box-shadow: 0 0 0 6rpx rgba(19, 34, 26, 0.1);
+}
+
+.detail-stop__line {
+  flex: 1;
+  width: 0;
+  min-height: 36rpx;
+  margin: 10rpx 0 4rpx;
+  border-left: 2rpx dashed $p-dash;
+}
+
+.detail-stop__content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  padding-bottom: 18rpx;
+}
+
+.detail-stop:last-child .detail-stop__content {
+  padding-bottom: 0;
+}
+
+.detail-stop__label {
+  font-size: 21rpx;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.detail-stop__label--pick {
+  color: $p-brand-ink;
+}
+
+.detail-stop__label--drop {
+  color: $p-room-ink;
+}
+
+.detail-stop__name {
+  font-size: 30rpx;
+  font-weight: 800;
+  color: $p-ink;
+  line-height: 1.35;
+  word-break: break-all;
 }
 
 .detail-alerts {
