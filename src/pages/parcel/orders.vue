@@ -31,6 +31,18 @@ const { loading, failed, refresh } = useRefresh(
     more.value = false;
   },
 );
+function switchRole(nextRole: ParcelRole) {
+  if (role.value === nextRole) return;
+  role.value = nextRole;
+  serial++;
+  items.value = [];
+  total.value = 0;
+  page.value = 1;
+  uni.setNavigationBarTitle({
+    title: nextRole === "runner" ? "我接的单" : "我下的单",
+  });
+  void refresh();
+}
 async function next() {
   if (more.value) return;
   const n = ++serial;
@@ -53,20 +65,47 @@ async function next() {
 </script>
 <template>
   <view class="page parcel-page">
-    <view v-if="failed" class="card parcel-empty" @tap="refresh">
-      加载失败，点击重试
+    <view class="p-segment">
+      <button
+        class="p-segment__item"
+        :class="{ active: role === 'buyer' }"
+        @tap="switchRole('buyer')"
+      >
+        我下的单
+      </button>
+      <button
+        class="p-segment__item"
+        :class="{ active: role === 'runner' }"
+        @tap="switchRole('runner')"
+      >
+        我接的单
+      </button>
     </view>
-    <view v-else-if="loading" class="parcel-empty">加载中…</view>
+    <view v-if="failed" class="parcel-card parcel-empty" @tap="refresh">
+      <view class="parcel-empty__badge">!</view>
+      <text class="parcel-empty__title">加载失败</text>
+      <text class="parcel-sub">点击重试</text>
+    </view>
+    <view v-else-if="loading" class="parcel-card parcel-empty">
+      <text class="parcel-sub">加载中…</text>
+    </view>
     <template v-else>
       <ParcelRow v-for="o in items" :key="o.id" :order="o" :role="role" />
-      <view v-if="!items.length" class="card parcel-empty">暂无记录</view>
+      <view v-if="!items.length" class="parcel-card parcel-empty">
+        <view class="parcel-empty__badge">单</view>
+        <text class="parcel-empty__title">
+          {{ role === "runner" ? "暂无接单记录" : "暂无下单记录" }}
+        </text>
+        <text class="parcel-sub">有新订单时会在这里保留完整进度</text>
+      </view>
       <button
         v-if="items.length < total"
         class="parcel-secondary"
+        style="width: 100%"
         :disabled="more"
         @tap="next"
       >
-        加载更多
+        {{ more ? "加载中…" : "加载更多" }}
       </button>
     </template>
   </view>

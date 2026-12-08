@@ -51,6 +51,7 @@ function page(name, exposed, api, extra = {}, globals = {}) {
       money: (n) => (n / 100).toFixed(2),
       toast: () => {},
       ask: async () => true,
+      visit: () => {},
       useRefresh: (task) => ({
         refresh: () => task(() => true),
         loading: ref(false),

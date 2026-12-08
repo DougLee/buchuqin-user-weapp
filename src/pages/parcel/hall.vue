@@ -18,6 +18,7 @@ import {
   sizeLabels,
   timeText,
   toast,
+  visit,
 } from "./ui";
 
 const session = useSessionStore();
@@ -438,15 +439,49 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
   opts.find((o) => o.id === id)?.name;
 </script>
 <template>
-  <view class="page parcel-page">
-    <view v-if="failed && !hasList" class="card parcel-empty" @tap="refresh()">
-      大厅暂时无法加载，点击重试
+  <view class="page parcel-page parcel-page--hero parcel-page--dock">
+    <view class="p-hero">
+      <view class="p-hero__glow" />
+      <view class="p-hero__top">
+        <view>
+          <text class="p-hero__title">抢单大厅</text>
+          <text class="p-hero__sub">
+            {{
+              entry
+                ? entry.enabled && entry.open
+                  ? total > 0
+                    ? `当前 ${total} 单可接 · 顺路取送赚报酬`
+                    : "营业中 · 同学互助取送，顺路赚零花"
+                  : entry.enabled
+                    ? "当前已打烊 · 暂不接新单"
+                    : "当前校区暂未开放新单"
+                : "实时查看校内可接快递"
+            }}
+          </text>
+        </view>
+        <view class="p-hero__pill" @tap="visit('index')">
+          <view
+            class="p-hero__dot"
+            :class="{ 'p-hero__dot--off': entry && (!entry.enabled || !entry.open) }"
+          />
+          <text>我的代拿 ›</text>
+        </view>
+      </view>
     </view>
-    <view v-else-if="loading" class="parcel-empty">正在加载可接订单…</view>
-    <template v-else-if="entry">
-      <view class="card parcel-card">
-        <view class="parcel-nav">
+
+    <view class="parcel-body p-hero-overlap">
+      <view v-if="failed && !hasList" class="parcel-card parcel-empty" @tap="refresh()">
+        <view class="parcel-empty__badge">!</view>
+        <text class="parcel-empty__title">大厅暂时无法加载</text>
+        <text class="parcel-sub">请检查网络后点击重试</text>
+      </view>
+      <view v-else-if="loading" class="parcel-card parcel-empty">
+        <text class="parcel-sub">正在加载可接订单…</text>
+      </view>
+      <template v-else-if="entry">
+        <view class="hall-filter-bar">
           <picker
+            class="hall-filter-item"
             :range="allStations"
             :value="stationIndex"
             range-key="name"
@@ -457,11 +492,13 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
               )
             "
           >
-            <text class="parcel-chip">
-              {{ selected(allStations, station) }}
-            </text>
+            <view class="hall-filter-pill" :class="{ active: !!station }">
+              <text class="hall-filter-text">{{ selected(allStations, station) }}</text>
+              <text class="hall-filter-caret">▾</text>
+            </view>
           </picker>
           <picker
+            class="hall-filter-item"
             :range="allBuildings"
             :value="buildingIndex"
             range-key="name"
@@ -472,11 +509,13 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
               )
             "
           >
-            <text class="parcel-chip">
-              {{ selected(allBuildings, building) }}
-            </text>
+            <view class="hall-filter-pill" :class="{ active: !!building }">
+              <text class="hall-filter-text">{{ selected(allBuildings, building) }}</text>
+              <text class="hall-filter-caret">▾</text>
+            </view>
           </picker>
           <picker
+            class="hall-filter-item"
             :range="allModes"
             :value="modeIndex"
             range-key="name"
@@ -484,163 +523,422 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
               changeFilter('mode', allModes[Number($event.detail.value)]!.id)
             "
           >
-            <text class="parcel-chip">{{ selected(allModes, mode) }}</text>
+            <view class="hall-filter-pill" :class="{ active: !!mode }">
+              <text class="hall-filter-text">{{ selected(allModes, mode) }}</text>
+              <text class="hall-filter-caret">▾</text>
+            </view>
           </picker>
         </view>
-      </view>
-      <view v-if="lastAccepted" class="card parcel-card">
-        <text class="parcel-title">
-          已接单 · {{ lastAccepted.stationName }}
-        </text>
-        <text class="parcel-note">
-          取件截止 {{ timeText(lastAccepted.pickupBy) }}
-        </text>
-        <button class="parcel-secondary" @tap="detail(lastAccepted.id)">
-          去取件
-        </button>
-      </view>
-      <view v-if="notice" class="card parcel-card">{{ notice }}</view>
-      <view v-if="pending" id="parcel-pending" class="card parcel-card">
-        <view class="parcel-head">
-          <text class="parcel-title">{{
-            qualified ? "待确认接单" : "首次接单"
-          }}</text>
-          <text class="price"
-            >报酬 ¥{{ money(pending.reward + pending.tip) }}</text
-          >
-        </view>
-        <text class="parcel-line"
-          >{{ pending.stationName }} → {{ pending.buildingName }}</text
-        >
-        <text class="parcel-sub"
-          >{{ modeLabels[pending.mode] }} · {{ sizeLabels[pending.size] }}</text
-        >
-        <text
-          v-if="pending.mode === 'room' && pending.requirement"
-          class="parcel-note"
-          >{{ pending.requirement }}</text
-        >
-        <text v-if="!qualified" class="parcel-note"
-          >接单前请完成微信手机号验证并同意取送规则。</text
-        >
-        <view class="parcel-actions">
-          <!-- #ifdef MP-WEIXIN -->
-          <button
-            v-if="!entry.verified"
-            class="parcel-secondary"
-            open-type="getPhoneNumber"
-            :disabled="busy"
-            @getphonenumber="phone"
-          >
-            微信手机号验证
+
+        <view v-if="lastAccepted" class="hall-accepted">
+          <view class="hall-accepted__info">
+            <text class="hall-accepted__tag">已抢单成功</text>
+            <text class="hall-accepted__title">{{ lastAccepted.stationName }} → {{ lastAccepted.buildingName }}</text>
+            <text class="hall-accepted__sub">取件截止 {{ timeText(lastAccepted.pickupBy) }}</text>
+          </view>
+          <button class="hall-accepted__btn" @tap="detail(lastAccepted.id)">
+            去取件 ›
           </button>
-          <!-- #endif -->
-          <!-- #ifndef MP-WEIXIN -->
-          <text v-if="!entry.verified" class="parcel-note">
-            请在微信小程序中完成手机号验证
+        </view>
+
+        <view v-if="notice" class="hall-notice">
+          <text>{{ notice }}</text>
+        </view>
+
+        <view v-if="pending" id="parcel-pending" class="parcel-card parcel-card--warm hall-pending">
+          <view class="parcel-head">
+            <text class="parcel-card-title" style="margin-bottom: 0">{{
+              qualified ? "待确认接单" : "首次接单认证"
+            }}</text>
+            <text class="p-money" style="font-size: 34rpx">
+              报酬 ¥{{ money(pending.reward + pending.tip) }}
+            </text>
+          </view>
+          <view class="p-route" style="margin-top: 18rpx">
+            <view class="p-stop">
+              <text class="p-stop__dot p-stop__dot--pick">取</text>
+              <text class="p-stop__name">{{ pending.stationName }}</text>
+            </view>
+            <view class="p-stop">
+              <text class="p-stop__dot p-stop__dot--drop">送</text>
+              <text class="p-stop__name">{{ pending.buildingName }}</text>
+            </view>
+          </view>
+          <view class="p-tags" style="margin-top: 14rpx">
+            <text class="p-tag">{{ sizeLabels[pending.size] }}</text>
+            <text
+              class="p-tag"
+              :class="{ 'p-tag--room': pending.mode === 'room' }"
+            >
+              {{ modeLabels[pending.mode] }}
+            </text>
+          </view>
+          <text
+            v-if="pending.mode === 'room' && pending.requirement"
+            class="parcel-note"
+            >{{ pending.requirement }}</text
+          >
+          <text v-if="!qualified" class="parcel-note">
+            首次抢单需完成微信手机号验证并同意取送规则，完成后即可立即接单。
           </text>
-          <!-- #endif -->
-          <button
-            v-if="!entry.agreed"
-            class="parcel-secondary"
-            :disabled="busy"
-            @tap="agree"
-          >
-            查看并同意规则
-          </button>
-          <button
-            v-if="qualified"
-            class="primary-btn"
-            :disabled="busy"
-            @tap="accept(pending)"
-          >
-            继续接这单
-          </button>
-          <button
-            class="parcel-secondary"
-            :disabled="busy"
-            @tap="pending = undefined"
-          >
-            暂不接
-          </button>
+          <view class="parcel-actions">
+            <!-- #ifdef MP-WEIXIN -->
+            <button
+              v-if="!entry.verified"
+              class="primary-btn"
+              open-type="getPhoneNumber"
+              :disabled="busy"
+              @getphonenumber="phone"
+            >
+              微信手机号验证
+            </button>
+            <!-- #endif -->
+            <!-- #ifndef MP-WEIXIN -->
+            <text v-if="!entry.verified" class="parcel-note">
+              请在微信小程序中完成手机号验证
+            </text>
+            <!-- #endif -->
+            <button
+              v-if="!entry.agreed"
+              class="parcel-secondary"
+              :disabled="busy"
+              @tap="agree"
+            >
+              查看并同意规则
+            </button>
+            <button
+              v-if="qualified"
+              class="primary-btn"
+              :disabled="busy"
+              @tap="accept(pending)"
+            >
+              继续接这单
+            </button>
+            <button
+              class="parcel-chip"
+              :disabled="busy"
+              @tap="pending = undefined"
+            >
+              暂不接
+            </button>
+          </view>
         </view>
-      </view>
-      <view v-for="o in rows" :key="o.id" class="card parcel-card">
-        <view class="parcel-head">
-          <text class="parcel-title">{{ o.stationName }}</text>
-          <text class="price">报酬 ¥{{ money(o.reward + o.tip) }}</text>
+
+        <view v-for="o in rows" :key="o.id" class="p-ticket">
+          <view class="p-ticket__main">
+            <view class="p-route">
+              <view class="p-stop">
+                <text class="p-stop__dot p-stop__dot--pick">取</text>
+                <text class="p-stop__name">{{ o.stationName }}</text>
+              </view>
+              <view class="p-stop">
+                <text class="p-stop__dot p-stop__dot--drop">送</text>
+                <text class="p-stop__name">{{ o.buildingName }}</text>
+              </view>
+            </view>
+            <view class="p-tags">
+              <text class="p-tag">{{ sizeLabels[o.size] }}</text>
+              <text
+                class="p-tag"
+                :class="{ 'p-tag--room': o.mode === 'room' }"
+              >
+                {{
+                  o.mode === "room"
+                    ? "送到寝室 · 需进楼"
+                    : modeLabels[o.mode]
+                }}
+              </text>
+              <text v-if="o.tip > 0" class="p-tag p-tag--tip">
+                加价 +¥{{ money(o.tip) }}
+              </text>
+            </view>
+            <text v-if="o.pickupBy" class="parcel-sub">
+              取件截止 {{ timeText(o.pickupBy) }}
+            </text>
+            <text v-else-if="entry.service.pickupMinutes" class="parcel-sub">
+              接单后 {{ entry.service.pickupMinutes }} 分钟内取件
+            </text>
+          </view>
+          <view class="p-ticket__cut" />
+          <view class="p-ticket__stub">
+            <text class="p-ticket__stub-label">接单报酬</text>
+            <text class="p-ticket__amount">
+              <text class="p-ticket__yen">¥</text>{{ money(o.reward + o.tip) }}
+            </text>
+            <button
+              class="p-stub-btn"
+              :disabled="busy || pending?.id === o.id"
+              @tap="accept(o)"
+            >
+              {{ pending?.id === o.id ? "已选此单" : "抢这单" }}
+            </button>
+          </view>
         </view>
-        <text class="parcel-line">
-          {{ o.buildingName }} · {{ modeLabels[o.mode] }} ·
-          {{ sizeLabels[o.size] }}
-        </text>
-        <text v-if="o.mode === 'room'" class="parcel-sub">
-          {{ o.requirement || "请确认符合该楼栋入楼条件" }}
-        </text>
-        <text v-if="o.pickupBy" class="parcel-note">
-          取件截止 {{ timeText(o.pickupBy) }}
-        </text>
-        <text v-else-if="entry.service.pickupMinutes" class="parcel-note">
-          接单后 {{ entry.service.pickupMinutes }} 分钟内取件
-        </text>
-        <text v-if="o.tip > 0" class="parcel-sub">
-          原报酬 ¥{{ money(o.reward) }} ＋ 加价 ¥{{ money(o.tip) }}
-        </text>
-        <view class="parcel-actions">
-          <button
-            class="primary-btn"
-            :disabled="busy || pending?.id === o.id"
-            @tap="accept(o)"
-          >
-            {{ pending?.id === o.id ? "已选此单" : "抢这单" }}
-          </button>
+
+        <view v-if="!rows.length && !hasList" class="parcel-card parcel-empty">
+          <text class="parcel-sub">正在加载可接订单…</text>
         </view>
-      </view>
-      <view v-if="!rows.length && !hasList" class="parcel-empty"
-        >正在加载可接订单…</view
-      >
-      <view v-else-if="!rows.length" class="card parcel-empty">
-        <text>当前筛选下暂无可接订单</text>
+        <view v-else-if="!rows.length" class="parcel-card parcel-empty">
+          <view class="parcel-empty__badge">箱</view>
+          <text class="parcel-empty__title">当前暂无可接订单</text>
+          <text class="parcel-sub">可以先刷新看看，或者发一单让顺路同学帮你取</text>
+          <view class="hall-empty-ops">
+            <button
+              class="parcel-secondary"
+              :disabled="more"
+              @tap="list()"
+            >
+              刷新大厅
+            </button>
+            <button
+              v-if="entry.enabled && entry.open"
+              class="primary-btn"
+              @tap="visit('create')"
+            >
+              发单找人拿
+            </button>
+          </view>
+        </view>
+
         <button
-          class="parcel-secondary hall-refresh"
+          v-if="page * PAGE_SIZE < total"
+          class="parcel-secondary hall-more"
           :disabled="more"
-          @tap="list()"
+          @tap="list('append')"
         >
-          刷新大厅
+          {{ more ? "加载中…" : "加载更多订单" }}
         </button>
+      </template>
+    </view>
+
+    <button
+      v-if="updatesAvailable"
+      class="hall-updates"
+      @tap="seeUpdates"
+    >
+      ↑ 有新订单更新，回顶部查看
+    </button>
+
+    <view v-if="entry" class="p-dock">
+      <view class="hall-dock-links">
+        <view class="hall-dock-link" @tap="visit('orders', 'role=buyer')">
+          <text class="hall-dock-link__icon">单</text>
+          <text class="hall-dock-link__text">订单</text>
+        </view>
+        <view class="hall-dock-link" @tap="visit('earnings')">
+          <text class="hall-dock-link__icon">¥</text>
+          <text class="hall-dock-link__text">收益</text>
+        </view>
+        <view class="hall-dock-link" @tap="visit('coupons')">
+          <text class="hall-dock-link__icon">券</text>
+          <text class="hall-dock-link__text">代拿券</text>
+        </view>
       </view>
       <button
-        v-if="updatesAvailable"
-        class="parcel-secondary hall-updates"
-        @tap="seeUpdates"
+        class="primary-btn hall-dock-cta"
+        :disabled="!entry.enabled || !entry.open"
+        @tap="visit('create')"
       >
-        回到顶部查看更新
+        {{ entry.enabled && entry.open ? "发单找人拿快递" : "当前暂未营业" }}
       </button>
-      <button
-        v-if="page * PAGE_SIZE < total"
-        class="parcel-secondary"
-        :disabled="more"
-        @tap="list('append')"
-      >
-        加载更多
-      </button>
-    </template>
+    </view>
   </view>
 </template>
 <style scoped lang="scss">
 @import "./parcel.scss";
-.hall-refresh {
+
+.hall-filter-bar {
   display: flex;
-  margin: 20rpx auto 0;
-  width: fit-content;
+  gap: 12rpx;
+  padding: 14rpx;
+  border-radius: 24rpx;
+  background: #ffffff;
+  border: 1px solid $p-border;
+  box-shadow: 0 10rpx 26rpx rgba(16, 42, 27, 0.06);
+  margin-bottom: 22rpx;
 }
+
+.hall-filter-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.hall-filter-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6rpx;
+  padding: 14rpx 16rpx;
+  border-radius: 16rpx;
+  background: #f3f7f4;
+  border: 1px solid transparent;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: $p-ink;
+}
+
+.hall-filter-pill.active {
+  background: #eaf7ef;
+  border-color: #b7e3c6;
+  color: $p-brand;
+}
+
+.hall-filter-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hall-filter-caret {
+  flex: none;
+  font-size: 20rpx;
+  opacity: 0.65;
+}
+
+.hall-accepted {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 24rpx 26rpx;
+  border-radius: 24rpx;
+  margin-bottom: 20rpx;
+  background: linear-gradient(135deg, #e7f8ed 0%, #f4fbf6 100%);
+  border: 1px solid #bce4c9;
+}
+
+.hall-accepted__info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.hall-accepted__tag {
+  display: inline-block;
+  align-self: flex-start;
+  font-size: 21rpx;
+  font-weight: 700;
+  color: $p-brand;
+  background: #ffffff;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+}
+
+.hall-accepted__title {
+  font-size: 29rpx;
+  font-weight: 800;
+  color: $p-ink;
+}
+
+.hall-accepted__sub {
+  font-size: 23rpx;
+  color: $p-sub;
+}
+
+.hall-accepted__btn {
+  flex: none;
+  margin: 0;
+  padding: 0 26rpx;
+  min-height: 70rpx;
+  border-radius: 999rpx;
+  background: $p-brand;
+  color: #ffffff;
+  font-size: 25rpx;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+}
+
+.hall-accepted__btn::after {
+  border: none;
+}
+
+.hall-notice {
+  padding: 18rpx 24rpx;
+  margin-bottom: 18rpx;
+  border-radius: 18rpx;
+  background: #fff6e8;
+  border: 1px solid #f7dec0;
+  color: #9a4f0a;
+  font-size: 25rpx;
+  font-weight: 600;
+}
+
+.hall-empty-ops {
+  display: flex;
+  gap: 16rpx;
+  margin-top: 12rpx;
+}
+
+.hall-more {
+  width: 100%;
+  margin-top: 6rpx;
+}
+
 .hall-updates {
   position: fixed;
-  z-index: 2;
-  bottom: calc(32rpx + env(safe-area-inset-bottom));
+  z-index: 25;
+  bottom: calc(156rpx + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   white-space: nowrap;
-  box-shadow: 0 4rpx 18rpx rgba(0, 0, 0, 0.12);
+  padding: 14rpx 28rpx;
+  border-radius: 999rpx;
+  background: $p-deep;
+  color: #ffffff;
+  font-size: 24rpx;
+  font-weight: 700;
+  box-shadow: 0 10rpx 26rpx rgba(11, 59, 36, 0.28);
+  border: none;
+  line-height: 1.4;
+}
+
+.hall-updates::after {
+  border: none;
+}
+
+.hall-dock-links {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.hall-dock-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 84rpx;
+  gap: 4rpx;
+}
+
+.hall-dock-link__icon {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 14rpx;
+  background: #eef6f0;
+  color: $p-deep;
+  font-size: 23rpx;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hall-dock-link__text {
+  font-size: 20rpx;
+  font-weight: 600;
+  color: $p-sub;
+}
+
+.hall-dock-cta {
+  flex: 1;
+  margin: 0;
+  min-height: 88rpx;
+  font-size: 29rpx;
 }
 </style>

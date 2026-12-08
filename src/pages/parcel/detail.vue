@@ -443,400 +443,469 @@ async function verify() {
 }
 </script>
 <template>
-  <view class="page parcel-page">
-    <view v-if="loading && !current" class="parcel-empty">正在核对订单…</view>
-    <view v-if="failed" class="card parcel-empty" @tap="reload(true)">
-      无法取得最新订单，点击重试
+  <view class="page parcel-page parcel-page--hero">
+    <view v-if="loading && !current" class="parcel-body" style="padding-top: 40rpx">
+      <view class="parcel-card parcel-empty">
+        <text class="parcel-sub">正在核对订单…</text>
+      </view>
     </view>
+    <view v-if="failed" class="parcel-body" style="padding-top: 40rpx">
+      <view class="parcel-card parcel-empty" @tap="reload(true)">
+        <view class="parcel-empty__badge">!</view>
+        <text class="parcel-empty__title">无法取得最新订单</text>
+        <text class="parcel-sub">点击重试</text>
+      </view>
+    </view>
+
     <view v-if="order" v-show="current && !failed">
-      <view class="card parcel-card">
-        <view class="parcel-head">
-          <text class="parcel-title">{{ visibleStatus }}</text>
-          <text class="parcel-badge">{{ modeLabels[order.mode] }}</text>
+      <view class="p-hero detail-hero">
+        <view class="p-hero__glow" />
+        <view class="p-hero__top">
+          <view>
+            <text class="p-hero__title">{{ visibleStatus }}</text>
+            <text
+              v-if="order.status === 'accepted' && order.pickupBy"
+              class="p-hero__sub"
+            >
+              取件截止 {{ timeText(order.pickupBy) }}
+            </text>
+            <text v-else-if="order.status === 'delivered'" class="p-hero__sub">
+              请在实际收到包裹后确认收货（满 24 小时无异议将自动确认）
+            </text>
+            <text v-else class="p-hero__sub">
+              提交时间 {{ timeText(order.createdAt) }}
+            </text>
+          </view>
+          <view class="p-hero__pill">
+            <text>{{ modeLabels[order.mode] }}</text>
+          </view>
         </view>
+
         <view
-          v-if="order.status === 'waiting'"
-          class="parcel-head waiting-actions"
+          v-if="
+            (order.status === 'waiting' && order.acceptBy) ||
+            (order.status === 'pending_payment' && order.payBy)
+          "
+          class="detail-timer-bar"
         >
-          <text v-if="order.acceptBy" class="parcel-line">
-            剩余接单时间 {{ remaining(order.acceptBy, now) }}
-          </text>
-          <button
-            v-if="canOrderAgain"
-            class="parcel-secondary"
-            @tap="orderAgain"
-          >
-            再下一单
-          </button>
-        </view>
-        <text
-          v-if="order.status === 'accepted' && order.pickupBy"
-          class="parcel-line"
-        >
-          取件截止 {{ timeText(order.pickupBy) }}
-        </text>
-        <text v-if="order.status === 'delivered'" class="parcel-note">
-          请在实际收到包裹后确认收货。
-        </text>
-        <text
-          v-if="order.status === 'pending_payment' && order.payBy"
-          class="parcel-note"
-        >
-          剩余支付时间 {{ remaining(order.payBy, now) }}
-        </text>
-        <text v-for="(refund, i) in order.refunds" :key="i" class="parcel-note">
-          {{ refundStates[refund.status] || "退款核对中" }} · ¥{{
-            money(refund.amount)
-          }}
-        </text>
-        <text v-if="order.issueStatus" class="parcel-note">
-          订单问题 ·
-          {{ order.issueStatus === "resolved" ? "已处理" : "校区跟进中" }}
-        </text>
-        <view class="parcel-row">
-          <text>取件驿站</text>
-          <text>{{ order.stationName }}</text>
-        </view>
-        <view class="parcel-row">
-          <text>送达位置</text>
-          <text>
-            {{ order.buildingName }}
-            {{
-              order.mode === "downstairs"
-                ? order.point
-                : (order.floor || "") + " " + (order.room || "")
-            }}
-          </text>
-        </view>
-        <view class="parcel-row">
-          <text>规格</text>
-          <text>{{ sizeLabels[order.size] }}</text>
-        </view>
-        <template v-if="isBuyer">
-          <view class="parcel-row">
-            <text>原服务费</text>
-            <text>¥{{ money(order.fee) }}</text>
-          </view>
-          <view v-if="order.discount" class="parcel-row">
-            <text>代拿券抵扣</text>
-            <text>−¥{{ money(order.discount) }}</text>
-          </view>
-          <view class="parcel-row">
-            <text>
+          <view class="detail-timer">
+            <text class="detail-timer__num">
               {{
-                order.status === "pending_payment"
-                  ? "应付服务费"
-                  : "优惠后服务费"
+                order.status === "waiting"
+                  ? remaining(order.acceptBy!, now)
+                  : remaining(order.payBy!, now)
               }}
             </text>
-            <text>¥{{ money(order.fee - order.discount) }}</text>
+            <text class="detail-timer__label">
+              {{ order.status === "waiting" ? "剩余接单时间" : "剩余支付时间" }}
+            </text>
           </view>
-        </template>
-        <view v-if="order.tip" class="parcel-row">
-          <text>有效加价</text>
-          <text>¥{{ money(order.tip) }}</text>
-        </view>
-        <view v-if="isRunner" class="parcel-row">
-          <text>订单报酬</text>
-          <text class="price">¥{{ money(order.reward + order.tip) }}</text>
-        </view>
-        <text v-if="order.formerRunner" class="parcel-note">
-          已转派 · 本单代拿收益 ¥0.00
-        </text>
-        <text v-if="isRunner && order.status === 'closed'" class="parcel-note">
-          异常终止后的核定金额请查看收益明细。
-        </text>
-        <text class="parcel-note">
-          提交时间 {{ timeText(order.createdAt) }}
-        </text>
-      </view>
-      <template v-if="current">
-        <view
-          v-if="order.pickupCode || order.contactName || order.receiptCode"
-          class="card parcel-card"
-        >
-          <text class="parcel-title">取送资料</text>
-          <view v-if="order.pickupCode" class="parcel-row">
-            <text>驿站取件码</text>
-            <text>{{ order.pickupCode }}</text>
-          </view>
-          <text
-            v-if="order.pickupName || order.pickupPhone"
-            class="parcel-line"
-          >
-            取件资料 · {{ order.pickupName }} {{ order.pickupPhone }}
-          </text>
-          <text
-            v-if="order.contactName || order.contactPhone"
-            class="parcel-line"
-          >
-            收货联系人 · {{ order.contactName }} {{ order.contactPhone }}
-          </text>
           <button
-            v-if="order.contactPhone && isRunner"
-            class="parcel-secondary"
-            @tap="call(order.contactPhone)"
-          >
-            联系收货人
-          </button>
-          <template v-if="order.receiptCode">
-            <view class="parcel-row">
-              <text>订单收货码</text>
-              <text class="receipt">{{ order.receiptCode }}</text>
-            </view>
-            <text class="parcel-note">收到包裹后再向当前代拿人提供。</text>
-          </template>
-        </view>
-      </template>
-      <ParcelCamera
-        v-if="has('pickup')"
-        :order-id="id"
-        stage="pickup"
-        :mode="order.mode"
-        :disabled="busy || !current"
-        @ready="useShot('pickup', $event)"
-        @exception="openReport"
-      />
-      <ParcelCamera
-        v-if="has('deliver')"
-        :order-id="id"
-        stage="delivery"
-        :mode="order.mode"
-        :disabled="busy || !current"
-        @ready="useShot('deliver', $event)"
-        @exception="openReport"
-      />
-      <view
-        v-if="
-          order.pickupScreenshot || order.pickupPhoto || order.deliveryPhoto
-        "
-        class="card parcel-card"
-      >
-        <text class="parcel-title">本单凭证</text>
-        <view class="parcel-actions">
-          <button
-            v-if="order.pickupScreenshot"
-            class="parcel-secondary"
-            @tap="showPhoto(order.pickupScreenshot)"
-          >
-            取件截图
-          </button>
-          <button
-            v-if="order.pickupPhoto"
-            class="parcel-secondary"
-            @tap="showPhoto(order.pickupPhoto)"
-          >
-            取件照
-          </button>
-          <button
-            v-if="order.deliveryPhoto"
-            class="parcel-secondary"
-            @tap="showPhoto(order.deliveryPhoto)"
-          >
-            交付照
-          </button>
-        </view>
-        <image
-          v-if="shownPhoto && current"
-          class="proof"
-          mode="aspectFit"
-          :src="shownPhoto"
-        />
-      </view>
-      <view class="card parcel-card">
-        <view class="parcel-buttons">
-          <button
-            v-if="has('accept')"
-            class="parcel-secondary"
-            @tap="visit('hall', 'focus=' + encodeURIComponent(id))"
-          >
-            去大厅接这单
-          </button>
-          <button
-            v-if="has('pay')"
-            class="primary-btn parcel-chip"
-            :disabled="busy"
-            @tap="pay()"
-          >
-            继续支付
-          </button>
-          <picker
-            v-if="has('tip') && waitTip && tipAmounts.length"
-            :range="tipLabels"
-            :disabled="busy"
-            @change="pickTip(Number($event.detail.value))"
-          >
-            <text class="parcel-secondary">自愿加价</text>
-          </picker>
-          <button
-            v-if="has('confirm')"
-            class="parcel-secondary"
-            :disabled="busy"
-            @tap="
-              confirmAction(
-                'confirm',
-                '确认已收到包裹？',
-                '请核对已经实际收到本单包裹。',
-              )
-            "
-          >
-            确认收货
-          </button>
-          <button
-            v-if="has('verify')"
-            class="parcel-secondary"
-            @tap="form = 'verify'"
-          >
-            核验收货码
-          </button>
-          <button
-            v-if="has('correct')"
-            class="parcel-secondary"
-            @tap="openCorrect"
-          >
-            补正取件资料
-          </button>
-          <button
-            v-if="has('handoff-ready')"
-            class="parcel-secondary"
-            :disabled="busy"
-            @tap="handoffReady"
-          >
-            拍照确认实物交接
-          </button>
-          <button
-            v-if="has('handoff-accept')"
-            class="parcel-secondary"
-            @tap="form = 'handoff'"
-          >
-            确认接手
-          </button>
-          <button
-            v-if="has('cancel')"
-            class="parcel-danger"
-            :disabled="busy"
-            @tap="
-              confirmAction(
-                'cancel',
-                '取消这笔订单？',
-                '已付金额将按原交易退款，优惠券按规则退回。',
-              )
-            "
-          >
-            取消订单
-          </button>
-          <button
-            v-if="has('report')"
-            class="parcel-secondary"
-            @tap="openReport"
-          >
-            {{ order.status === "completed" ? "申请售后" : "反馈问题" }}
-          </button>
-          <button
-            v-if="isBuyer || isRunner"
-            class="parcel-secondary"
-            @tap="contactService"
-          >
-            联系校区客服
-          </button>
-          <button
-            v-if="canOrderAgain && order.status !== 'waiting'"
-            class="parcel-secondary"
+            v-if="order.status === 'waiting' && canOrderAgain"
+            class="detail-hero-btn"
             @tap="orderAgain"
           >
             再下一单
           </button>
         </view>
-        <view v-if="form === 'verify'">
-          <label class="parcel-row">
-            <text>本单收货码</text>
-            <input
-              v-model.trim="code"
-              maxlength="16"
-              placeholder="实际交付后填写"
-            />
-          </label>
-          <button class="primary-btn" :disabled="busy" @tap="verify">
-            核验并完成
-          </button>
-        </view>
-        <view v-if="form === 'correct'">
-          <label
-            v-for="(label, key) in {
-              pickupCode: '取件码',
-              pickupName: '取件人姓名',
-              pickupPhone: '取件手机号',
-              contactName: '收货人姓名',
-              contactPhone: '收货手机号',
-            }"
-            :key="key"
-            class="parcel-row"
-          >
-            <text>{{ label }}</text>
-            <input v-model.trim="correction[key]" maxlength="120" />
-          </label>
-          <view class="parcel-actions">
-            <button class="parcel-secondary" @tap="pick('correct')">
-              {{ correctionShot ? "已选新截图" : "补充短信截图" }}
-            </button>
-            <button class="primary-btn" :disabled="busy" @tap="correct">
-              保存补正
-            </button>
-          </view>
-        </view>
-        <view v-if="form === 'report'">
-          <textarea
-            v-model="reason"
-            class="parcel-textarea"
-            maxlength="1000"
-            placeholder="说明遇到什么问题、包裹现在由谁保管"
-          />
-          <view class="parcel-actions">
-            <button class="parcel-secondary" @tap="pick('report')">
-              {{ reportShot ? "已选凭证" : "补充照片" }}
-            </button>
-            <button class="primary-btn" :disabled="busy" @tap="report">
-              提交校区运营
-            </button>
-          </view>
-        </view>
-        <view v-if="form === 'handoff'">
-          <text class="parcel-note">
-            已取出的包裹，请与当前保管人完成实物核对、交接后确认。
-          </text>
-          <button
-            class="primary-btn"
-            :disabled="busy"
-            @tap="
-              confirmAction(
-                'handoff-accept',
-                '确认接手本单？',
-                '如需入楼请确认具备条件。如已取件，请确认原保管人已把包裹实际交给你。',
-                { received: true, canEnter: true },
-              )
-            "
-          >
-            确认接手本单
-          </button>
+        <view
+          v-else-if="order.status === 'waiting' && canOrderAgain"
+          style="margin-top: 20rpx"
+        >
+          <button class="detail-hero-btn" @tap="orderAgain">再下一单</button>
         </view>
       </view>
-      <view v-if="order.events?.length" class="card parcel-card">
-        <text class="parcel-title">订单记录</text>
+
+      <view class="parcel-body p-hero-overlap">
         <view
-          v-for="(e, i) in order.events"
-          :key="e.id || i"
-          class="parcel-row"
+          v-if="order.refunds?.length || order.issueStatus"
+          class="detail-alerts"
         >
-          <text>
-            {{
-              e.label ||
-              e.text ||
-              e.message ||
-              eventNames[e.kind || ""] ||
-              "订单状态已更新"
+          <text v-for="(refund, i) in order.refunds" :key="i" class="detail-alert">
+            {{ refundStates[refund.status] || "退款核对中" }} · ¥{{
+              money(refund.amount)
             }}
           </text>
-          <text class="parcel-sub">{{ timeText(e.createdAt) }}</text>
+          <text v-if="order.issueStatus" class="detail-alert">
+            订单问题 ·
+            {{ order.issueStatus === "resolved" ? "已处理" : "校区跟进中" }}
+          </text>
+        </view>
+
+        <view class="parcel-card">
+          <view class="p-route" style="margin-bottom: 18rpx">
+            <view class="p-stop">
+              <text class="p-stop__dot p-stop__dot--pick">取</text>
+              <text class="p-stop__name">{{ order.stationName }}</text>
+            </view>
+            <view class="p-stop">
+              <text class="p-stop__dot p-stop__dot--drop">送</text>
+              <text class="p-stop__name">
+                {{ order.buildingName }}
+                {{
+                  order.mode === "downstairs"
+                    ? order.point
+                    : (order.floor || "") + " " + (order.room || "")
+                }}
+              </text>
+            </view>
+          </view>
+          <view class="parcel-row">
+            <text class="p-label">包裹规格</text>
+            <text class="p-val">{{ sizeLabels[order.size] }}</text>
+          </view>
+          <template v-if="isBuyer">
+            <view class="parcel-row">
+              <text class="p-label">原服务费</text>
+              <text class="p-val">¥{{ money(order.fee) }}</text>
+            </view>
+            <view v-if="order.discount" class="parcel-row">
+              <text class="p-label">代拿券抵扣</text>
+              <text class="p-money">−¥{{ money(order.discount) }}</text>
+            </view>
+            <view class="parcel-row">
+              <text class="p-label">
+                {{
+                  order.status === "pending_payment"
+                    ? "应付服务费"
+                    : "实付服务费"
+                }}
+              </text>
+              <text class="p-money" style="font-size: 32rpx">
+                ¥{{ money(order.fee - order.discount) }}
+              </text>
+            </view>
+          </template>
+          <view v-if="order.tip" class="parcel-row">
+            <text class="p-label">有效加价</text>
+            <text class="p-money">¥{{ money(order.tip) }}</text>
+          </view>
+          <view v-if="isRunner" class="parcel-row">
+            <text class="p-label">订单报酬</text>
+            <text class="p-money" style="font-size: 34rpx">
+              ¥{{ money(order.reward + order.tip) }}
+            </text>
+          </view>
+          <text v-if="order.formerRunner" class="parcel-note">
+            已转派 · 本单代拿收益 ¥0.00
+          </text>
+          <text v-if="isRunner && order.status === 'closed'" class="parcel-note">
+            异常终止后的核定金额请查看收益明细。
+          </text>
+        </view>
+
+        <template v-if="current">
+          <view
+            v-if="order.pickupCode || order.contactName || order.receiptCode"
+            class="parcel-card parcel-card--warm"
+          >
+            <text class="parcel-card-title">取送资料</text>
+            <view v-if="order.pickupCode" class="code-box">
+              <text class="code-box__label">驿站取件码</text>
+              <text class="code-box__val">{{ order.pickupCode }}</text>
+            </view>
+            <view v-if="order.receiptCode" class="code-box code-box--receipt">
+              <text class="code-box__label">6 位收货码（收到包裹后再提供给代拿人）</text>
+              <text class="code-box__val receipt">{{ order.receiptCode }}</text>
+            </view>
+            <view
+              v-if="order.pickupName || order.pickupPhone"
+              class="parcel-row"
+            >
+              <text class="p-label">取件预留</text>
+              <text class="p-val"
+                >{{ order.pickupName }} {{ order.pickupPhone }}</text
+              >
+            </view>
+            <view
+              v-if="order.contactName || order.contactPhone"
+              class="parcel-row"
+            >
+              <text class="p-label">收货联系人</text>
+              <text class="p-val"
+                >{{ order.contactName }} {{ order.contactPhone }}</text
+              >
+            </view>
+            <button
+              v-if="order.contactPhone && isRunner"
+              class="parcel-secondary"
+              style="width: 100%; margin-top: 16rpx"
+              @tap="call(order.contactPhone)"
+            >
+              拨打收货人电话
+            </button>
+          </view>
+        </template>
+
+        <ParcelCamera
+          v-if="has('pickup')"
+          :order-id="id"
+          stage="pickup"
+          :mode="order.mode"
+          :disabled="busy || !current"
+          @ready="useShot('pickup', $event)"
+          @exception="openReport"
+        />
+        <ParcelCamera
+          v-if="has('deliver')"
+          :order-id="id"
+          stage="delivery"
+          :mode="order.mode"
+          :disabled="busy || !current"
+          @ready="useShot('deliver', $event)"
+          @exception="openReport"
+        />
+
+        <view
+          v-if="
+            order.pickupScreenshot || order.pickupPhoto || order.deliveryPhoto
+          "
+          class="parcel-card"
+        >
+          <text class="parcel-card-title">本单凭证</text>
+          <view class="parcel-actions" style="margin-top: 0">
+            <button
+              v-if="order.pickupScreenshot"
+              class="parcel-secondary"
+              @tap="showPhoto(order.pickupScreenshot)"
+            >
+              取件截图
+            </button>
+            <button
+              v-if="order.pickupPhoto"
+              class="parcel-secondary"
+              @tap="showPhoto(order.pickupPhoto)"
+            >
+              取件照
+            </button>
+            <button
+              v-if="order.deliveryPhoto"
+              class="parcel-secondary"
+              @tap="showPhoto(order.deliveryPhoto)"
+            >
+              交付照
+            </button>
+          </view>
+          <image
+            v-if="shownPhoto && current"
+            class="proof"
+            mode="aspectFit"
+            :src="shownPhoto"
+          />
+        </view>
+
+        <view class="parcel-card">
+          <text class="parcel-card-title">订单操作</text>
+          <view class="parcel-buttons">
+            <button
+              v-if="has('accept')"
+              class="primary-btn"
+              @tap="visit('hall', 'focus=' + encodeURIComponent(id))"
+            >
+              去大厅接这单
+            </button>
+            <button
+              v-if="has('pay')"
+              class="primary-btn"
+              :disabled="busy"
+              @tap="pay()"
+            >
+              继续支付
+            </button>
+            <button
+              v-if="has('confirm')"
+              class="primary-btn"
+              :disabled="busy"
+              @tap="
+                confirmAction(
+                  'confirm',
+                  '确认已收到包裹？',
+                  '请核对已经实际收到本单包裹。',
+                )
+              "
+            >
+              确认收货
+            </button>
+            <button
+              v-if="has('verify')"
+              class="primary-btn"
+              @tap="form = 'verify'"
+            >
+              核验收货码
+            </button>
+            <picker
+              v-if="has('tip') && waitTip && tipAmounts.length"
+              :range="tipLabels"
+              :disabled="busy"
+              @change="pickTip(Number($event.detail.value))"
+            >
+              <text class="parcel-secondary">自愿加价</text>
+            </picker>
+            <button
+              v-if="has('correct')"
+              class="parcel-secondary"
+              @tap="openCorrect"
+            >
+              补正取件资料
+            </button>
+            <button
+              v-if="has('handoff-ready')"
+              class="parcel-secondary"
+              :disabled="busy"
+              @tap="handoffReady"
+            >
+              拍照确认实物交接
+            </button>
+            <button
+              v-if="has('handoff-accept')"
+              class="parcel-secondary"
+              @tap="form = 'handoff'"
+            >
+              确认接手
+            </button>
+            <button
+              v-if="has('report')"
+              class="parcel-chip"
+              @tap="openReport"
+            >
+              {{ order.status === "completed" ? "申请售后" : "反馈问题" }}
+            </button>
+            <button
+              v-if="isBuyer || isRunner"
+              class="parcel-chip"
+              @tap="contactService"
+            >
+              联系校区客服
+            </button>
+            <button
+              v-if="canOrderAgain && order.status !== 'waiting'"
+              class="parcel-secondary"
+              @tap="orderAgain"
+            >
+              再下一单
+            </button>
+            <button
+              v-if="has('cancel')"
+              class="parcel-danger"
+              :disabled="busy"
+              @tap="
+                confirmAction(
+                  'cancel',
+                  '取消这笔订单？',
+                  '已付金额将按原交易退款，优惠券按规则退回。',
+                )
+              "
+            >
+              取消订单
+            </button>
+          </view>
+
+          <view v-if="form === 'verify'" class="detail-subform">
+            <label class="parcel-row">
+              <text class="p-label">本单收货码</text>
+              <input
+                v-model.trim="code"
+                maxlength="16"
+                placeholder="实际交付后填写 6 位码"
+              />
+            </label>
+            <button
+              class="primary-btn"
+              style="width: 100%; margin-top: 14rpx"
+              :disabled="busy"
+              @tap="verify"
+            >
+              核验并完成
+            </button>
+          </view>
+
+          <view v-if="form === 'correct'" class="detail-subform">
+            <label
+              v-for="(label, key) in {
+                pickupCode: '取件码',
+                pickupName: '取件人姓名',
+                pickupPhone: '取件手机号',
+                contactName: '收货人姓名',
+                contactPhone: '收货手机号',
+              }"
+              :key="key"
+              class="parcel-row"
+            >
+              <text class="p-label">{{ label }}</text>
+              <input v-model.trim="correction[key]" maxlength="120" />
+            </label>
+            <view class="parcel-actions">
+              <button class="parcel-secondary" @tap="pick('correct')">
+                {{ correctionShot ? "已选新截图" : "补充短信截图" }}
+              </button>
+              <button class="primary-btn" :disabled="busy" @tap="correct">
+                保存补正
+              </button>
+            </view>
+          </view>
+
+          <view v-if="form === 'report'" class="detail-subform">
+            <textarea
+              v-model="reason"
+              class="parcel-textarea"
+              maxlength="1000"
+              placeholder="说明遇到什么问题、包裹现在由谁保管"
+            />
+            <view class="parcel-actions">
+              <button class="parcel-secondary" @tap="pick('report')">
+                {{ reportShot ? "已选凭证" : "补充照片" }}
+              </button>
+              <button class="primary-btn" :disabled="busy" @tap="report">
+                提交校区运营
+              </button>
+            </view>
+          </view>
+
+          <view v-if="form === 'handoff'" class="detail-subform">
+            <text class="parcel-note">
+              已取出的包裹，请与当前保管人完成实物核对、交接后确认。
+            </text>
+            <button
+              class="primary-btn"
+              style="width: 100%; margin-top: 14rpx"
+              :disabled="busy"
+              @tap="
+                confirmAction(
+                  'handoff-accept',
+                  '确认接手本单？',
+                  '如需入楼请确认具备条件。如已取件，请确认原保管人已把包裹实际交给你。',
+                  { received: true, canEnter: true },
+                )
+              "
+            >
+              确认接手本单
+            </button>
+          </view>
+        </view>
+
+        <view v-if="order.events?.length" class="parcel-card">
+          <text class="parcel-card-title">订单记录</text>
+          <view class="timeline">
+            <view
+              v-for="(e, i) in order.events"
+              :key="e.id || i"
+              class="timeline__item"
+            >
+              <view class="timeline__dot" />
+              <view class="timeline__body">
+                <text class="timeline__text">
+                  {{
+                    e.label ||
+                    e.text ||
+                    e.message ||
+                    eventNames[e.kind || ""] ||
+                    "订单状态已更新"
+                  }}
+                </text>
+                <text class="parcel-sub">{{ timeText(e.createdAt) }}</text>
+              </view>
+            </view>
+          </view>
         </view>
       </view>
     </view>
@@ -844,21 +913,170 @@ async function verify() {
 </template>
 <style scoped lang="scss">
 @import "./parcel.scss";
-.waiting-actions {
-  flex-wrap: wrap;
-  margin-top: 12rpx;
+
+.detail-hero {
+  padding-bottom: 56rpx;
 }
-.waiting-actions .parcel-line {
-  margin: 0;
+
+.detail-timer-bar {
+  margin-top: 24rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 22rpx;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
 }
-.receipt {
+
+.detail-timer {
+  display: flex;
+  align-items: baseline;
+  gap: 12rpx;
+}
+
+.detail-timer__num {
+  font-size: 48rpx;
   font-weight: 800;
-  letter-spacing: 4rpx;
-  color: $primary-dark;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
+
+.detail-timer__label {
+  font-size: 23rpx;
+  color: rgba(235, 252, 240, 0.85);
+}
+
+.detail-hero-btn {
+  margin: 0;
+  min-height: 66rpx;
+  padding: 0 26rpx;
+  border-radius: 999rpx;
+  background: #ffffff;
+  color: $p-deep;
+  font-size: 25rpx;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+}
+
+.detail-hero-btn::after {
+  border: none;
+}
+
+.detail-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+  margin-bottom: 18rpx;
+}
+
+.detail-alert {
+  padding: 16rpx 22rpx;
+  border-radius: 18rpx;
+  background: #fff5e6;
+  border: 1px solid #f7dbb7;
+  color: #9e4b15;
+  font-size: 24rpx;
+  font-weight: 700;
+}
+
+.code-box {
+  padding: 20rpx 22rpx;
+  border-radius: 18rpx;
+  background: #eef7f1;
+  border: 1px solid #cfe8d7;
+  margin-bottom: 16rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.code-box--receipt {
+  background: #fff7eb;
+  border-color: #f4dec0;
+}
+
+.code-box__label {
+  font-size: 22rpx;
+  color: $p-sub;
+  font-weight: 600;
+}
+
+.code-box__val {
+  font-size: 38rpx;
+  font-weight: 800;
+  color: $p-deep;
+  letter-spacing: 3rpx;
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
+.receipt {
+  color: $p-money;
+  letter-spacing: 8rpx;
+}
+
 .proof {
   width: 100%;
-  height: 360rpx;
-  margin-top: 12rpx;
+  height: 380rpx;
+  margin-top: 16rpx;
+  border-radius: 18rpx;
+  background: #f4f7f5;
+}
+
+.detail-subform {
+  margin-top: 20rpx;
+  padding-top: 16rpx;
+  border-top: 1px dashed #d8e4db;
+}
+
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 20rpx;
+  padding-left: 8rpx;
+}
+
+.timeline__item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 18rpx;
+}
+
+.timeline__item:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 7rpx;
+  top: 24rpx;
+  bottom: -24rpx;
+  width: 2rpx;
+  background: #d8e5dc;
+}
+
+.timeline__dot {
+  flex: none;
+  margin-top: 10rpx;
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  background: $p-brand;
+  box-shadow: 0 0 0 6rpx #e5f5eb;
+}
+
+.timeline__body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.timeline__text {
+  font-size: 27rpx;
+  font-weight: 600;
+  color: $p-ink;
 }
 </style>

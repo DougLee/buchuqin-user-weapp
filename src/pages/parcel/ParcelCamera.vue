@@ -79,8 +79,10 @@ async function usePhoto() {
 }
 </script>
 <template>
-  <view class="card parcel-card">
-    <text class="parcel-title">{{ pickup ? "取件拍照" : "交付拍照" }}</text>
+  <view class="parcel-card">
+    <view class="parcel-card-title">
+      <text class="parcel-title">{{ pickup ? "取件拍照" : "交付拍照" }}</text>
+    </view>
     <text class="parcel-line">{{ prompt }}</text>
     <template v-if="!local">
       <view
@@ -105,7 +107,7 @@ async function usePhoto() {
             : "避开人脸、面单和寝室内部，拍照后请当面交付。"
         }}
       </text>
-      <button class="parcel-secondary" :disabled="disabled" @tap="take">
+      <button class="p-btn-primary" :disabled="disabled" @tap="take">
         现场拍照
       </button>
     </template>
@@ -117,14 +119,14 @@ async function usePhoto() {
       </text>
       <view class="parcel-actions">
         <button
-          class="parcel-secondary"
+          class="p-btn-secondary"
           :disabled="disabled || busy"
           @tap="take"
         >
           重拍
         </button>
         <button
-          class="primary-btn"
+          class="p-btn-primary"
           :disabled="disabled || busy"
           @tap="usePhoto"
         >

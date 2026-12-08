@@ -118,13 +118,13 @@
   // components/TabBar.vue（4 个 tab 页各挂一份），原生条 App 启动即 hideTabBar。
   "subPackages": [
     { "root": "pages/parcel", "pages": [
-      { "path": "index", "style": { "navigationBarTitleText": "快递代拿" } },
-      { "path": "hall", "style": { "navigationBarTitleText": "抢单大厅", "enablePullDownRefresh": true } },
-      { "path": "create", "style": { "navigationBarTitleText": "代拿下单" } },
-      { "path": "orders", "style": { "navigationBarTitleText": "代拿订单" } },
-      { "path": "detail", "style": { "navigationBarTitleText": "代拿订单详情" } },
-      { "path": "coupons", "style": { "navigationBarTitleText": "代拿优惠券" } },
-      { "path": "earnings", "style": { "navigationBarTitleText": "我的代拿收益" } }
+      { "path": "hall", "style": { "navigationBarTitleText": "快递代拿", "navigationBarBackgroundColor": "#0b3b24", "navigationBarTextStyle": "white", "backgroundColor": "#f4f7f5", "enablePullDownRefresh": true } },
+      { "path": "index", "style": { "navigationBarTitleText": "我的代拿", "navigationBarBackgroundColor": "#0b3b24", "navigationBarTextStyle": "white", "backgroundColor": "#f4f7f5" } },
+      { "path": "create", "style": { "navigationBarTitleText": "发单找人拿", "navigationBarBackgroundColor": "#f4f7f5", "backgroundColor": "#f4f7f5" } },
+      { "path": "orders", "style": { "navigationBarTitleText": "我的代拿记录", "navigationBarBackgroundColor": "#f4f7f5", "backgroundColor": "#f4f7f5" } },
+      { "path": "detail", "style": { "navigationBarTitleText": "代拿订单详情", "navigationBarBackgroundColor": "#0b3b24", "navigationBarTextStyle": "white", "backgroundColor": "#f4f7f5" } },
+      { "path": "coupons", "style": { "navigationBarTitleText": "代拿优惠券", "navigationBarBackgroundColor": "#f4f7f5", "backgroundColor": "#f4f7f5" } },
+      { "path": "earnings", "style": { "navigationBarTitleText": "我的代拿收益", "navigationBarBackgroundColor": "#f4f7f5", "backgroundColor": "#f4f7f5" } }
     ] }
   ],
   "tabBar": {

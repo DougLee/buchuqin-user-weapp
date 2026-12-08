@@ -435,78 +435,64 @@ async function submit() {
 }
 </script>
 <template>
-  <view class="page parcel-page">
-    <view v-if="loading" class="parcel-empty">正在加载服务…</view>
-    <view v-else-if="failed" class="card parcel-empty" @tap="load">
-      加载失败，点击重试
+  <view class="page parcel-page parcel-page--dock">
+    <view v-if="loading" class="parcel-card parcel-empty">
+      <text class="parcel-sub">正在加载服务…</text>
     </view>
-    <view v-else-if="!entry?.enabled || !entry.open" class="card parcel-empty">
-      当前暂未营业，暂不接受新单{{
-        entry?.service.openAt && entry?.service.closeAt
-          ? "（" + entry.service.openAt + "–" + entry.service.closeAt + "）"
-          : ""
-      }}
+    <view v-else-if="failed" class="parcel-card parcel-empty" @tap="load">
+      <view class="parcel-empty__badge">!</view>
+      <text class="parcel-empty__title">加载失败</text>
+      <text class="parcel-sub">点击重试</text>
+    </view>
+    <view v-else-if="!entry?.enabled || !entry.open" class="parcel-card parcel-empty">
+      <view class="parcel-empty__badge">休</view>
+      <text class="parcel-empty__title">当前暂未营业</text>
+      <text class="parcel-sub">
+        暂不接受新单{{
+          entry?.service.openAt && entry?.service.closeAt
+            ? "（" + entry.service.openAt + "–" + entry.service.closeAt + "）"
+            : ""
+        }}
+      </text>
     </view>
     <template v-else>
-      <view class="card parcel-card">
-        <text class="parcel-title">取送服务</text>
+      <view class="create-head">
+        <text class="create-head__kicker">校园顺路代拿</text>
+        <text class="create-head__route">
+          {{ station?.name || "选择取件驿站" }} → {{ building?.name || "选择收货楼栋" }}
+        </text>
+      </view>
+
+      <view class="parcel-card">
+        <text class="parcel-card-title">取送服务</text>
         <view
           id="parcel-stationId"
           class="parcel-row"
           :class="{ 'field-invalid': messageFor('stationId') }"
         >
-          <text>取件驿站</text>
+          <text class="p-label">取件驿站</text>
           <picker
             :disabled="immutable"
             :range="stations"
             range-key="name"
             @change="form.stationId = stations[Number($event.detail.value)]!.id"
           >
-            <text class="link-chip">{{ station?.name || "选择驿站" }}</text>
+            <view class="picker-trigger" :class="{ placeholder: !station }">
+              <text>{{ station?.name || "请选择驿站" }}</text>
+              <text class="picker-caret">›</text>
+            </view>
           </picker>
         </view>
         <text v-if="messageFor('stationId')" class="field-message" role="alert">
           {{ messageFor("stationId") }}
         </text>
-        <text
-          id="parcel-size"
-          class="parcel-section"
-          :class="{ 'field-invalid': messageFor('size') }"
-        >
-          包裹规格
-        </text>
-        <view class="parcel-nav">
-          <button
-            v-for="s in sizes"
-            :key="s"
-            :disabled="immutable"
-            class="parcel-chip"
-            :class="{ active: form.size === s }"
-            @tap="form.size = s"
-          >
-            {{ sizeLabels[s] }}
-          </button>
-        </view>
-        <text v-if="messageFor('size')" class="field-message" role="alert">
-          {{ messageFor("size") }}
-        </text>
-        <text class="parcel-note">
-          {{
-            form.size
-              ? "所选上限 " + sizeLimits[form.size]
-              : "小件 1 公斤／30 厘米，中件 3 公斤／40 厘米，大件 5 公斤／50 厘米。"
-          }}
-          重量和最长边取较高档。
-        </text>
-        <text class="parcel-note">
-          超过大件上限、到付、另需付费、本人验身份、冷链及特殊搬运包裹暂不承接。
-        </text>
+
         <view
           id="parcel-buildingId"
           class="parcel-row"
           :class="{ 'field-invalid': messageFor('buildingId') }"
         >
-          <text>收货楼栋</text>
+          <text class="p-label">收货楼栋</text>
           <picker
             :disabled="immutable"
             :range="entry.service.buildings"
@@ -516,7 +502,10 @@ async function submit() {
                 entry!.service.buildings[Number($event.detail.value)]!.id
             "
           >
-            <text class="link-chip">{{ building?.name || "选择楼栋" }}</text>
+            <view class="picker-trigger" :class="{ placeholder: !building }">
+              <text>{{ building?.name || "请选择楼栋" }}</text>
+              <text class="picker-caret">›</text>
+            </view>
           </picker>
         </view>
         <text
@@ -526,6 +515,33 @@ async function submit() {
         >
           {{ messageFor("buildingId") }}
         </text>
+
+        <text
+          id="parcel-size"
+          class="parcel-section"
+          :class="{ 'field-invalid': messageFor('size') }"
+        >
+          包裹规格
+        </text>
+        <view class="size-grid">
+          <view
+            v-for="s in sizes"
+            :key="s"
+            class="size-card"
+            :class="{ active: form.size === s, disabled: immutable }"
+            @tap="!immutable && (form.size = s)"
+          >
+            <text class="size-card__name">{{ sizeLabels[s] }}</text>
+            <text class="size-card__limit">{{ sizeLimits[s] }}</text>
+          </view>
+        </view>
+        <text v-if="messageFor('size')" class="field-message" role="alert">
+          {{ messageFor("size") }}
+        </text>
+        <text class="parcel-note">
+          重量和最长边按较高档计费；超 5 公斤、到付、需本人验身份及冷链件暂不承接。
+        </text>
+
         <template v-if="building">
           <text
             id="parcel-mode"
@@ -534,36 +550,38 @@ async function submit() {
           >
             送到哪里
           </text>
-          <view class="parcel-nav">
-            <button
+          <view class="mode-grid">
+            <view
               v-for="m in modes"
               :key="m"
-              :disabled="immutable"
-              class="parcel-chip"
-              :class="{ active: form.mode === m }"
-              @tap="form.mode = m"
+              class="mode-card"
+              :class="{ active: form.mode === m, disabled: immutable }"
+              @tap="!immutable && (form.mode = m)"
             >
-              {{ modeLabels[m] }}
-              <text v-if="form.size">
+              <text class="mode-card__name">{{ modeLabels[m] }}</text>
+              <text v-if="form.size" class="mode-card__price">
                 ¥{{ money(entry.service.prices[form.size][m]) }}
               </text>
-            </button>
+              <text v-else class="mode-card__hint">先选规格看报价</text>
+            </view>
           </view>
           <text v-if="messageFor('mode')" class="field-message" role="alert">
             {{ messageFor("mode") }}
           </text>
           <text v-if="form.mode === 'downstairs'" class="parcel-note">
-            交接点 · {{ building.point }}
+            楼下交接点 · {{ building.point || "楼下门口" }}
           </text>
           <text v-if="form.mode === 'room'" class="parcel-note">
-            {{ building.requirement || "由符合入楼条件的代拿人送至指定寝室" }}
+            {{ building.requirement || "由可进入该楼的同学直接送到寝室门口" }}
           </text>
         </template>
       </view>
+
       <template v-if="selection">
-        <view class="card parcel-card">
+        <view class="parcel-card parcel-card--warm">
+          <text class="parcel-card-title">费用明细</text>
           <view class="parcel-row">
-            <text>代拿优惠券</text>
+            <text class="p-label">代拿优惠券</text>
             <picker
               :disabled="immutable"
               :range="couponOptions"
@@ -572,12 +590,15 @@ async function submit() {
                 form.couponId = couponOptions[Number($event.detail.value)]!.id
               "
             >
-              <text class="link-chip">
-                {{
-                  couponOptions.find((c) => c.id === form.couponId)?.name ||
-                  "不使用优惠券"
-                }}
-              </text>
+              <view class="picker-trigger">
+                <text>
+                  {{
+                    couponOptions.find((c) => c.id === form.couponId)?.name ||
+                    "不使用优惠券"
+                  }}
+                </text>
+                <text class="picker-caret">›</text>
+              </view>
             </picker>
           </view>
           <text v-if="couponOptions.length > 1" class="parcel-note">
@@ -588,37 +609,40 @@ async function submit() {
           </text>
           <template v-if="quote">
             <view class="parcel-row">
-              <text>原服务费</text>
-              <text>¥{{ money(quote.fee) }}</text>
+              <text class="p-label">原服务费</text>
+              <text class="p-val">¥{{ money(quote.fee) }}</text>
             </view>
             <view v-if="quote.discount" class="parcel-row">
-              <text>优惠抵扣</text>
-              <text>−¥{{ money(quote.discount) }}</text>
+              <text class="p-label">优惠抵扣</text>
+              <text class="p-money">−¥{{ money(quote.discount) }}</text>
             </view>
             <view class="parcel-row">
-              <text>应付</text>
-              <text class="price">¥{{ money(quote.payable) }}</text>
+              <text class="p-label">实付金额</text>
+              <text class="p-money" style="font-size: 36rpx">
+                ¥{{ money(quote.payable) }}
+              </text>
             </view>
           </template>
           <text v-else class="parcel-note" @tap="refreshQuote">
             {{ quoting ? "正在获取报价…" : "报价未加载，点此重试" }}
           </text>
         </view>
-        <view class="card parcel-card">
-          <text class="parcel-title">驿站取件资料</text>
+
+        <view class="parcel-card">
+          <text class="parcel-card-title">驿站取件资料</text>
           <label
             id="parcel-pickupCode"
             class="parcel-row"
             :class="{ 'field-invalid': messageFor('pickupCode') }"
           >
-            <text>取件码</text>
+            <text class="p-label">取件码</text>
             <input
               v-model.trim="form.pickupCode"
               :disabled="immutable"
               :focus="focusedField === 'pickupCode'"
               @blur="focusedField = undefined"
               maxlength="120"
-              placeholder="填写站点取件码"
+              placeholder="粘贴或填写驿站取件码"
             />
           </label>
           <text
@@ -639,8 +663,8 @@ async function submit() {
               :aria-expanded="extraOpen"
               @tap="extraOpen = !extraOpen"
             >
-              <text>补充取件资料（选填）</text>
-              <text class="link-chip">
+              <text class="p-label">补充取件资料（选填）</text>
+              <text class="extra-toggle__pill">
                 {{ extraCount ? "已填 " + extraCount + " 项 · " : ""
                 }}{{ extraOpen ? "收起" : "展开" }}
               </text>
@@ -652,7 +676,7 @@ async function submit() {
                   class="parcel-row"
                   :class="{ 'field-invalid': messageFor(f.key) }"
                 >
-                  <text>{{ f.label }}</text>
+                  <text class="p-label">{{ f.label }}</text>
                   <input
                     v-model.trim="form[f.key]"
                     :disabled="immutable"
@@ -674,7 +698,7 @@ async function submit() {
             </template>
           </view>
           <view v-if="extraOpen" class="parcel-row">
-            <text>取件短信截图</text>
+            <text class="p-label">取件短信截图</text>
             <view class="parcel-buttons">
               <button
                 class="parcel-secondary"
@@ -694,15 +718,16 @@ async function submit() {
             </view>
           </view>
         </view>
-        <view class="card parcel-card">
-          <text class="parcel-title">收货信息</text>
+
+        <view class="parcel-card">
+          <text class="parcel-card-title">收货信息</text>
           <view v-for="f in visibleContactFields" :key="f.key">
             <label
               :id="'parcel-' + f.key"
               class="parcel-row"
               :class="{ 'field-invalid': messageFor(f.key) }"
             >
-              <text>{{ f.label }}</text>
+              <text class="p-label">{{ f.label }}</text>
               <input
                 v-model.trim="form[f.key]"
                 :disabled="immutable"
@@ -718,21 +743,25 @@ async function submit() {
             </text>
           </view>
         </view>
+
         <view
           id="parcel-authorized"
+          class="parcel-card auth-card"
           :class="{ 'field-invalid': messageFor('authorized') }"
         >
           <checkbox-group
             @change="form.authorized = !!$event.detail.value.length"
           >
-            <label class="parcel-line">
+            <label class="auth-label">
               <checkbox
                 value="yes"
                 :checked="form.authorized"
                 :disabled="immutable"
                 color="#07883b"
               />
-              我授权代拿人凭本单资料取件，包裹符合所选规格。
+              <text class="auth-text"
+                >我授权代拿人凭本单资料取件，包裹符合所选规格。</text
+              >
             </label>
           </checkbox-group>
           <text
@@ -744,56 +773,249 @@ async function submit() {
           </text>
         </view>
       </template>
-      <text v-if="submissionUncertain" class="parcel-note">
-        提交结果待确认，请重试核对这笔订单。
+
+      <text v-if="submissionUncertain" class="parcel-note" style="text-align: center">
+        提交结果待确认，请点击下方按钮重试核对这笔订单。
       </text>
-      <button class="primary-btn" :disabled="busy || quoting" @tap="submit">
-        {{
-          busy
-            ? "处理中…"
-            : submissionUncertain
-              ? "核对订单"
-              : created
-                ? "继续处理订单"
-                : !selection
-                  ? "继续填写"
-                  : quoting
-                    ? "正在获取报价…"
-                    : !quote
-                      ? "重新获取报价"
-                      : quote.payable === 0
-                        ? "确认下单"
-                        : "提交并支付"
-        }}
-      </button>
+
+      <view class="p-dock">
+        <view class="create-dock-price">
+          <text class="parcel-sub" style="font-size: 21rpx">
+            {{ quote ? (quote.discount ? `已省 ¥${money(quote.discount)}` : "应付金额") : "预计费用" }}
+          </text>
+          <text v-if="quote" class="p-money" style="font-size: 40rpx; line-height: 1.1">
+            ¥{{ money(quote.payable) }}
+          </text>
+          <text v-else class="parcel-sub" style="font-size: 26rpx; font-weight: 700">
+            待选规格
+          </text>
+        </view>
+        <button
+          class="primary-btn create-dock-btn"
+          :disabled="busy || quoting"
+          @tap="submit"
+        >
+          {{
+            busy
+              ? "处理中…"
+              : submissionUncertain
+                ? "核对订单"
+                : created
+                  ? "继续处理订单"
+                  : !selection
+                    ? "请先选择服务"
+                    : quoting
+                      ? "正在报价…"
+                      : !quote
+                        ? "重新获取报价"
+                        : quote.payable === 0
+                          ? "确认免费下单"
+                          : `支付 ¥${money(quote.payable)}`
+          }}
+        </button>
+      </view>
     </template>
   </view>
 </template>
 <style scoped lang="scss">
 @import "./parcel.scss";
+
+.create-head {
+  padding: 6rpx 6rpx 22rpx;
+}
+
+.create-head__kicker {
+  display: block;
+  font-size: 22rpx;
+  font-weight: 700;
+  color: $p-brand;
+  letter-spacing: 1rpx;
+}
+
+.create-head__route {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 36rpx;
+  font-weight: 800;
+  color: $p-deep;
+}
+
+.picker-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8rpx;
+  font-size: 28rpx;
+  font-weight: 700;
+  color: $p-ink;
+}
+
+.picker-trigger.placeholder {
+  color: #93a198;
+  font-weight: 500;
+}
+
+.picker-caret {
+  font-size: 32rpx;
+  color: #93a198;
+  line-height: 1;
+}
+
+.size-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14rpx;
+}
+
+.size-card {
+  padding: 20rpx 12rpx;
+  border-radius: 20rpx;
+  background: #f5f8f6;
+  border: 2rpx solid #e4ece6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6rpx;
+  text-align: center;
+}
+
+.size-card.active {
+  background: #eaf7ef;
+  border-color: $p-brand;
+  box-shadow: 0 6rpx 16rpx rgba(7, 136, 59, 0.12);
+}
+
+.size-card.disabled {
+  opacity: 0.6;
+}
+
+.size-card__name {
+  font-size: 29rpx;
+  font-weight: 800;
+  color: $p-ink;
+}
+
+.size-card.active .size-card__name {
+  color: $p-deep;
+}
+
+.size-card__limit {
+  font-size: 20rpx;
+  color: $p-sub;
+}
+
+.mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14rpx;
+}
+
+.mode-card {
+  padding: 22rpx 20rpx;
+  border-radius: 20rpx;
+  background: #f5f8f6;
+  border: 2rpx solid #e4ece6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10rpx;
+}
+
+.mode-card.active {
+  background: #eaf7ef;
+  border-color: $p-brand;
+  box-shadow: 0 6rpx 16rpx rgba(7, 136, 59, 0.12);
+}
+
+.mode-card.disabled {
+  opacity: 0.6;
+}
+
+.mode-card__name {
+  font-size: 28rpx;
+  font-weight: 800;
+  color: $p-ink;
+}
+
+.mode-card__price {
+  font-size: 30rpx;
+  font-weight: 800;
+  color: $p-money;
+  font-variant-numeric: tabular-nums;
+}
+
+.mode-card__hint {
+  font-size: 21rpx;
+  color: $p-sub;
+}
+
 .extra-toggle {
   width: 100%;
-  min-height: 88rpx;
+  min-height: 82rpx;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12rpx;
   padding: 12rpx 0;
   background: transparent;
-  color: $ink;
-  font-size: 27rpx;
   text-align: left;
+  border: none;
 }
+
+.extra-toggle::after {
+  border: none;
+}
+
+.extra-toggle__pill {
+  font-size: 23rpx;
+  font-weight: 700;
+  color: $p-brand;
+  background: #eaf7ef;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+}
+
+.auth-card {
+  padding: 22rpx 26rpx;
+}
+
+.auth-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 12rpx;
+}
+
+.auth-text {
+  font-size: 25rpx;
+  color: $p-ink;
+  line-height: 1.5;
+}
+
+.create-dock-price {
+  display: flex;
+  flex-direction: column;
+  min-width: 180rpx;
+}
+
+.create-dock-btn {
+  flex: 1;
+  margin: 0;
+  min-height: 88rpx;
+  font-size: 29rpx;
+}
+
 .field-invalid {
   background: #fff6ef;
-  box-shadow: inset 5rpx 0 #ad451b;
-  padding-left: 12rpx;
-  border-radius: 8rpx;
+  box-shadow: inset 6rpx 0 #c84b17;
+  padding-left: 14rpx;
+  border-radius: 12rpx;
 }
+
 .field-message {
-  color: #97350e;
-  font-size: 24rpx;
+  color: #b53216;
+  font-size: 23rpx;
+  font-weight: 600;
   display: block;
-  margin: 4rpx 0 12rpx;
+  margin: 6rpx 0 12rpx;
 }
 </style>

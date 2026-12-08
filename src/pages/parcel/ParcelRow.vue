@@ -11,45 +11,76 @@ import {
 defineProps<{ order: ParcelOrder; role?: ParcelRole }>();
 </script>
 <template>
-  <view class="card parcel-card" @tap="detail(order.id)">
-    <view class="parcel-head">
-      <text class="parcel-title">{{ order.stationName }}</text>
-      <text class="parcel-badge">{{ statuses[order.status] }}</text>
-    </view>
-    <text class="parcel-line">
-      {{ order.buildingName }} · {{ modeLabels[order.mode] }} ·
-      {{ sizeLabels[order.size] }}
-    </text>
-    <view class="parcel-head">
-      <text class="parcel-sub">
-        {{
-          !!order.runnerId &&
-          role === "runner" &&
-          order.pickupBy &&
-          order.status === "accepted"
-            ? "取件截止 " + timeText(order.pickupBy)
-            : timeText(order.createdAt)
-        }}
-      </text>
+  <view class="p-ticket" @tap="detail(order.id)">
+    <view class="p-ticket__main">
+      <view class="parcel-head">
+        <text
+          class="parcel-badge"
+          :class="{
+            'parcel-badge--warn':
+              order.status === 'pending_payment' || order.status === 'waiting',
+            'parcel-badge--muted':
+              order.status === 'completed' || order.status === 'closed',
+          }"
+        >
+          {{ statuses[order.status] }}
+        </text>
+        <text class="parcel-sub">
+          {{
+            !!order.runnerId &&
+            role === "runner" &&
+            order.pickupBy &&
+            order.status === "accepted"
+              ? "截止 " + timeText(order.pickupBy)
+              : timeText(order.createdAt)
+          }}
+        </text>
+      </view>
+      <view class="p-route">
+        <view class="p-stop">
+          <text class="p-stop__dot p-stop__dot--pick">取</text>
+          <text class="p-stop__name">{{ order.stationName }}</text>
+        </view>
+        <view class="p-stop">
+          <text class="p-stop__dot p-stop__dot--drop">送</text>
+          <text class="p-stop__name">{{ order.buildingName }}</text>
+        </view>
+      </view>
+      <view class="p-tags">
+        <text class="p-tag">{{ sizeLabels[order.size] }}</text>
+        <text
+          class="p-tag"
+          :class="{ 'p-tag--room': order.mode === 'room' }"
+        >
+          {{ modeLabels[order.mode] }}
+        </text>
+        <text v-if="order.tip > 0" class="p-tag p-tag--tip">
+          加价 +¥{{ money(order.tip) }}
+        </text>
+      </view>
       <text v-if="order.formerRunner" class="parcel-sub">
         已转派 · 本单代拿收益 ¥0.00
       </text>
-      <text v-else class="price">
-        {{ role === "runner" ? "订单报酬" : "服务费" }} ¥{{
-          money(role === "runner" ? order.reward + order.tip : order.fee)
-        }}
-      </text>
     </view>
-    <view class="parcel-actions">
-      <text class="link-chip">
+    <view class="p-ticket__cut" />
+    <view class="p-ticket__stub">
+      <text class="p-ticket__stub-label">
+        {{ role === "runner" ? "订单报酬" : "服务费" }}
+      </text>
+      <text v-if="!order.formerRunner" class="p-ticket__amount">
+        <text class="p-ticket__yen">¥</text
+        >{{ money(role === "runner" ? order.reward + order.tip : order.fee) }}
+      </text>
+      <text v-else class="parcel-sub">¥0.00</text>
+      <view class="p-stub-btn p-stub-btn--ghost">
         {{
           order.actions?.includes("handoff-accept")
-            ? "查看接手邀请"
+            ? "接手邀请"
             : order.actions?.includes("pickup")
               ? "去取件"
               : "查看进度"
         }}
-      </text>
+      </view>
     </view>
   </view>
 </template>

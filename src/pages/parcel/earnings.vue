@@ -86,70 +86,97 @@ function difference(b: ParcelEarningBill) {
 </script>
 <template>
   <view class="page parcel-page">
-    <view class="parcel-nav earnings-tabs">
+    <view class="p-segment">
       <button
-        class="parcel-chip"
+        class="p-segment__item"
         :class="{ active: view === 'orders' }"
         @tap="select('orders')"
       >
         订单收益
       </button>
       <button
-        class="parcel-chip"
+        class="p-segment__item"
         :class="{ active: view === 'bills' }"
         @tap="select('bills')"
       >
         每周收款
       </button>
     </view>
-    <view v-if="failed" class="card parcel-empty" @tap="refresh"
-      >收益加载失败，点击重试</view
-    >
-    <view v-else-if="loading" class="parcel-empty">加载中…</view>
+
+    <view v-if="failed" class="parcel-card parcel-empty" @tap="refresh">
+      <view class="parcel-empty__badge">!</view>
+      <text class="parcel-empty__title">收益加载失败</text>
+      <text class="parcel-sub">点击重试</text>
+    </view>
+    <view v-else-if="loading" class="parcel-card parcel-empty">
+      <text class="parcel-sub">加载中…</text>
+    </view>
     <template v-else>
       <template v-if="view === 'orders'">
         <view
           v-for="e in orders"
           :key="e.id || e.orderId"
-          class="card parcel-card"
+          class="parcel-card earn-card"
           @tap="detail(e.orderId)"
         >
           <view class="parcel-head">
-            <text class="parcel-badge">{{
-              e.billPeriod ? "已计入周账" : orderStates[e.status] || "待结算"
-            }}</text>
-            <text class="price">¥{{ money(e.amount) }}</text>
+            <text
+              class="parcel-badge"
+              :class="{
+                'parcel-badge--warn':
+                  e.status === 'frozen' ||
+                  e.status === 'held' ||
+                  e.status === 'unknown',
+              }"
+              >{{
+                e.billPeriod ? "已计入周账" : orderStates[e.status] || "待结算"
+              }}</text
+            >
+            <text class="p-money earn-amount">¥{{ money(e.amount) }}</text>
           </view>
-          <text class="parcel-line">订单 {{ e.orderId }}</text>
-          <text v-if="e.billPeriod" class="parcel-sub"
-            >账期 {{ e.billPeriod }} 起</text
-          >
-          <text v-else class="parcel-sub">{{ timeText(e.createdAt) }}</text>
+          <view class="earn-meta">
+            <text class="parcel-line" style="margin: 0">订单 {{ e.orderId }}</text>
+            <text v-if="e.billPeriod" class="parcel-sub"
+              >账期 {{ e.billPeriod }} 起</text
+            >
+            <text v-else class="parcel-sub">{{ timeText(e.createdAt) }}</text>
+          </view>
         </view>
       </template>
       <template v-else>
-        <view v-for="b in bills" :key="b.id" class="card parcel-card">
-          <view class="parcel-head">
-            <text class="parcel-title">{{ b.period }} 起</text>
-            <text class="parcel-badge">{{ billState(b) }}</text>
+        <view v-for="b in bills" :key="b.id" class="parcel-card">
+          <view class="parcel-head" style="margin-bottom: 10rpx">
+            <view>
+              <text class="parcel-title">{{ b.period }} 起周账</text>
+              <text v-if="b.campusName" class="parcel-sub">{{ b.campusName }}</text>
+            </view>
+            <text
+              class="parcel-badge"
+              :class="{
+                'parcel-badge--warn': b.status !== 'paid',
+              }"
+              >{{ billState(b) }}</text
+            >
           </view>
-          <text v-if="b.campusName" class="parcel-sub">{{ b.campusName }}</text>
-          <view class="parcel-row"
-            ><text>本期应付</text><text>¥{{ money(b.payable) }}</text></view
-          >
+          <view class="parcel-row">
+            <text class="p-label">本期应付</text>
+            <text class="p-val">¥{{ money(b.payable) }}</text>
+          </view>
           <view
             v-if="b.status === 'paid' && b.transferAmount != null"
             class="parcel-row"
           >
-            <text>实际到账</text
-            ><text class="price">¥{{ money(b.transferAmount) }}</text>
+            <text class="p-label">实际到账</text>
+            <text class="p-money" style="font-size: 34rpx">
+              ¥{{ money(b.transferAmount) }}
+            </text>
           </view>
           <text
             v-if="b.status === 'processing' && b.transferAmount != null"
             class="parcel-line"
             >已发起转账 ¥{{ money(b.transferAmount) }}</text
           >
-          <text v-if="b.status === 'paid' && b.paidAt" class="parcel-sub"
+          <text v-if="b.status === 'paid' && b.paidAt" class="parcel-sub" style="margin-top: 10rpx"
             >付款时间 {{ timeText(b.paidAt) }}</text
           >
           <text
@@ -162,15 +189,15 @@ function difference(b: ParcelEarningBill) {
           >
             实付核对时间 {{ timeText(b.transferRecordedAt) }}
           </text>
-          <text v-if="difference(b)" class="parcel-note"
-            >{{ difference(b) > 0 ? "应补" : "应抵回" }} ¥{{
+          <view v-if="difference(b)" class="earn-diff">
+            {{ difference(b) > 0 ? "应补" : "应抵回" }} ¥{{
               money(Math.abs(difference(b)))
             }}，{{
               b.differencePeriod
                 ? "已计入 " + b.differencePeriod + " 起的周账"
                 : "待计入后续周账"
-            }}</text
-          >
+            }}
+          </view>
           <text
             v-for="s in b.differenceSources"
             :key="s.period"
@@ -186,23 +213,51 @@ function difference(b: ParcelEarningBill) {
           >
         </view>
       </template>
-      <view v-if="!count" class="card parcel-empty">{{
-        view === "orders" ? "暂无代拿收益记录" : "暂无已出周账"
-      }}</view>
+      <view v-if="!count" class="parcel-card parcel-empty">
+        <view class="parcel-empty__badge">¥</view>
+        <text class="parcel-empty__title">{{
+          view === "orders" ? "暂无代拿收益记录" : "暂无已出周账"
+        }}</text>
+        <text class="parcel-sub">完成取送任务后收益会自动记录并按周结算</text>
+      </view>
       <button
         v-if="count < total"
         class="parcel-secondary"
+        style="width: 100%"
         :disabled="more"
         @tap="next"
       >
-        加载更多
+        {{ more ? "加载中…" : "加载更多" }}
       </button>
     </template>
   </view>
 </template>
 <style scoped lang="scss">
 @import "./parcel.scss";
-.earnings-tabs {
-  margin-bottom: 20rpx;
+
+.earn-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+}
+
+.earn-amount {
+  font-size: 36rpx;
+}
+
+.earn-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.earn-diff {
+  margin-top: 14rpx;
+  padding: 14rpx 18rpx;
+  border-radius: 14rpx;
+  background: #fff6e8;
+  color: #9e4b15;
+  font-size: 24rpx;
+  font-weight: 600;
 }
 </style>
