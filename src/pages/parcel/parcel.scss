@@ -31,7 +31,7 @@ $p-room-ink: #a64d0a;
 }
 
 .parcel-page--dock {
-  padding-bottom: calc(184rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(210rpx + env(safe-area-inset-bottom));
 }
 
 .parcel-page--hero {
@@ -39,7 +39,7 @@ $p-room-ink: #a64d0a;
 }
 
 .parcel-page--hero.parcel-page--dock {
-  padding-bottom: calc(184rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(210rpx + env(safe-area-inset-bottom));
 }
 
 .parcel-body {
@@ -380,11 +380,11 @@ $p-room-ink: #a64d0a;
   font-weight: 700;
 }
 
-/* ---------- 路线节点（取 -> 送） ---------- */
+/* ---------- 路线节点（C1 极简圆点取送轨） ---------- */
 .p-route {
   display: flex;
   flex-direction: column;
-  gap: 12rpx;
+  gap: 10rpx;
 }
 
 .p-stop {
@@ -396,35 +396,34 @@ $p-room-ink: #a64d0a;
 
 .p-stop__dot {
   flex: none;
-  width: 38rpx;
-  height: 38rpx;
-  border-radius: 12rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 21rpx;
-  font-weight: 800;
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
 }
 
 .p-stop__dot--pick {
-  background: #e3f6ea;
-  color: $p-brand;
+  background: $p-brand;
 }
 
 .p-stop__dot--drop {
-  background: #fff0e3;
-  color: #c75b12;
+  background: $p-ink;
 }
 
 .p-stop__name {
   flex: 1;
   min-width: 0;
-  font-size: 30rpx;
+  font-size: 29rpx;
   font-weight: 800;
   color: $p-ink;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.p-stop__name--origin {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #43574b;
 }
 
 .p-tags {
@@ -435,21 +434,30 @@ $p-room-ink: #a64d0a;
 }
 
 .p-tag {
-  font-size: 21rpx;
+  font-size: 22rpx;
   font-weight: 600;
-  padding: 5rpx 14rpx;
-  border-radius: 10rpx;
-  background: #eef4ef;
-  color: #35503f;
+  padding: 6rpx 16rpx;
+  border-radius: 14rpx;
+  background: $p-ticket-tint;
+  border: 1px solid $p-border;
+  color: #43574b;
+}
+
+.p-tag--accent {
+  background: $p-brand-soft;
+  border-color: transparent;
+  color: $p-brand-ink;
 }
 
 .p-tag--room {
   background: $p-room-bg;
+  border-color: #f6d5b2;
   color: $p-room-ink;
 }
 
 .p-tag--tip {
   background: $p-money-soft;
+  border-color: #f6d5b2;
   color: $p-money;
 }
 

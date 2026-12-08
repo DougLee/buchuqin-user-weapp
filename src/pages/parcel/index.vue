@@ -3,6 +3,7 @@ import { ref } from "vue";
 import { parcelApi, type Entry, type ParcelOrder } from "../../api/parcel";
 import { activeOrder, useRefresh, visit } from "./ui";
 import ParcelRow from "./ParcelRow.vue";
+import ParcelDock from "./ParcelDock.vue";
 function serviceMessages() {
   uni.navigateTo({ url: "/pages/messages/index?businessType=parcel" });
 }
@@ -27,7 +28,7 @@ const { loading, failed, refresh } = useRefresh(async (current) => {
 }, clear);
 </script>
 <template>
-  <view class="page parcel-page parcel-page--hero">
+  <view class="page parcel-page parcel-page--hero parcel-page--dock">
     <view class="p-hero">
       <view class="p-hero__glow" />
       <view class="p-hero__top">
@@ -41,14 +42,22 @@ const { loading, failed, refresh } = useRefresh(async (current) => {
             }}
           </text>
         </view>
-        <view v-if="entry" class="p-hero__pill">
-          <view
-            class="p-hero__dot"
-            :class="{ 'p-hero__dot--off': !entry.enabled || !entry.open }"
-          />
-          <text>{{
-            entry.enabled ? (entry.open ? "营业中" : "已打烊") : "暂停新单"
-          }}</text>
+        <view v-if="entry" class="p-hero__pill" @tap="visit('earnings')">
+          <text>收益明细 ›</text>
+        </view>
+      </view>
+      <view v-if="entry" class="mine-kpi-grid">
+        <view class="mine-kpi" @tap="visit('orders', 'role=buyer')">
+          <text class="mine-kpi__val">{{ mine.length + tasks.length }}</text>
+          <text class="mine-kpi__label">进行中任务</text>
+        </view>
+        <view class="mine-kpi" @tap="visit('orders', 'role=buyer')">
+          <text class="mine-kpi__val">{{ mine.length }}</text>
+          <text class="mine-kpi__label">我发的单</text>
+        </view>
+        <view class="mine-kpi" @tap="visit('orders', 'role=runner')">
+          <text class="mine-kpi__val">{{ tasks.length }}</text>
+          <text class="mine-kpi__label">我接的单</text>
         </view>
       </view>
     </view>
@@ -120,10 +129,46 @@ const { loading, failed, refresh } = useRefresh(async (current) => {
         </view>
       </template>
     </view>
+    <ParcelDock
+      v-if="entry"
+      active="mine"
+      :can-create="entry.enabled && entry.open"
+      :badge="mine.length + tasks.length"
+    />
   </view>
 </template>
 <style scoped lang="scss">
 @import "./parcel.scss";
+
+.mine-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14rpx;
+  margin-top: 22rpx;
+}
+
+.mine-kpi {
+  background: #ffffff;
+  border: 1px solid $p-border;
+  border-radius: 22rpx;
+  padding: 18rpx 20rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.mine-kpi__val {
+  font-size: 36rpx;
+  font-weight: 800;
+  color: $p-deep;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.mine-kpi__label {
+  font-size: 21rpx;
+  color: $p-sub;
+}
 
 .hub-grid {
   display: grid;

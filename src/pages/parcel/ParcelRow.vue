@@ -38,16 +38,16 @@ defineProps<{ order: ParcelOrder; role?: ParcelRole }>();
       </view>
       <view class="p-route">
         <view class="p-stop">
-          <text class="p-stop__dot p-stop__dot--pick">取</text>
-          <text class="p-stop__name">{{ order.stationName }}</text>
+          <view class="p-stop__dot p-stop__dot--pick" />
+          <text class="p-stop__name p-stop__name--origin">{{ order.stationName }}</text>
         </view>
         <view class="p-stop">
-          <text class="p-stop__dot p-stop__dot--drop">送</text>
+          <view class="p-stop__dot p-stop__dot--drop" />
           <text class="p-stop__name">{{ order.buildingName }}</text>
         </view>
       </view>
       <view class="p-tags">
-        <text class="p-tag">{{ sizeLabels[order.size] }}</text>
+        <text class="p-tag p-tag--accent">{{ sizeLabels[order.size] }}</text>
         <text
           class="p-tag"
           :class="{ 'p-tag--room': order.mode === 'room' }"

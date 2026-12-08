@@ -63,6 +63,7 @@ function page(name, exposed, api, extra = {}, globals = {}) {
       requestSubscribeAuth: () => {},
     },
     "./media": {},
+    "./ParcelDock.vue": {},
     ...extra,
   };
   vm.runInNewContext(js, {

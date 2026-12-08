@@ -20,6 +20,7 @@ import {
   toast,
   visit,
 } from "./ui";
+import ParcelDock from "./ParcelDock.vue";
 
 const session = useSessionStore();
 const entry = ref<Entry>();
@@ -568,16 +569,16 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
           </view>
           <view class="p-route" style="margin-top: 18rpx">
             <view class="p-stop">
-              <text class="p-stop__dot p-stop__dot--pick">取</text>
-              <text class="p-stop__name">{{ pending.stationName }}</text>
+              <view class="p-stop__dot p-stop__dot--pick" />
+              <text class="p-stop__name p-stop__name--origin">{{ pending.stationName }}</text>
             </view>
             <view class="p-stop">
-              <text class="p-stop__dot p-stop__dot--drop">送</text>
+              <view class="p-stop__dot p-stop__dot--drop" />
               <text class="p-stop__name">{{ pending.buildingName }}</text>
             </view>
           </view>
           <view class="p-tags" style="margin-top: 14rpx">
-            <text class="p-tag">{{ sizeLabels[pending.size] }}</text>
+            <text class="p-tag p-tag--accent">{{ sizeLabels[pending.size] }}</text>
             <text
               class="p-tag"
               :class="{ 'p-tag--room': pending.mode === 'room' }"
@@ -640,24 +641,24 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
           <view class="p-ticket__main">
             <view class="p-route">
               <view class="p-stop">
-                <text class="p-stop__dot p-stop__dot--pick">取</text>
-                <text class="p-stop__name">{{ o.stationName }}</text>
+                <view class="p-stop__dot p-stop__dot--pick" />
+                <text class="p-stop__name p-stop__name--origin">{{ o.stationName }}</text>
               </view>
               <view class="p-stop">
-                <text class="p-stop__dot p-stop__dot--drop">送</text>
+                <view class="p-stop__dot p-stop__dot--drop" />
                 <text class="p-stop__name">{{ o.buildingName }}</text>
               </view>
             </view>
             <view class="p-tags">
-              <text class="p-tag">{{ sizeLabels[o.size] }}</text>
+              <text class="p-tag p-tag--accent">{{ sizeLabels[o.size] }}</text>
               <text
                 class="p-tag"
                 :class="{ 'p-tag--room': o.mode === 'room' }"
               >
                 {{
                   o.mode === "room"
-                    ? "送到寝室 · 需进楼"
-                    : modeLabels[o.mode]
+                    ? "送寝室"
+                    : "送楼下"
                 }}
               </text>
               <text v-if="o.tip > 0" class="p-tag p-tag--tip">
@@ -673,7 +674,7 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
           </view>
           <view class="p-ticket__cut" />
           <view class="p-ticket__stub">
-            <text class="p-ticket__stub-label">接单报酬</text>
+            <text class="p-ticket__stub-label">代拿收益</text>
             <text class="p-ticket__amount">
               <text class="p-ticket__yen">¥</text>{{ money(o.reward + o.tip) }}
             </text>
@@ -682,7 +683,7 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
               :disabled="busy || pending?.id === o.id"
               @tap="accept(o)"
             >
-              {{ pending?.id === o.id ? "已选此单" : "抢这单" }}
+              {{ pending?.id === o.id ? "已选" : "抢单" }}
             </button>
           </view>
         </view>
@@ -731,29 +732,11 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
       ↑ 有新订单更新，回顶部查看
     </button>
 
-    <view v-if="entry" class="p-dock">
-      <view class="hall-dock-links">
-        <view class="hall-dock-link" @tap="visit('orders', 'role=buyer')">
-          <text class="hall-dock-link__icon">单</text>
-          <text class="hall-dock-link__text">订单</text>
-        </view>
-        <view class="hall-dock-link" @tap="visit('earnings')">
-          <text class="hall-dock-link__icon">¥</text>
-          <text class="hall-dock-link__text">收益</text>
-        </view>
-        <view class="hall-dock-link" @tap="visit('coupons')">
-          <text class="hall-dock-link__icon">券</text>
-          <text class="hall-dock-link__text">代拿券</text>
-        </view>
-      </view>
-      <button
-        class="primary-btn hall-dock-cta"
-        :disabled="!entry.enabled || !entry.open"
-        @tap="visit('create')"
-      >
-        {{ entry.enabled && entry.open ? "发单找人拿快递" : "当前暂未营业" }}
-      </button>
-    </view>
+    <ParcelDock
+      v-if="entry"
+      active="hall"
+      :can-create="entry.enabled && entry.open"
+    />
   </view>
 </template>
 <style scoped lang="scss">
@@ -907,7 +890,7 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
 .hall-updates {
   position: fixed;
   z-index: 25;
-  bottom: calc(156rpx + env(safe-area-inset-bottom));
+  bottom: calc(176rpx + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   white-space: nowrap;
@@ -924,46 +907,5 @@ const selected = (opts: { id: string; name: string }[], id: string) =>
 
 .hall-updates::after {
   border: none;
-}
-
-.hall-dock-links {
-  display: flex;
-  align-items: center;
-  gap: 8rpx;
-}
-
-.hall-dock-link {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-width: 84rpx;
-  gap: 4rpx;
-}
-
-.hall-dock-link__icon {
-  width: 44rpx;
-  height: 44rpx;
-  border-radius: 14rpx;
-  background: $p-brand-soft;
-  color: $p-brand-ink;
-  font-size: 23rpx;
-  font-weight: 800;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.hall-dock-link__text {
-  font-size: 20rpx;
-  font-weight: 600;
-  color: $p-sub;
-}
-
-.hall-dock-cta {
-  flex: 1;
-  margin: 0;
-  min-height: 88rpx;
-  font-size: 29rpx;
 }
 </style>
