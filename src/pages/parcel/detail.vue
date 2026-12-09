@@ -36,6 +36,16 @@ const actions = computed(() => order.value?.actions ?? []);
 const has = (a: OrderAction) => actions.value.includes(a);
 const isBuyer = computed(() => !!order.value?.buyerId && order.value.buyerId === session.user?.id);
 const isRunner = computed(() => !!order.value?.runnerId && order.value.runnerId === session.user?.id);
+const isRunnerActive = computed(() => isRunner.value && ["accepted", "delivering", "delivered"].includes(order.value?.status || ""));
+const runnerStep = computed(() => {
+  const s = order.value?.status;
+  return s === "accepted" ? 1 : s === "delivering" ? 2 : s === "delivered" ? 3 : 0;
+});
+const dropAddress = computed(() => {
+  const o = order.value;
+  if (!o) return "";
+  return `${o.buildingName} ${o.mode === "downstairs" ? o.point || "楼下门口" : `${o.floor ? o.floor + "楼 " : ""}${o.room || ""}`}`.trim();
+});
 const canOrderAgain = computed(() => isBuyer.value && order.value?.status !== "pending_payment" && entry.value?.enabled && entry.value.open);
 const visibleStatus = computed(() => (order.value ? statuses[order.value.status] : ""));
 
@@ -47,6 +57,15 @@ type FlowState = "done" | "current" | "todo";
 const flowSteps = computed(() => {
   const o = order.value;
   if (!o) return [];
+  if (isRunnerActive.value) {
+    const rDefs = [
+      { key: "pick", label: "1. 驿站取件" },
+      { key: "deliver", label: "2. 送达拍照" },
+      { key: "verify", label: "3. 核验收货码" },
+    ];
+    const idx = runnerStep.value - 1;
+    return rDefs.map((d, i) => ({ ...d, state: (i < idx ? "done" : i === idx ? "current" : "todo") as FlowState }));
+  }
   const defs = [
     { key: "pay", label: "下单支付" },
     { key: "wait", label: "等待接单" },
@@ -63,6 +82,7 @@ const flowSteps = computed(() => {
 });
 
 const flowHint = computed(() => {
+  if (isRunnerActive.value) return "";
   const map: Record<string, string> = {
     pending_payment: "请尽快完成支付，支付后订单将发布到抢单大厅",
     waiting: "订单已发布，正在等待同校跑腿员抢单",
@@ -195,12 +215,17 @@ onShareAppMessage(() => ({
 }));
 
 async function useShot(stage: "pickup" | "deliver", photo: string) {
-  await confirmAction(
-    stage,
-    stage === "pickup" ? "已实际取出包裹？" : "已当面交给收货人？",
-    stage === "pickup" ? "请核对取件信息并检查包装，确认后由你保管包裹。" : "确认已交给收货人，随后请对方确认收货或提供收货码。",
-    { photo },
+  if (!has(stage) || busy.value) return;
+  const ok = await ask(
+    stage === "pickup" ? "确认已取出包裹？" : "确认已送达交接点？",
+    stage === "pickup" ? "提交后进入第 2 步：前往送达地点并拍照。" : "提交后进入第 3 步：输入收货码完成订单。",
   );
+  if (!ok) return;
+  await run(async () => {
+    await action(stage, { photo });
+    toast(stage === "pickup" ? "取件成功，请前往送达" : "已送达，请输入 6 位收货码");
+    uni.pageScrollTo({ scrollTop: 0, duration: 200 });
+  });
 }
 
 async function showPhoto(photo: string) {
@@ -291,9 +316,14 @@ async function report() {
 }
 
 async function verify() {
-  if (!code.value.trim()) { toast("请填写本单收货码"); return; }
-  await confirmAction("verify", "核验收货码", "请在已经当面交付后核验。", { code: code.value.trim() });
-  code.value = "";
+  if (!code.value.trim()) { toast("请填写 6 位收货码"); return; }
+  if (!has("verify") || busy.value) return;
+  await run(async () => {
+    await action("verify", { code: code.value.trim() });
+    code.value = "";
+    toast("核验成功，订单已完成");
+    uni.pageScrollTo({ scrollTop: 0, duration: 200 });
+  });
 }
 </script>
 <template>
@@ -333,8 +363,10 @@ async function verify() {
 
         <view class="parcel-card flow-card">
           <view class="flow-card__head">
-            <text class="flow-card__title">订单进度</text>
-            <text class="flow-card__badge" :class="{ 'is-done': order.status === 'completed', 'is-closed': order.status === 'closed' }">{{ visibleStatus }}</text>
+            <text class="flow-card__title">{{ isRunnerActive ? "配送任务步骤" : "订单进度" }}</text>
+            <text class="flow-card__badge" :class="{ 'is-done': order.status === 'completed', 'is-closed': order.status === 'closed' }">
+              {{ isRunnerActive ? `第 ${runnerStep} / 3 步` : visibleStatus }}
+            </text>
           </view>
           <view class="flow-steps">
             <view v-for="(step, idx) in flowSteps" :key="step.key" class="flow-step" :class="`is-${step.state}`">
@@ -350,6 +382,80 @@ async function verify() {
             </view>
           </view>
           <text v-if="flowHint" class="flow-card__hint">{{ flowHint }}</text>
+        </view>
+
+        <!-- 跑腿员专属：当前步骤置顶任务卡（一步一卡，永不迷路） -->
+        <view v-if="isRunnerActive && current" class="parcel-card step-task-card">
+          <template v-if="order.status === 'accepted'">
+            <view class="step-task__head">
+              <text class="step-task__kicker">STEP 1 / 3</text>
+              <text v-if="order.pickupBy" class="step-task__deadline">截止 {{ timeText(order.pickupBy) }}</text>
+            </view>
+            <text class="step-task__title">前往驿站取件并拍照</text>
+            <view class="step-task__box">
+              <text class="step-task__sub">取件地点</text>
+              <text class="step-task__place">{{ order.stationName }}</text>
+              <view v-if="order.pickupCode" class="step-task__code-row">
+                <text class="step-task__code-label">取件码</text>
+                <text class="step-task__code">{{ order.pickupCode }}</text>
+              </view>
+              <text v-if="order.pickupName || order.pickupPhone" class="step-task__meta">预留：{{ order.pickupName }} {{ order.pickupPhone }}</text>
+              <button v-if="order.pickupScreenshot" class="step-task__mini-btn" @tap="showPhoto(order.pickupScreenshot)">查看取件短信截图</button>
+              <view v-if="shownPhoto && activePhotoId === order.pickupScreenshot" class="proof-box" @tap="previewLocal(shownPhoto)">
+                <image class="proof" mode="aspectFit" :src="shownPhoto" />
+                <text class="proof-hint">点击图片可全屏放大查看</text>
+              </view>
+            </view>
+            <ParcelCamera v-if="has('pickup')" embedded :order-id="id" stage="pickup" :mode="order.mode" :disabled="busy || !current" @ready="useShot('pickup', $event)" @exception="openReport" />
+          </template>
+
+          <template v-else-if="order.status === 'delivering'">
+            <view class="step-task__head">
+              <text class="step-task__kicker">STEP 2 / 3</text>
+              <text class="step-task__done-tag">✓ 已取件</text>
+            </view>
+            <text class="step-task__title">送达地点并拍照交付</text>
+            <view class="step-task__box">
+              <text class="step-task__sub">{{ order.mode === "downstairs" ? "送到楼下" : "送到寝室" }}</text>
+              <text class="step-task__place">{{ dropAddress }}</text>
+              <view class="step-task__contact">
+                <text class="step-task__meta">收货人：{{ order.contactName || "同学" }} {{ order.contactPhone || "" }}</text>
+                <button v-if="order.contactPhone" class="step-task__call" @tap="call(order.contactPhone)">拨打电话</button>
+              </view>
+            </view>
+            <ParcelCamera v-if="has('deliver')" embedded :order-id="id" stage="delivery" :mode="order.mode" :disabled="busy || !current" @ready="useShot('deliver', $event)" @exception="openReport" />
+          </template>
+
+          <template v-else-if="order.status === 'delivered'">
+            <view class="step-task__head">
+              <text class="step-task__kicker">STEP 3 / 3</text>
+              <text class="step-task__done-tag">✓ 已送达拍照</text>
+            </view>
+            <text class="step-task__title">输入 6 位收货码，完成订单</text>
+            <text class="step-task__desc">请向收货人索要本单 6 位收货码；核验通过后立即结算报酬 ¥{{ money(order.reward) }}。</text>
+            <view class="step-verify-box">
+              <input v-model.trim="code" class="step-verify-input" type="number" maxlength="6" placeholder="输入 6 位收货码" />
+              <button class="primary-btn step-verify-btn" :disabled="busy || !code.trim()" @tap="verify">核验收货码并完成</button>
+            </view>
+            <view class="step-task__foot">
+              <text class="step-task__foot-tip">若收货人未当面确认，送达满 24 小时后系统也将自动完成。</text>
+              <button v-if="order.contactPhone" class="step-task__mini-btn" @tap="call(order.contactPhone)">联系收货人</button>
+            </view>
+          </template>
+        </view>
+
+        <!-- 下单人待确认收货时：首屏置顶收货码 + 一键确认收货 -->
+        <view v-if="isBuyer && has('confirm') && current" class="parcel-card step-task-card">
+          <view class="step-task__head">
+            <text class="step-task__kicker">包裹已送达</text>
+            <text class="step-task__done-tag">待确认收货</text>
+          </view>
+          <text class="step-task__title">核对包裹后确认收货</text>
+          <view v-if="order.receiptCode" class="code-box code-box--receipt" style="margin-top: 14rpx">
+            <text class="code-box__label">6 位收货码（也可提供给跑腿员核销）</text>
+            <text class="code-box__val receipt">{{ order.receiptCode }}</text>
+          </view>
+          <button class="primary-btn step-verify-btn" :disabled="busy" @tap="confirmAction('confirm', '确认已收到包裹？', '请核对已经实际收到本单包裹。')">确认已收到包裹</button>
         </view>
 
         <view v-if="showGzhGuide" class="gzh-banner" @tap="gzhModal = true">
@@ -370,7 +476,7 @@ async function verify() {
               <view class="detail-stop__rail"><view class="detail-stop__dot detail-stop__dot--drop" /></view>
               <view class="detail-stop__content">
                 <text class="detail-stop__label detail-stop__label--drop">{{ order.mode === "downstairs" ? "送达楼下" : "送达寝室" }}</text>
-                <text class="detail-stop__name">{{ order.buildingName }} {{ order.mode === "downstairs" ? order.point : (order.floor ? order.floor + "楼 " : "") + (order.room || "") }}</text>
+                <text class="detail-stop__name">{{ dropAddress }}</text>
               </view>
             </view>
           </view>
@@ -381,19 +487,16 @@ async function verify() {
             <view class="parcel-row"><text class="p-label">{{ order.status === "pending_payment" ? "应付服务费" : "实付服务费" }}</text><text class="p-money" style="font-size: 32rpx">¥{{ money(order.fee - order.discount) }}</text></view>
           </template>
           <view v-if="isRunner" class="parcel-row"><text class="p-label">订单报酬</text><text class="p-money" style="font-size: 34rpx">¥{{ money(order.reward) }}</text></view>
+          <view v-if="isRunnerActive && order.pickupCode && order.status !== 'accepted'" class="parcel-row"><text class="p-label">原取件码</text><text class="p-val">{{ order.pickupCode }}</text></view>
         </view>
 
-        <view v-if="current && (order.pickupCode || order.contactName || order.receiptCode)" class="parcel-card parcel-card--warm">
+        <view v-if="!isRunnerActive && current && (order.pickupCode || order.contactName || order.receiptCode)" class="parcel-card parcel-card--warm">
           <text class="parcel-card-title">取送资料</text>
           <view v-if="order.pickupCode" class="code-box"><text class="code-box__label">驿站取件码</text><text class="code-box__val">{{ order.pickupCode }}</text></view>
-          <view v-if="order.receiptCode" class="code-box code-box--receipt"><text class="code-box__label">6 位收货码（收到包裹后再提供给跑腿员）</text><text class="code-box__val receipt">{{ order.receiptCode }}</text></view>
+          <view v-if="order.receiptCode && !has('confirm')" class="code-box code-box--receipt"><text class="code-box__label">6 位收货码（收到包裹后再提供给跑腿员）</text><text class="code-box__val receipt">{{ order.receiptCode }}</text></view>
           <view v-if="order.pickupName || order.pickupPhone" class="parcel-row"><text class="p-label">取件预留</text><text class="p-val">{{ order.pickupName }} {{ order.pickupPhone }}</text></view>
           <view v-if="order.contactName || order.contactPhone" class="parcel-row"><text class="p-label">收货联系人</text><text class="p-val">{{ order.contactName }} {{ order.contactPhone }}</text></view>
-          <button v-if="order.contactPhone && isRunner" class="parcel-secondary" style="width: 100%; margin-top: 16rpx" @tap="call(order.contactPhone)">拨打收货人电话</button>
         </view>
-
-        <ParcelCamera v-if="has('pickup')" :order-id="id" stage="pickup" :mode="order.mode" :disabled="busy || !current" @ready="useShot('pickup', $event)" @exception="openReport" />
-        <ParcelCamera v-if="has('deliver')" :order-id="id" stage="delivery" :mode="order.mode" :disabled="busy || !current" @ready="useShot('deliver', $event)" @exception="openReport" />
 
         <view v-if="order.pickupScreenshot || order.pickupPhoto || order.deliveryPhoto" class="parcel-card">
           <text class="parcel-card-title">本单凭证</text>
@@ -410,23 +513,16 @@ async function verify() {
         </view>
 
         <view class="parcel-card">
-          <text class="parcel-card-title">订单操作</text>
+          <text class="parcel-card-title">{{ isRunnerActive ? "其他操作" : "订单操作" }}</text>
           <view class="parcel-buttons">
             <button v-if="has('accept')" class="primary-btn" @tap="visit('hall', 'focus=' + encodeURIComponent(id))">去大厅接这单</button>
             <button v-if="has('pay')" class="primary-btn" :disabled="busy" @tap="pay">继续支付</button>
-            <button v-if="has('confirm')" class="primary-btn" :disabled="busy" @tap="confirmAction('confirm', '确认已收到包裹？', '请核对已经实际收到本单包裹。')">确认收货</button>
-            <button v-if="has('verify')" class="primary-btn" @tap="form = 'verify'">核验收货码</button>
             <button v-if="has('correct')" class="parcel-secondary" @tap="openCorrect">补正取件资料</button>
             <button v-if="has('release')" class="parcel-secondary" :disabled="busy" @tap="confirmAction('release', '退回抢单大厅？', '未取件前可将本单退回大厅给其他同学接单（每日最多主动退单 2 次）。')">退回大厅</button>
             <button v-if="has('report')" class="parcel-chip" @tap="openReport">{{ order.status === "completed" ? "申请售后" : "反馈问题" }}</button>
             <button v-if="isBuyer || isRunner" class="parcel-chip" @tap="contactService">联系校区客服</button>
             <button v-if="canOrderAgain && order.status !== 'waiting'" class="parcel-secondary" @tap="orderAgain">再下一单</button>
             <button v-if="has('cancel')" class="parcel-danger" :disabled="busy" @tap="confirmAction('cancel', '取消这笔订单？', order.status === 'accepted' ? '接单 3 分钟内可免费取消，已付金额将立即原路退回，有效跑腿券自动退回。' : '已付金额将立即原路退回，有效跑腿券自动退回。')">{{ order.status === "accepted" ? "取消订单（3分钟内）" : "取消订单" }}</button>
-          </view>
-
-          <view v-if="form === 'verify'" class="detail-subform">
-            <label class="parcel-row"><text class="p-label">本单收货码</text><input v-model.trim="code" maxlength="16" placeholder="实际交付后填写 6 位码" /></label>
-            <button class="primary-btn" style="width: 100%; margin-top: 14rpx" :disabled="busy" @tap="verify">核验并完成</button>
           </view>
 
           <view v-if="form === 'correct'" class="detail-subform">
@@ -550,6 +646,30 @@ async function verify() {
 .flow-step.is-done .flow-step__label { color: $p-ink; }
 .flow-step.is-current .flow-step__label { color: $p-brand; font-weight: 800; }
 .flow-card__hint { display: block; margin-top: 18rpx; padding: 14rpx 18rpx; border-radius: 14rpx; background: #f4faf6; font-size: 23rpx; color: $p-deep-mid; line-height: 1.45; }
+.step-task-card { border: 2rpx solid #b7e3c6; background: linear-gradient(180deg, #f8fdf9 0%, #ffffff 32%); box-shadow: 0 12rpx 32rpx rgba(22, 158, 75, 0.1); }
+.step-task__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10rpx; }
+.step-task__kicker { font-size: 21rpx; font-weight: 800; color: $p-brand; background: #e5f7ec; padding: 4rpx 14rpx; border-radius: 999rpx; letter-spacing: 1rpx; }
+.step-task__deadline { font-size: 22rpx; font-weight: 700; color: #b45309; }
+.step-task__done-tag { font-size: 22rpx; font-weight: 700; color: $p-brand; }
+.step-task__title { display: block; font-size: 34rpx; font-weight: 800; color: $p-deep; line-height: 1.3; }
+.step-task__desc { display: block; margin-top: 10rpx; font-size: 24rpx; color: $p-sub; line-height: 1.5; }
+.step-task__box { margin-top: 18rpx; padding: 20rpx 22rpx; border-radius: 20rpx; background: #fff; border: 1px solid $p-border; }
+.step-task__sub { display: block; font-size: 21rpx; font-weight: 700; color: $p-sub; }
+.step-task__place { display: block; margin-top: 6rpx; font-size: 32rpx; font-weight: 800; color: $p-ink; line-height: 1.35; }
+.step-task__code-row { margin-top: 16rpx; padding: 16rpx 20rpx; border-radius: 16rpx; background: #f3faf5; border: 1px dashed #9fd8b2; display: flex; align-items: baseline; justify-content: space-between; gap: 12rpx; }
+.step-task__code-label { font-size: 23rpx; font-weight: 700; color: $p-deep-mid; flex: none; }
+.step-task__code { font-size: 40rpx; font-weight: 800; color: $p-deep; letter-spacing: 3rpx; font-variant-numeric: tabular-nums; word-break: break-all; }
+.step-task__contact { margin-top: 16rpx; padding-top: 14rpx; border-top: 1px dashed #e2ece6; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.step-task__meta { display: block; margin-top: 10rpx; font-size: 24rpx; color: $p-sub; }
+.step-task__contact .step-task__meta { margin-top: 0; flex: 1; min-width: 0; }
+.step-task__call { flex: none; margin: 0; padding: 0 22rpx; height: 58rpx; line-height: 58rpx; border-radius: 999rpx; background: #e7f8ee; color: $p-brand; font-size: 24rpx; font-weight: 700; border: 1px solid #bce4c9; }
+.step-task__call::after, .step-task__mini-btn::after { border: none; }
+.step-task__mini-btn { margin: 14rpx 0 0; padding: 0 22rpx; height: 58rpx; line-height: 58rpx; border-radius: 999rpx; background: #f3f7f4; color: $p-deep; font-size: 23rpx; font-weight: 700; border: 1px solid $p-border; display: inline-flex; align-items: center; justify-content: center; }
+.step-verify-box { margin-top: 20rpx; display: flex; flex-direction: column; gap: 16rpx; }
+.step-verify-input { height: 96rpx; padding: 0 26rpx; border-radius: 20rpx; background: #fff; border: 2rpx solid #b7e3c6; font-size: 40rpx; font-weight: 800; color: $p-deep; text-align: center; letter-spacing: 10rpx; font-variant-numeric: tabular-nums; }
+.step-verify-btn { width: 100%; min-height: 88rpx; font-size: 30rpx; font-weight: 800; margin: 0; }
+.step-task__foot { margin-top: 16rpx; display: flex; flex-direction: column; gap: 8rpx; align-items: flex-start; }
+.step-task__foot-tip { font-size: 22rpx; color: $p-sub; line-height: 1.45; }
 .gzh-banner { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-bottom: 22rpx; padding: 20rpx 24rpx; border-radius: 22rpx; background: linear-gradient(135deg, #e7f8ee 0%, #f5fcf7 100%); border: 1px solid #bce4c9; }
 .gzh-banner__copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4rpx; }
 .gzh-banner__title { font-size: 26rpx; font-weight: 800; color: $p-deep; }
