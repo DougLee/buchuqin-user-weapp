@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import {
   onHide,
   onLoad,
@@ -424,8 +424,6 @@ async function accept(order: ParcelOrder) {
   notice.value = "";
   if (!qualified.value) {
     pending.value = order;
-    await nextTick();
-    uni.pageScrollTo({ selector: "#parcel-pending", duration: 200 });
     return;
   }
   const revision = viewRevision;
@@ -590,85 +588,6 @@ function openCreate() {
           <text>{{ notice }}</text>
         </view>
 
-        <view v-if="pending" id="parcel-pending" class="parcel-card parcel-card--warm hall-pending">
-          <view class="parcel-head">
-            <text class="parcel-card-title" style="margin-bottom: 0">{{
-              qualified ? "待确认接单" : "首次接单认证"
-            }}</text>
-            <text class="p-money" style="font-size: 34rpx">
-              报酬 ¥{{ money(pending.reward + pending.tip) }}
-            </text>
-          </view>
-          <view class="p-route" style="margin-top: 18rpx">
-            <view class="p-stop">
-              <view class="p-stop__dot p-stop__dot--pick" />
-              <text class="p-stop__name p-stop__name--origin">{{ pending.stationName }}</text>
-            </view>
-            <view class="p-stop">
-              <view class="p-stop__dot p-stop__dot--drop" />
-              <text class="p-stop__name">{{ pending.buildingName }}</text>
-            </view>
-          </view>
-          <view class="p-tags" style="margin-top: 14rpx">
-            <text class="p-tag p-tag--accent">{{ sizeLabels[pending.size] }}</text>
-            <text
-              class="p-tag"
-              :class="{ 'p-tag--room': pending.mode === 'room' }"
-            >
-              {{ modeLabels[pending.mode] }}
-            </text>
-          </view>
-          <text
-            v-if="pending.mode === 'room' && pending.requirement"
-            class="parcel-note"
-            >{{ pending.requirement }}</text
-          >
-          <text v-if="!qualified" class="parcel-note">
-            首次抢单需完成微信手机号验证并同意取送规则，完成后即可立即接单。
-          </text>
-          <view class="parcel-actions">
-            <!-- #ifdef MP-WEIXIN -->
-            <button
-              v-if="!entry.verified"
-              class="primary-btn"
-              open-type="getPhoneNumber"
-              :disabled="busy"
-              @getphonenumber="phone"
-            >
-              微信手机号验证
-            </button>
-            <!-- #endif -->
-            <!-- #ifndef MP-WEIXIN -->
-            <text v-if="!entry.verified" class="parcel-note">
-              请在微信小程序中完成手机号验证
-            </text>
-            <!-- #endif -->
-            <button
-              v-if="!entry.agreed"
-              class="parcel-secondary"
-              :disabled="busy"
-              @tap="agree"
-            >
-              查看并同意规则
-            </button>
-            <button
-              v-if="qualified"
-              class="primary-btn"
-              :disabled="busy"
-              @tap="accept(pending)"
-            >
-              继续接这单
-            </button>
-            <button
-              class="parcel-chip"
-              :disabled="busy"
-              @tap="pending = undefined"
-            >
-              暂不接
-            </button>
-          </view>
-        </view>
-
         <view v-for="o in rows" :key="o.id" class="p-ticket">
           <view class="p-ticket__main">
             <view class="p-route">
@@ -771,6 +690,119 @@ function openCreate() {
     </button>
 
     <ParcelDock v-if="entry" active="hall" />
+
+    <view
+      v-if="pending && entry"
+      class="pending-mask"
+      @tap="!busy && (pending = undefined)"
+    />
+    <view v-if="pending && entry" id="parcel-pending" class="pending-sheet">
+      <view class="pending-sheet__handle" />
+      <view class="pending-sheet__head">
+        <text class="pending-sheet__title">
+          {{ qualified ? "待确认接单" : "首次接单认证" }}
+        </text>
+        <view class="pending-sheet__right">
+          <text class="p-money pending-sheet__reward">
+            报酬 ¥{{ money(pending.reward + pending.tip) }}
+          </text>
+          <text
+            class="pending-sheet__close"
+            @tap="!busy && (pending = undefined)"
+          >
+            ✕
+          </text>
+        </view>
+      </view>
+
+      <view class="pending-sheet__order">
+        <view class="p-route">
+          <view class="p-stop">
+            <view class="p-stop__dot p-stop__dot--pick" />
+            <text class="p-stop__name p-stop__name--origin">{{ pending.stationName }}</text>
+          </view>
+          <view class="p-stop">
+            <view class="p-stop__dot p-stop__dot--drop" />
+            <text class="p-stop__name">{{ pending.buildingName }}</text>
+          </view>
+        </view>
+        <view class="p-tags" style="margin-top: 14rpx">
+          <text class="p-tag p-tag--accent">{{ sizeLabels[pending.size] }}</text>
+          <text
+            class="p-tag"
+            :class="{ 'p-tag--room': pending.mode === 'room' }"
+          >
+            {{ modeLabels[pending.mode] }}
+          </text>
+        </view>
+        <text
+          v-if="pending.mode === 'room' && pending.requirement"
+          class="parcel-note"
+        >
+          {{ pending.requirement }}
+        </text>
+      </view>
+
+      <text v-if="!qualified" class="pending-sheet__tip">
+        首次抢单需完成以下两项，完成后即可立即接单：
+      </text>
+
+      <view class="pending-sheet__actions">
+        <template v-if="!qualified">
+          <!-- #ifdef MP-WEIXIN -->
+          <button
+            v-if="!entry.verified"
+            class="primary-btn pending-sheet__btn"
+            open-type="getPhoneNumber"
+            :disabled="busy"
+            @getphonenumber="phone"
+          >
+            1. 微信手机号验证
+          </button>
+          <!-- #endif -->
+          <!-- #ifndef MP-WEIXIN -->
+          <text v-if="!entry.verified" class="parcel-note">
+            请在微信小程序中完成手机号验证
+          </text>
+          <!-- #endif -->
+          <view v-else class="pending-step-done">
+            <text>✓ 已完成微信手机号验证</text>
+          </view>
+
+          <button
+            v-if="!entry.agreed"
+            :class="[
+              entry.verified ? 'primary-btn' : 'parcel-secondary',
+              'pending-sheet__btn',
+            ]"
+            :disabled="busy"
+            @tap="agree"
+          >
+            2. 查看并同意接单规则
+          </button>
+          <view v-else class="pending-step-done">
+            <text>✓ 已同意跑腿接单规则</text>
+          </view>
+        </template>
+
+        <button
+          v-if="qualified"
+          class="primary-btn pending-sheet__btn"
+          :disabled="busy"
+          @tap="accept(pending)"
+        >
+          确认抢单
+        </button>
+
+        <button
+          class="pending-sheet__cancel"
+          :disabled="busy"
+          @tap="pending = undefined"
+        >
+          暂不接
+        </button>
+      </view>
+    </view>
   </view>
 </template>
 <style scoped lang="scss">
@@ -1003,6 +1035,126 @@ function openCreate() {
 }
 
 .hall-updates::after {
+  border: none;
+}
+
+.pending-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  z-index: 55;
+}
+
+.pending-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  background: #ffffff;
+  border-radius: 34rpx 34rpx 0 0;
+  padding: 18rpx 30rpx calc(34rpx + env(safe-area-inset-bottom));
+  box-shadow: 0 -16rpx 48rpx rgba(15, 23, 42, 0.16);
+}
+
+.pending-sheet__handle {
+  width: 72rpx;
+  height: 8rpx;
+  border-radius: 999rpx;
+  background: #d7e2db;
+  margin: 0 auto 22rpx;
+}
+
+.pending-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.pending-sheet__title {
+  font-size: 32rpx;
+  font-weight: 800;
+  color: $p-deep;
+}
+
+.pending-sheet__right {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+}
+
+.pending-sheet__reward {
+  font-size: 34rpx;
+}
+
+.pending-sheet__close {
+  width: 52rpx;
+  height: 52rpx;
+  border-radius: 999rpx;
+  background: #f2f6f3;
+  color: $p-sub;
+  font-size: 26rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pending-sheet__order {
+  margin-top: 22rpx;
+  padding: 22rpx 24rpx;
+  border-radius: 22rpx;
+  background: #f6faf7;
+  border: 1px solid $p-border;
+}
+
+.pending-sheet__tip {
+  display: block;
+  margin-top: 20rpx;
+  font-size: 24rpx;
+  color: $p-sub;
+  line-height: 1.5;
+}
+
+.pending-sheet__actions {
+  margin-top: 22rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.pending-sheet__btn {
+  width: 100%;
+  margin: 0;
+  min-height: 88rpx;
+  font-size: 29rpx;
+  font-weight: 700;
+}
+
+.pending-step-done {
+  padding: 18rpx 22rpx;
+  border-radius: 18rpx;
+  background: #edf8f1;
+  color: $p-brand;
+  font-size: 25rpx;
+  font-weight: 700;
+  text-align: center;
+}
+
+.pending-sheet__cancel {
+  width: 100%;
+  margin: 4rpx 0 0;
+  height: 76rpx;
+  line-height: 76rpx;
+  border-radius: 999rpx;
+  background: #f2f5f3;
+  color: $p-sub;
+  font-size: 26rpx;
+  font-weight: 600;
+  border: none;
+}
+
+.pending-sheet__cancel::after {
   border: none;
 }
 </style>
