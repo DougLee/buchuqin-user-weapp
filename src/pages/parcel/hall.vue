@@ -299,7 +299,6 @@ async function accept(order: ParcelOrder) {
           <text class="p-hero__sub">{{ entry && (!entry.enabled || !entry.open) ? "已接订单可继续完成交付与核验" : "回寝室顺手带一件，同学互助赚零花" }}</text>
         </view>
         <view class="hall-hero-actions">
-          <button class="hall-hero-share" open-type="share">分享</button>
           <view class="hall-hero-subbtn" @tap="openMyPublished"><text>我发布的</text></view>
           <view class="hall-hero-cta" :class="{ 'hall-hero-cta--off': entry && (!entry.enabled || !entry.open) }" @tap="openCreate"><text>+ 下单</text></view>
         </view>
@@ -421,10 +420,7 @@ async function accept(order: ParcelOrder) {
 @import "./parcel.scss";
 .hall-hero { padding-top: 24rpx; padding-bottom: 48rpx; }
 .hall-hero-actions { display: flex; align-items: center; gap: 10rpx; flex-shrink: 0; }
-.hall-hero-share, .hall-hero-subbtn { flex: none; margin: 0; height: 58rpx; line-height: 58rpx; padding: 0 18rpx; border-radius: 999rpx; background: rgba(255, 255, 255, 0.9); border: 1px solid $p-border-strong; font-size: 23rpx; font-weight: 700; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; }
-.hall-hero-share { color: $p-brand; }
-.hall-hero-share::after { border: none; }
-.hall-hero-subbtn { color: $p-deep; }
+.hall-hero-subbtn { flex: none; margin: 0; height: 58rpx; line-height: 58rpx; padding: 0 18rpx; border-radius: 999rpx; background: rgba(255, 255, 255, 0.9); border: 1px solid $p-border-strong; font-size: 23rpx; font-weight: 700; color: $p-deep; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; }
 .hall-hero-cta { flex: none; display: inline-flex; align-items: center; justify-content: center; height: 58rpx; padding: 0 22rpx; border-radius: 999rpx; background: $p-brand; color: #fff; font-size: 24rpx; font-weight: 700; white-space: nowrap; box-shadow: 0 8rpx 20rpx rgba(22, 158, 75, 0.24); }
 .hall-hero-cta--off { background: #fff; color: $p-sub; border: 1px solid $p-border; box-shadow: none; }
 .hall-filter-bar { display: flex; gap: 12rpx; padding: 14rpx; border-radius: 24rpx; background: #fff; border: 1px solid $p-border; box-shadow: 0 10rpx 26rpx rgba(16, 42, 27, 0.06); margin-bottom: 22rpx; }
