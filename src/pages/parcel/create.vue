@@ -22,13 +22,15 @@ import {
   toast,
 } from "./ui";
 import { preloadPayTemplates, requestSubscribeAuth } from "../../utils/payment";
-import { choosePhoto, uploadParcelPhoto } from "./media";
+import { choosePhoto, ocrPickupPhoto, uploadParcelPhoto } from "./media";
+
 const entry = ref<Entry>(),
   owned = ref<ParcelCoupon[]>([]),
   loading = ref(true),
   failed = ref(false),
   quoting = ref(false),
   quote = ref<ParcelQuote>();
+
 const form = reactive({
   stationId: "",
   buildingId: "",
@@ -44,15 +46,24 @@ const form = reactive({
   room: "",
   authorized: false,
 });
+
 const busy = ref(false),
   shot = ref(""),
+  ocrBusy = ref(false),
+  ocrNote = ref(""),
+  ocrPhoneTail = ref(""),
+  detailOpen = ref(false),
+  extraOpen = ref(false),
   created = ref<ParcelOrder>(),
   submissionUncertain = ref(false);
+
 let repeatId = "",
   quoteVersion = 0,
+  shotVersion = 0,
   requestId = "",
   screenshotId = "",
   context = "";
+
 const token = () => String(uni.getStorageSync("token") || "");
 const immutable = computed(
   () => busy.value || submissionUncertain.value || !!created.value,
@@ -70,6 +81,7 @@ const modes = computed(() =>
   (["downstairs", "room"] as const).filter((m) => building.value?.[m]),
 );
 const sizes: ParcelSize[] = ["small", "medium", "large"];
+
 const selection = computed<QuoteInput | undefined>(() =>
   form.stationId && form.buildingId && form.size && form.mode
     ? {
@@ -81,11 +93,13 @@ const selection = computed<QuoteInput | undefined>(() =>
       }
     : undefined,
 );
+
 const fullPrice = computed(() =>
   form.size && form.mode
     ? entry.value?.service.prices?.[form.size]?.[form.mode]
     : undefined,
 );
+
 function couponReason(c: ParcelCoupon) {
   if (c.status === "locked") return "被其他订单锁定";
   if (c.status === "used") return "已使用";
@@ -95,17 +109,20 @@ function couponReason(c: ParcelCoupon) {
     return "满 ¥" + money(c.minSpend) + " 可用";
   return c.reason || "";
 }
+
 const couponOptions = computed(() => [
   { id: "", name: "不使用优惠券" },
   ...owned.value
     .filter((c) => !couponReason(c))
     .map((c) => ({ id: c.id, name: c.name + " · 减 ¥" + money(c.amount) })),
 ]);
+
 const unavailableCoupons = computed(() =>
   owned.value
     .map((c) => ({ id: c.id, name: c.name, reason: couponReason(c) }))
     .filter((c) => c.reason),
 );
+
 async function load() {
   loading.value = true;
   failed.value = false;
@@ -116,9 +133,7 @@ async function load() {
     const [c, prior, addresses] = await Promise.all([
       parcelApi.coupons(),
       repeatId ? parcelApi.order(repeatId) : Promise.resolve(undefined),
-      repeatId
-        ? Promise.resolve([])
-        : api.addresses().catch(() => []),
+      repeatId ? Promise.resolve([]) : api.addresses().catch(() => []),
     ]);
     owned.value = c.owned;
     if (prior) {
@@ -169,13 +184,16 @@ async function load() {
     loading.value = false;
   }
 }
+
 onShow(() => {
   void preloadPayTemplates();
 });
+
 onLoad((q) => {
   repeatId = q?.repeat ? String(q.repeat) : "";
   void load();
 });
+
 watch(
   () => form.buildingId,
   () => {
@@ -183,15 +201,18 @@ watch(
       form.mode = modes.value.length === 1 ? modes.value[0]! : "";
   },
 );
+
 watch(couponOptions, (opts) => {
   if (form.couponId && !opts.some((c) => c.id === form.couponId)) {
     form.couponId = "";
     toast("原优惠券不适用于当前选择");
   }
 });
+
 async function refreshQuote() {
   const version = ++quoteVersion;
   quote.value = undefined;
+  detailOpen.value = false;
   quoting.value = false;
   if (!selection.value) return;
   quoting.value = true;
@@ -211,62 +232,93 @@ async function refreshQuote() {
     if (version === quoteVersion) quoting.value = false;
   }
 }
+
 watch(selection, () => {
   void refreshQuote();
 });
+
 async function pickShot() {
+  if (immutable.value) return;
+  let path = "";
   try {
-    shot.value = await choosePhoto(false);
-    screenshotId = "";
-  } catch {}
+    path = await choosePhoto(false);
+  } catch {
+    return;
+  }
+  if (!path) return;
+  shot.value = path;
+  screenshotId = "";
+  ocrPhoneTail.value = "";
+  ocrNote.value = "";
+  const version = ++shotVersion;
+  ocrBusy.value = true;
+  try {
+    const res = await ocrPickupPhoto(path);
+    if (version !== shotVersion || shot.value !== path) return;
+    const notes: string[] = [];
+    if (res.pickupCode) {
+      form.pickupCode = res.pickupCode;
+      notes.push("取件码 " + res.pickupCode);
+    }
+    if (res.phone) {
+      if (!form.contactPhone) {
+        form.contactPhone = res.phone;
+      } else if (form.contactPhone !== res.phone) {
+        extraOpen.value = true;
+        form.pickupPhone = res.phone;
+      }
+    }
+    if (res.phoneTail) {
+      ocrPhoneTail.value = res.phoneTail;
+      const activePhone =
+        (extraOpen.value ? form.pickupPhone : "") || form.contactPhone;
+      if (activePhone && activePhone.endsWith(res.phoneTail)) {
+        notes.push("尾号 " + res.phoneTail + " 已匹配");
+      } else {
+        notes.push("识别到手机尾号 " + res.phoneTail);
+      }
+    }
+    if (notes.length) {
+      ocrNote.value = "已自动识别：" + notes.join(" · ") + "，请核对";
+      toast("已识别截图信息，请核对");
+    } else if (!res.available) {
+      ocrNote.value = res.message || "暂无法自动识别，请手动填写取件码";
+    } else {
+      ocrNote.value = "未识别到取件码，请手动核对填写";
+    }
+  } finally {
+    if (version === shotVersion) ocrBusy.value = false;
+  }
 }
-const pickupFields = [
-  {
-    key: "pickupName",
-    requiredBy: "needName",
-    label: "取件人姓名",
-    type: "text",
-    limit: 50,
-  },
-  {
-    key: "pickupPhone",
-    requiredBy: "needPhone",
-    label: "取件手机号",
-    type: "number",
-    limit: 11,
-  },
-] as const;
-const extraOpen = ref(false);
-const pickupGroups = computed(() => [
-  {
-    optional: false,
-    fields: pickupFields.filter((f) => station.value?.[f.requiredBy]),
-  },
-  {
-    optional: true,
-    fields: pickupFields.filter((f) => !station.value?.[f.requiredBy]),
-  },
-]);
-const extraCount = computed(
-  () =>
-    Number(!!shot.value) +
-    pickupFields.filter((f) => !station.value?.[f.requiredBy] && !!form[f.key])
-      .length,
-);
+
+function previewShot() {
+  if (!shot.value) return;
+  uni.previewImage({ urls: [shot.value], current: shot.value });
+}
+
+function removeShot() {
+  shotVersion++;
+  shot.value = "";
+  screenshotId = "";
+  ocrBusy.value = false;
+  ocrNote.value = "";
+  ocrPhoneTail.value = "";
+}
+
 const contactFields = [
   {
     key: "contactName",
-    label: "收货联系人",
+    label: "姓名",
     type: "text",
     limit: 50,
-    placeholder: "填写姓名",
+    placeholder: "填写取件及收货人姓名",
   },
   {
     key: "contactPhone",
-    label: "收货手机号",
+    label: "手机号",
     type: "number",
     limit: 11,
-    placeholder: "方便交付时联系",
+    placeholder: "用于驿站核对与送达联系",
   },
   {
     key: "floor",
@@ -283,17 +335,60 @@ const contactFields = [
     placeholder: "填写寝室号",
   },
 ] as const;
+
 const visibleContactFields = computed(() =>
   contactFields.filter(
     (f) => form.mode === "room" || (f.key !== "floor" && f.key !== "room"),
   ),
 );
+
+const extraPickupFields = [
+  {
+    key: "pickupName",
+    label: "取件人姓名",
+    type: "text",
+    limit: 50,
+    placeholder: "留空则默认同上方姓名",
+  },
+  {
+    key: "pickupPhone",
+    label: "取件手机号",
+    type: "number",
+    limit: 11,
+    placeholder: "留空则默认同上方手机号",
+  },
+] as const;
+
+const hasDifferentPickup = computed(
+  () => Boolean(form.pickupName.trim() || form.pickupPhone.trim()),
+);
+
+const phoneTailWarning = computed(() => {
+  if (!ocrPhoneTail.value) return "";
+  const activePhone =
+    (extraOpen.value && form.pickupPhone.trim()) ||
+    form.pickupPhone.trim() ||
+    form.contactPhone.trim();
+  if (!activePhone) {
+    return "截图显示手机尾号 " + ocrPhoneTail.value + "，请核对下方手机号";
+  }
+  if (!activePhone.endsWith(ocrPhoneTail.value)) {
+    return (
+      "截图尾号 " +
+      ocrPhoneTail.value +
+      " 与当前手机号不一致，如代他人取件可展开下方填写"
+    );
+  }
+  return "";
+});
+
 type Field = keyof typeof form;
 interface FormProblem {
   field: Field;
   message: string;
 }
 const phonePattern = /^1\d{10}$/;
+
 const firstProblem = computed<FormProblem | undefined>(() => {
   if (!station.value) return { field: "stationId", message: "请选择取件驿站" };
   if (!form.size) return { field: "size", message: "请选择包裹规格" };
@@ -303,23 +398,20 @@ const firstProblem = computed<FormProblem | undefined>(() => {
     return { field: "mode", message: "请选择送到楼下或寝室" };
   if (!form.pickupCode.trim())
     return { field: "pickupCode", message: "请填写驿站取件码" };
-  if (station.value.needName && !form.pickupName.trim())
-    return { field: "pickupName", message: "该驿站要求填写取件人姓名" };
-  if (station.value.needPhone && !form.pickupPhone.trim())
-    return { field: "pickupPhone", message: "该驿站要求填写取件手机号" };
-  if (form.pickupPhone && !phonePattern.test(form.pickupPhone))
-    return { field: "pickupPhone", message: "请填写有效的取件手机号" };
   if (!form.contactName.trim())
-    return { field: "contactName", message: "请填写收货联系人" };
+    return { field: "contactName", message: "请填写联系人姓名" };
   if (!phonePattern.test(form.contactPhone))
-    return { field: "contactPhone", message: "请填写有效的收货手机号" };
+    return { field: "contactPhone", message: "请填写有效的手机号" };
   if (form.mode === "room" && !form.floor.trim())
     return { field: "floor", message: "请填写收货楼层" };
   if (form.mode === "room" && !form.room.trim())
     return { field: "room", message: "请填写寝室号" };
+  if (form.pickupPhone && !phonePattern.test(form.pickupPhone))
+    return { field: "pickupPhone", message: "请填写有效的取件手机号" };
   if (!form.authorized)
     return { field: "authorized", message: "请先确认授权跑腿员取件" };
 });
+
 const markedField = ref<Field>();
 const focusedField = ref<Field>();
 const shownProblem = computed(() =>
@@ -327,17 +419,20 @@ const shownProblem = computed(() =>
     ? firstProblem.value
     : undefined,
 );
+
 function messageFor(field: Field) {
   return shownProblem.value?.field === field ? shownProblem.value.message : "";
 }
+
 watch(firstProblem, (problem) => {
   if (problem?.field !== markedField.value) markedField.value = undefined;
 });
+
 async function mark(problem: FormProblem) {
   toast(problem.message);
   markedField.value = problem.field;
   focusedField.value = undefined;
-  if (problem.field === "pickupPhone" && !station.value?.needPhone)
+  if (problem.field === "pickupPhone" || problem.field === "pickupName")
     extraOpen.value = true;
   await nextTick();
   uni.pageScrollTo({
@@ -352,15 +447,19 @@ async function mark(problem: FormProblem) {
   )
     focusedField.value = problem.field;
 }
-function removeShot() {
-  shot.value = "";
-  screenshotId = "";
+
+function toggleDetail() {
+  if (!quote.value) return;
+  detailOpen.value = !detailOpen.value;
 }
+
 function go(id: string) {
   uni.redirectTo({ url: "/pages/parcel/detail?id=" + encodeURIComponent(id) });
 }
+
 async function submit() {
   if (busy.value || quoting.value) return;
+  detailOpen.value = false;
   if (token() !== context) {
     toast("账号或校区已变化，请重新下单");
     return;
@@ -400,10 +499,20 @@ async function submit() {
           return;
         }
       }
+      const effectivePickupName =
+        (extraOpen.value && form.pickupName.trim()) ||
+        form.pickupName.trim() ||
+        form.contactName.trim();
+      const effectivePickupPhone =
+        (extraOpen.value && form.pickupPhone.trim()) ||
+        form.pickupPhone.trim() ||
+        form.contactPhone.trim();
       try {
         created.value = await parcelApi.create({
           ...form,
           ...selection.value,
+          pickupName: effectivePickupName,
+          pickupPhone: effectivePickupPhone,
           floor: form.mode === "room" ? form.floor : "",
           room: form.mode === "room" ? form.room : "",
           requestId,
@@ -416,17 +525,30 @@ async function submit() {
           requestId = "";
           submissionUncertain.value = false;
           void refreshQuote();
-        } else submissionUncertain.value = true;
+        } else {
+          submissionUncertain.value = true;
+          toast("网络异常，请再次点击核对订单");
+        }
         return;
       }
     }
     const id = created.value.id;
     if (created.value.status === "pending_payment") {
+      let payment: Awaited<ReturnType<typeof parcelApi.pay>>["payment"];
       try {
         const p = await parcelApi.pay(id);
-        if (p.payment) await payWechat(p.payment);
-      } catch {
-        /* The order detail retrieves the actual payment state. */
+        payment = p.payment;
+      } catch (e) {
+        toast((e as Error)?.message || "支付发起失败，请在订单详情重试");
+        go(id);
+        return;
+      }
+      if (payment) {
+        try {
+          await payWechat(payment);
+        } catch {
+          toast("未完成支付，可在订单详情继续支付");
+        }
       }
     }
     go(id);
@@ -435,6 +557,7 @@ async function submit() {
   }
 }
 </script>
+
 <template>
   <view class="page parcel-page parcel-page--dock">
     <view v-if="loading" class="parcel-card parcel-empty">
@@ -445,7 +568,10 @@ async function submit() {
       <text class="parcel-empty__title">加载失败</text>
       <text class="parcel-sub">点击重试</text>
     </view>
-    <view v-else-if="!entry?.enabled || !entry.open" class="parcel-card parcel-empty">
+    <view
+      v-else-if="!entry?.enabled || !entry.open"
+      class="parcel-card parcel-empty"
+    >
       <view class="parcel-empty__badge">休</view>
       <text class="parcel-empty__title">当前暂未营业</text>
       <text class="parcel-sub">
@@ -460,7 +586,8 @@ async function submit() {
       <view class="create-head">
         <text class="create-head__kicker">校园跑腿服务</text>
         <text class="create-head__route">
-          {{ station?.name || "选择取件驿站" }} → {{ building?.name || "选择收货楼栋" }}
+          {{ station?.name || "选择取件驿站" }} →
+          {{ building?.name || "选择收货楼栋" }}
         </text>
       </view>
 
@@ -575,62 +702,104 @@ async function submit() {
           <text v-if="form.mode === 'room'" class="parcel-note">
             {{ building.requirement || "由可进入该楼的同学直接送到寝室门口" }}
           </text>
+
+          <view class="coupon-inline">
+            <view class="parcel-row coupon-inline__row">
+              <text class="p-label">跑腿优惠券</text>
+              <picker
+                :disabled="immutable"
+                :range="couponOptions"
+                range-key="name"
+                @change="
+                  form.couponId = couponOptions[Number($event.detail.value)]!.id
+                "
+              >
+                <view
+                  class="picker-trigger"
+                  :class="{
+                    'picker-trigger--coupon': !!form.couponId,
+                    placeholder: !form.couponId && couponOptions.length <= 1,
+                  }"
+                >
+                  <text>
+                    {{
+                      couponOptions.find((c) => c.id === form.couponId)?.name ||
+                      (couponOptions.length > 1
+                        ? `${couponOptions.length - 1} 张可用`
+                        : "暂无可用优惠券")
+                    }}
+                  </text>
+                  <text class="picker-caret">›</text>
+                </view>
+              </picker>
+            </view>
+            <text
+              v-for="c in unavailableCoupons"
+              :key="c.id"
+              class="parcel-note"
+            >
+              {{ c.name }} · {{ c.reason }}
+            </text>
+          </view>
         </template>
       </view>
 
       <template v-if="selection">
-        <view class="parcel-card parcel-card--warm">
-          <text class="parcel-card-title">费用明细</text>
-          <view class="parcel-row">
-            <text class="p-label">跑腿优惠券</text>
-            <picker
-              :disabled="immutable"
-              :range="couponOptions"
-              range-key="name"
-              @change="
-                form.couponId = couponOptions[Number($event.detail.value)]!.id
-              "
-            >
-              <view class="picker-trigger">
-                <text>
-                  {{
-                    couponOptions.find((c) => c.id === form.couponId)?.name ||
-                    "不使用优惠券"
-                  }}
-                </text>
-                <text class="picker-caret">›</text>
-              </view>
-            </picker>
-          </view>
-          <text v-if="couponOptions.length > 1" class="parcel-note">
-            有 {{ couponOptions.length - 1 }} 张跑腿券可用
-          </text>
-          <text v-for="c in unavailableCoupons" :key="c.id" class="parcel-note">
-            {{ c.name }} · {{ c.reason }}
-          </text>
-          <template v-if="quote">
-            <view class="parcel-row">
-              <text class="p-label">原服务费</text>
-              <text class="p-val">¥{{ money(quote.fee) }}</text>
-            </view>
-            <view v-if="quote.discount" class="parcel-row">
-              <text class="p-label">优惠抵扣</text>
-              <text class="p-money">−¥{{ money(quote.discount) }}</text>
-            </view>
-            <view class="parcel-row">
-              <text class="p-label">实付金额</text>
-              <text class="p-money" style="font-size: 36rpx">
-                ¥{{ money(quote.payable) }}
-              </text>
-            </view>
-          </template>
-          <text v-else class="parcel-note" @tap="refreshQuote">
-            {{ quoting ? "正在获取报价…" : "报价未加载，点此重试" }}
-          </text>
-        </view>
-
         <view class="parcel-card">
-          <text class="parcel-card-title">驿站取件资料</text>
+          <text class="parcel-card-title">取件与收货信息</text>
+
+          <view class="shot-box">
+            <view
+              v-if="!shot"
+              class="shot-upload"
+              :class="{ disabled: immutable }"
+              @tap="pickShot"
+            >
+              <view class="shot-upload__icon">+</view>
+              <view class="shot-upload__copy">
+                <text class="shot-upload__title">上传取件短信 / 菜鸟截图</text>
+                <text class="shot-upload__sub">
+                  自动识别取件码与手机尾号，减少手动输入
+                </text>
+              </view>
+              <text class="shot-upload__cta">去上传</text>
+            </view>
+            <view v-else class="shot-preview">
+              <view class="shot-thumb-wrap" @tap="previewShot">
+                <image class="shot-thumb" :src="shot" mode="aspectFill" />
+                <text class="shot-thumb__zoom">点击放大</text>
+              </view>
+              <view class="shot-preview__body">
+                <text class="shot-preview__title">已上传取件截图</text>
+                <text v-if="ocrBusy" class="shot-preview__status is-loading">
+                  正在识别取件码与尾号…
+                </text>
+                <text v-else-if="ocrNote" class="shot-preview__status">
+                  {{ ocrNote }}
+                </text>
+                <text v-else class="shot-preview__status">
+                  点击左侧缩略图可放大核对
+                </text>
+                <view class="shot-preview__actions">
+                  <button
+                    class="shot-act"
+                    :disabled="immutable"
+                    @tap="pickShot"
+                  >
+                    更换截图
+                  </button>
+                  <button
+                    class="shot-act shot-act--ghost"
+                    :disabled="immutable"
+                    @tap="removeShot"
+                  >
+                    移除
+                  </button>
+                </view>
+              </view>
+            </view>
+          </view>
+
           <label
             id="parcel-pickupCode"
             class="parcel-row"
@@ -643,7 +812,7 @@ async function submit() {
               :focus="focusedField === 'pickupCode'"
               @blur="focusedField = undefined"
               maxlength="120"
-              placeholder="粘贴或填写驿站取件码"
+              placeholder="上传截图自动识别或手动填写"
             />
           </label>
           <text
@@ -653,75 +822,7 @@ async function submit() {
           >
             {{ messageFor("pickupCode") }}
           </text>
-          <view
-            v-for="group in pickupGroups"
-            :key="group.optional ? 'extra' : 'required'"
-          >
-            <button
-              v-if="group.optional"
-              class="extra-toggle"
-              :disabled="immutable"
-              :aria-expanded="extraOpen"
-              @tap="extraOpen = !extraOpen"
-            >
-              <text class="p-label">补充取件资料（选填）</text>
-              <text class="extra-toggle__pill">
-                {{ extraCount ? "已填 " + extraCount + " 项 · " : ""
-                }}{{ extraOpen ? "收起" : "展开" }}
-              </text>
-            </button>
-            <template v-if="!group.optional || extraOpen">
-              <view v-for="f in group.fields" :key="f.key">
-                <label
-                  :id="'parcel-' + f.key"
-                  class="parcel-row"
-                  :class="{ 'field-invalid': messageFor(f.key) }"
-                >
-                  <text class="p-label">{{ f.label }}</text>
-                  <input
-                    v-model.trim="form[f.key]"
-                    :disabled="immutable"
-                    :focus="focusedField === f.key"
-                    @blur="focusedField = undefined"
-                    :type="f.type"
-                    :maxlength="f.limit"
-                    :placeholder="group.optional ? '选填' : '驿站要求，必填'"
-                  />
-                </label>
-                <text
-                  v-if="messageFor(f.key)"
-                  class="field-message"
-                  role="alert"
-                >
-                  {{ messageFor(f.key) }}
-                </text>
-              </view>
-            </template>
-          </view>
-          <view v-if="extraOpen" class="parcel-row">
-            <text class="p-label">取件短信截图</text>
-            <view class="parcel-buttons">
-              <button
-                class="parcel-secondary"
-                :disabled="immutable"
-                @tap="pickShot"
-              >
-                {{ shot ? "更换截图" : "添加截图" }}
-              </button>
-              <button
-                v-if="shot"
-                class="parcel-chip"
-                :disabled="immutable"
-                @tap="removeShot"
-              >
-                移除
-              </button>
-            </view>
-          </view>
-        </view>
 
-        <view class="parcel-card">
-          <text class="parcel-card-title">收货信息</text>
           <view v-for="f in visibleContactFields" :key="f.key">
             <label
               :id="'parcel-' + f.key"
@@ -743,6 +844,47 @@ async function submit() {
               {{ messageFor(f.key) }}
             </text>
           </view>
+
+          <text v-if="phoneTailWarning" class="shot-warn">
+            {{ phoneTailWarning }}
+          </text>
+
+          <button
+            class="extra-toggle"
+            :disabled="immutable"
+            :aria-expanded="extraOpen"
+            @tap="extraOpen = !extraOpen"
+          >
+            <text class="p-label">取件人与收货人不同？（选填）</text>
+            <text class="extra-toggle__pill">
+              {{ hasDifferentPickup ? "已填写 · " : ""
+              }}{{ extraOpen ? "收起" : "展开" }}
+            </text>
+          </button>
+
+          <template v-if="extraOpen">
+            <view v-for="f in extraPickupFields" :key="f.key">
+              <label
+                :id="'parcel-' + f.key"
+                class="parcel-row"
+                :class="{ 'field-invalid': messageFor(f.key) }"
+              >
+                <text class="p-label">{{ f.label }}</text>
+                <input
+                  v-model.trim="form[f.key]"
+                  :disabled="immutable"
+                  :focus="focusedField === f.key"
+                  @blur="focusedField = undefined"
+                  :type="f.type"
+                  :maxlength="f.limit"
+                  :placeholder="f.placeholder"
+                />
+              </label>
+              <text v-if="messageFor(f.key)" class="field-message" role="alert">
+                {{ messageFor(f.key) }}
+              </text>
+            </view>
+          </template>
         </view>
 
         <view
@@ -760,9 +902,9 @@ async function submit() {
                 :disabled="immutable"
                 color="#07883b"
               />
-              <text class="auth-text"
-                >我授权跑腿员凭本单资料取件，包裹符合所选规格。</text
-              >
+              <text class="auth-text">
+                我授权跑腿员凭本单资料取件，包裹符合所选规格。
+              </text>
             </label>
           </checkbox-group>
           <text
@@ -775,20 +917,71 @@ async function submit() {
         </view>
       </template>
 
-      <text v-if="submissionUncertain" class="parcel-note" style="text-align: center">
+      <text
+        v-if="submissionUncertain"
+        class="parcel-note"
+        style="text-align: center"
+      >
         提交结果待确认，请点击下方按钮重试核对这笔订单。
       </text>
 
+      <view
+        v-if="detailOpen && quote"
+        class="fee-mask"
+        @tap="detailOpen = false"
+      />
+      <view v-if="detailOpen && quote" class="fee-sheet">
+        <view class="fee-sheet__head">
+          <text class="fee-sheet__title">费用明细</text>
+          <text class="fee-sheet__close" @tap="detailOpen = false">收起</text>
+        </view>
+        <view class="fee-sheet__row">
+          <text class="fee-sheet__label">服务费</text>
+          <text class="fee-sheet__val">¥{{ money(quote.fee) }}</text>
+        </view>
+        <view class="fee-sheet__row">
+          <text class="fee-sheet__label">优惠券</text>
+          <text
+            class="fee-sheet__val"
+            :class="{ 'is-discount': quote.discount > 0 }"
+          >
+            {{ quote.discount > 0 ? "-¥" + money(quote.discount) : "¥0.00" }}
+          </text>
+        </view>
+        <view class="fee-sheet__row fee-sheet__row--total">
+          <text class="fee-sheet__label">应付</text>
+          <text class="fee-sheet__total">¥{{ money(quote.payable) }}</text>
+        </view>
+      </view>
+
       <view class="p-dock">
         <view class="create-dock-price">
-          <text class="parcel-sub" style="font-size: 21rpx">
-            {{ quote ? (quote.discount ? `已省 ¥${money(quote.discount)}` : "应付金额") : "预计费用" }}
+          <view v-if="quote" class="create-dock-row">
+            <view class="create-dock-amt">
+              <text class="create-dock-label">应付</text>
+              <text class="p-money create-dock-num">
+                ¥{{ money(quote.payable) }}
+              </text>
+            </view>
+            <view class="detail-trigger" @tap="toggleDetail">
+              <text>明细</text>
+              <text class="detail-trigger__arrow">
+                {{ detailOpen ? "▾" : "▴" }}
+              </text>
+            </view>
+          </view>
+          <text
+            v-else-if="selection && !quoting"
+            class="parcel-sub create-dock-retry"
+            @tap="refreshQuote"
+          >
+            报价失败，点此重试
           </text>
-          <text v-if="quote" class="p-money" style="font-size: 40rpx; line-height: 1.1">
-            ¥{{ money(quote.payable) }}
+          <text v-else class="parcel-sub create-dock-placeholder">
+            {{ quoting ? "正在报价…" : "待选规格" }}
           </text>
-          <text v-else class="parcel-sub" style="font-size: 26rpx; font-weight: 700">
-            待选规格
+          <text v-if="quote && quote.discount > 0" class="create-dock-saved">
+            已优惠 ¥{{ money(quote.discount) }}
           </text>
         </view>
         <button
@@ -810,14 +1003,15 @@ async function submit() {
                       : !quote
                         ? "重新获取报价"
                         : quote.payable === 0
-                          ? "确认免费下单"
-                          : `支付 ¥${money(quote.payable)}`
+                          ? "免费发布"
+                          : "支付并发布"
           }}
         </button>
       </view>
     </template>
   </view>
 </template>
+
 <style scoped lang="scss">
 @import "./parcel.scss";
 
@@ -849,6 +1043,10 @@ async function submit() {
   font-size: 28rpx;
   font-weight: 700;
   color: $p-ink;
+}
+
+.picker-trigger--coupon {
+  color: $p-money;
 }
 
 .picker-trigger.placeholder {
@@ -950,6 +1148,182 @@ async function submit() {
   color: $p-sub;
 }
 
+.coupon-inline {
+  margin-top: 20rpx;
+  padding-top: 8rpx;
+  border-top: 2rpx solid #edf3ee;
+}
+
+.coupon-inline__row {
+  border-bottom: none;
+}
+
+.shot-box {
+  margin: 4rpx 0 18rpx;
+}
+
+.shot-upload {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  padding: 22rpx 22rpx;
+  border-radius: 20rpx;
+  background: #f2f9f4;
+  border: 2rpx dashed #95d3ab;
+}
+
+.shot-upload.disabled {
+  opacity: 0.6;
+}
+
+.shot-upload__icon {
+  width: 68rpx;
+  height: 68rpx;
+  border-radius: 18rpx;
+  background: #ffffff;
+  color: $p-brand;
+  font-size: 42rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4rpx 12rpx rgba(7, 136, 59, 0.1);
+}
+
+.shot-upload__copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.shot-upload__title {
+  font-size: 27rpx;
+  font-weight: 800;
+  color: $p-deep;
+}
+
+.shot-upload__sub {
+  font-size: 21rpx;
+  color: $p-sub;
+  line-height: 1.4;
+}
+
+.shot-upload__cta {
+  flex-shrink: 0;
+  font-size: 23rpx;
+  font-weight: 700;
+  color: $p-brand;
+  background: #ffffff;
+  padding: 8rpx 18rpx;
+  border-radius: 999rpx;
+}
+
+.shot-preview {
+  display: flex;
+  align-items: flex-start;
+  gap: 18rpx;
+  padding: 18rpx;
+  border-radius: 20rpx;
+  background: #f5f9f6;
+  border: 2rpx solid #dfece3;
+}
+
+.shot-thumb-wrap {
+  position: relative;
+  width: 148rpx;
+  height: 148rpx;
+  border-radius: 16rpx;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #e7efe9;
+}
+
+.shot-thumb {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.shot-thumb__zoom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 6rpx 0;
+  text-align: center;
+  font-size: 19rpx;
+  font-weight: 700;
+  color: #ffffff;
+  background: rgba(15, 23, 42, 0.62);
+}
+
+.shot-preview__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.shot-preview__title {
+  font-size: 27rpx;
+  font-weight: 800;
+  color: $p-deep;
+}
+
+.shot-preview__status {
+  font-size: 22rpx;
+  color: $p-brand;
+  line-height: 1.45;
+}
+
+.shot-preview__status.is-loading {
+  color: $p-sub;
+}
+
+.shot-preview__actions {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: 4rpx;
+}
+
+.shot-act {
+  margin: 0;
+  padding: 0 22rpx;
+  height: 54rpx;
+  line-height: 54rpx;
+  font-size: 23rpx;
+  font-weight: 700;
+  color: $p-brand;
+  background: #eaf7ef;
+  border-radius: 999rpx;
+  border: none;
+}
+
+.shot-act::after {
+  border: none;
+}
+
+.shot-act--ghost {
+  color: $p-sub;
+  background: #eef2ef;
+}
+
+.shot-warn {
+  display: block;
+  margin-top: 10rpx;
+  padding: 12rpx 16rpx;
+  border-radius: 14rpx;
+  background: #fff7ed;
+  color: #b54708;
+  font-size: 22rpx;
+  line-height: 1.45;
+}
+
 .extra-toggle {
   width: 100%;
   min-height: 82rpx;
@@ -958,6 +1332,7 @@ async function submit() {
   justify-content: space-between;
   gap: 12rpx;
   padding: 12rpx 0;
+  margin-top: 6rpx;
   background: transparent;
   text-align: left;
   border: none;
@@ -992,10 +1367,148 @@ async function submit() {
   line-height: 1.5;
 }
 
+.fee-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.36);
+  z-index: 40;
+}
+
+.fee-sheet {
+  position: fixed;
+  left: 20rpx;
+  right: 20rpx;
+  bottom: calc(146rpx + env(safe-area-inset-bottom));
+  background: #ffffff;
+  border-radius: 26rpx;
+  padding: 26rpx 28rpx 22rpx;
+  box-shadow: 0 18rpx 44rpx rgba(15, 23, 42, 0.16);
+  z-index: 45;
+}
+
+.fee-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16rpx;
+}
+
+.fee-sheet__title {
+  font-size: 28rpx;
+  font-weight: 800;
+  color: $p-deep;
+}
+
+.fee-sheet__close {
+  font-size: 24rpx;
+  font-weight: 700;
+  color: $p-sub;
+  padding: 4rpx 8rpx;
+}
+
+.fee-sheet__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12rpx 0;
+}
+
+.fee-sheet__row--total {
+  margin-top: 8rpx;
+  padding-top: 18rpx;
+  border-top: 2rpx solid #edf3ee;
+}
+
+.fee-sheet__label {
+  font-size: 26rpx;
+  color: $p-sub;
+}
+
+.fee-sheet__val {
+  font-size: 27rpx;
+  font-weight: 700;
+  color: $p-ink;
+  font-variant-numeric: tabular-nums;
+}
+
+.fee-sheet__val.is-discount {
+  color: $p-money;
+}
+
+.fee-sheet__total {
+  font-size: 34rpx;
+  font-weight: 800;
+  color: $p-money;
+  font-variant-numeric: tabular-nums;
+}
+
+.p-dock {
+  z-index: 50;
+}
+
 .create-dock-price {
   display: flex;
   flex-direction: column;
-  min-width: 180rpx;
+  justify-content: center;
+  gap: 4rpx;
+  min-width: 240rpx;
+}
+
+.create-dock-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12rpx;
+}
+
+.create-dock-amt {
+  display: flex;
+  align-items: baseline;
+  gap: 6rpx;
+}
+
+.create-dock-label {
+  font-size: 22rpx;
+  color: $p-sub;
+  font-weight: 600;
+}
+
+.create-dock-num {
+  font-size: 40rpx;
+  line-height: 1.05;
+}
+
+.detail-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4rpx;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  background: #edf5ef;
+  font-size: 22rpx;
+  font-weight: 700;
+  color: $p-deep;
+}
+
+.detail-trigger__arrow {
+  font-size: 20rpx;
+  color: $p-brand;
+}
+
+.create-dock-saved {
+  font-size: 21rpx;
+  color: $p-money;
+  font-weight: 600;
+}
+
+.create-dock-placeholder {
+  font-size: 26rpx;
+  font-weight: 700;
+}
+
+.create-dock-retry {
+  font-size: 24rpx;
+  font-weight: 700;
+  color: $p-brand;
 }
 
 .create-dock-btn {

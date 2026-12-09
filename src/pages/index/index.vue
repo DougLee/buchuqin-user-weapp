@@ -22,7 +22,6 @@ import { nightApi } from "../../api/night";
 import { useCartStore } from "../../stores/cart";
 import { useNightCartStore } from "../../stores/nightCart";
 import { useCampusStore } from "../../stores/campus";
-import ParcelEntry from "../../components/ParcelEntry.vue";
 import { parcelApi } from "../../api/parcel";
 import { useBusinessStore } from "../../stores/business";
 import { useSessionStore } from "../../stores/session";
@@ -308,6 +307,15 @@ async function loadHome() {
 }
 onShow(loadHome);
 const parcelEntryEnabled = ref(false);
+const homeEntryCount = computed(
+  () =>
+    Number(wheelActive.value) +
+    Number(!!group.value) +
+    Number(parcelEntryEnabled.value),
+);
+function openParcelHall() {
+  uni.navigateTo({ url: "/pages/parcel/hall" });
+}
 let parcelEntryRequest = 0;
 async function loadParcelEntry() {
   const current = ++parcelEntryRequest;
@@ -643,7 +651,6 @@ function search() {
       <text class="home-error__hint">请检查网络后重试，购物车已保留</text>
       <button @tap="reloadHome">重新加载</button>
     </view>
-    <ParcelEntry v-if="parcelEntryEnabled" />
     <!-- IKU0KH 对齐配送端骨架屏标准：加载态=页内结构骨架（非文案卡） -->
     <view v-show="!homeError">
     <view v-if="homeBlocksError" class="card" style="padding: 16px; margin-bottom: 16px"><text>优惠券暂时加载失败，购物车已保留</text><button @tap="loadHome">重新加载优惠信息</button></view>
@@ -743,29 +750,81 @@ function search() {
         class="homeblocks__card homeblocks__card--skeleton"
       ></view
     ></view>
-    <view v-else class="homeblocks" :class="{ 'homeblocks--single': !wheelActive }"
-      ><view
-        v-if="wheelActive"
-        class="homeblocks__card homeblocks__card--wheel"
-        @tap="goWheel"
-        ><text class="homeblocks__title">天天抽奖</text
-        ><text class="homeblocks__sub">每日 1 次 · 优惠券等你拿</text
-        ><view class="homeblocks__cta">去试试手气 ›</view></view
-      ><!-- IKDERY：右卡未配群码也显示——红点/文案切筹备中态，点击弹窗占位 -->
-      <view
-        class="homeblocks__card homeblocks__card--group"
-        @tap="groupOpen = true"
-        ><view v-if="group" class="homeblocks__dot" /><text
-          class="homeblocks__title"
-          >售后福利群</text
-        ><text class="homeblocks__sub">{{
-          group ? "进群领福利 · 优惠早知道" : "福利群筹备中 · 敬请期待"
-        }}</text
-        ><view class="homeblocks__cta">{{
-          group ? "一键加入 ›" : "先逛逛福利 ›"
-        }}</view></view
-      ></view
+    <view
+      v-else-if="homeEntryCount > 0"
+      class="homeblocks"
+      :class="`homeblocks--${homeEntryCount}`"
     >
+      <template v-if="homeEntryCount === 3">
+        <view
+          v-if="wheelActive"
+          class="homeblocks__tile homeblocks__tile--wheel"
+          @tap="goWheel"
+        >
+          <view class="homeblocks__tile-icon homeblocks__tile-icon--wheel">
+            <text class="homeblocks__tile-glyph">奖</text>
+          </view>
+          <text class="homeblocks__tile-title">天天抽奖</text>
+          <text class="homeblocks__tile-sub">每日抽券</text>
+        </view>
+        <view
+          v-if="group"
+          class="homeblocks__tile homeblocks__tile--group"
+          @tap="groupOpen = true"
+        >
+          <view class="homeblocks__dot" />
+          <view class="homeblocks__tile-icon homeblocks__tile-icon--group">
+            <text class="homeblocks__tile-glyph">群</text>
+          </view>
+          <text class="homeblocks__tile-title">售后福利群</text>
+          <text class="homeblocks__tile-sub">进群领福利</text>
+        </view>
+        <view
+          v-if="parcelEntryEnabled"
+          class="homeblocks__tile homeblocks__tile--parcel"
+          @tap="openParcelHall"
+        >
+          <view class="homeblocks__tile-icon homeblocks__tile-icon--parcel">
+            <text class="homeblocks__tile-glyph">跑</text>
+          </view>
+          <text class="homeblocks__tile-title">跑腿服务</text>
+          <text class="homeblocks__tile-sub">顺路帮拿</text>
+        </view>
+      </template>
+      <template v-else>
+        <view
+          v-if="wheelActive"
+          class="homeblocks__card homeblocks__card--wheel"
+          @tap="goWheel"
+        >
+          <text class="homeblocks__title">天天抽奖</text>
+          <text class="homeblocks__sub">每日 1 次 · 优惠券等你拿</text>
+          <view class="homeblocks__cta">去试试手气 ›</view>
+        </view>
+        <view
+          v-if="group"
+          class="homeblocks__card homeblocks__card--group"
+          @tap="groupOpen = true"
+        >
+          <view class="homeblocks__dot" />
+          <text class="homeblocks__title">售后福利群</text>
+          <text class="homeblocks__sub">进群领福利 · 优惠早知道</text>
+          <view class="homeblocks__cta">一键加入 ›</view>
+        </view>
+        <view
+          v-if="parcelEntryEnabled"
+          class="homeblocks__card homeblocks__card--parcel"
+          @tap="openParcelHall"
+        >
+          <view class="homeblocks__parcel-head">
+            <text class="homeblocks__title">跑腿服务</text>
+            <text class="homeblocks__parcel-pill">顺路赚零花</text>
+          </view>
+          <text class="homeblocks__sub">顺路接单 · 2 元起送到寝室</text>
+          <view class="homeblocks__cta homeblocks__cta--parcel">抢单大厅 ›</view>
+        </view>
+      </template>
+    </view>
     <!-- 分类横滑条（2026-08-22）：单行展示，左右滑动看更多。
          IKCNRB：可滑动感知——右缘渐隐+「›」指示，滑到最右淡出
          IKDBFT（2026-09-04）：首页分类条下线（道哥），同款移至商品页搜索框下方；
@@ -1568,6 +1627,111 @@ function search() {
   grid-template-columns: 1fr 1fr;
   gap: 16rpx;
   margin-top: 20rpx;
+}
+.homeblocks--1 {
+  grid-template-columns: 1fr;
+}
+.homeblocks--2 {
+  grid-template-columns: 1fr 1fr;
+}
+.homeblocks--3 {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14rpx;
+}
+.homeblocks--1 .homeblocks__card {
+  min-height: 156rpx;
+  padding: 26rpx 30rpx;
+}
+.homeblocks__card--parcel {
+  background: linear-gradient(135deg, #e5f6eb 0%, #f3fbf6 100%);
+  border-color: #cfe6d7;
+  box-shadow: 0 8rpx 24rpx rgba(15, 62, 34, 0.06);
+}
+.homeblocks__card--parcel .homeblocks__title {
+  color: #0f331e;
+}
+.homeblocks__card--parcel .homeblocks__sub {
+  color: #476855;
+}
+.homeblocks__parcel-head {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  flex-wrap: wrap;
+}
+.homeblocks__parcel-pill {
+  font-size: 18rpx;
+  font-weight: 700;
+  color: #11803b;
+  background: #ffffff;
+  border: 1px solid #cce5d5;
+  padding: 2rpx 12rpx;
+  border-radius: 999rpx;
+}
+.homeblocks__cta--parcel {
+  display: inline-flex;
+  align-items: center;
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  background: #169e4b;
+  color: #ffffff !important;
+  font-size: 20rpx;
+}
+/* 3 项并排：图标 + 文字轻巧金刚格 */
+.homeblocks__tile {
+  position: relative;
+  border-radius: 26rpx;
+  padding: 24rpx 12rpx 22rpx;
+  background: #ffffff;
+  border: 1px solid #e4ede7;
+  box-shadow: 0 6rpx 20rpx rgba(15, 42, 26, 0.045);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8rpx;
+}
+.homeblocks__tile:active {
+  transform: scale(0.97);
+  opacity: 0.92;
+}
+.homeblocks__tile-icon {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 22rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4rpx;
+}
+.homeblocks__tile-icon--wheel {
+  background: linear-gradient(145deg, #e2f7e4 0%, #c8f0cf 100%);
+  color: #0f7a38;
+}
+.homeblocks__tile-icon--group {
+  background: linear-gradient(145deg, #fff1e2 0%, #ffe0c2 100%);
+  color: #c2570f;
+}
+.homeblocks__tile-icon--parcel {
+  background: linear-gradient(145deg, #e5f6eb 0%, #c6eed6 100%);
+  color: #169e4b;
+}
+.homeblocks__tile-glyph {
+  font-size: 34rpx;
+  font-weight: 900;
+  line-height: 1;
+}
+.homeblocks__tile-title {
+  font-size: 26rpx;
+  font-weight: 800;
+  color: #13221a;
+  line-height: 1.2;
+}
+.homeblocks__tile-sub {
+  font-size: 20rpx;
+  color: #6f8076;
+  line-height: 1.2;
 }
 .homeblocks__card {
   position: relative;

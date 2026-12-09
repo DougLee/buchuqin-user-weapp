@@ -62,7 +62,16 @@ function page(name, exposed, api, extra = {}, globals = {}) {
       preloadPayTemplates: async () => {},
       requestSubscribeAuth: () => {},
     },
-    "./media": {},
+    "./media": {
+      choosePhoto: async () => "",
+      uploadParcelPhoto: async () => "photo-id",
+      ocrPickupPhoto: async () => ({
+        available: false,
+        pickupCode: "",
+        phoneTail: "",
+        phone: "",
+      }),
+    },
     "./ParcelDock.vue": {},
     ...extra,
   };
@@ -177,39 +186,70 @@ test("切换规格后的晚到报价不能覆盖新报价", async () => {
   await tick();
   assert.equal(p.quote.value.fee, 900);
 });
-test("四种驿站要求都只展开必填资料，截图和选填信息默认折叠", async () => {
-  for (const needName of [true, false]) {
-    for (const needPhone of [true, false]) {
-      const p = page("create", "pickupGroups,extraOpen", {
-        ...initial,
-        entry: async () => ({
-          ...entry,
-          service: {
-            ...entry.service,
-            stations: [{ ...station, needName, needPhone }],
-          },
+test("合并取件与收货信息：默认折叠代人取件并在提交时自动同步姓名手机号", async () => {
+  const created = [];
+  const p = page("create", "form,extraOpen,submit", {
+    ...initial,
+    entry: async () => ({
+      ...entry,
+      service: {
+        ...entry.service,
+        stations: [{ ...station, needName: true, needPhone: true }],
+      },
+    }),
+    quote: async () => ({ fee: 600, discount: 600, payable: 0 }),
+    create: async (payload) => {
+      created.push(payload);
+      return { id: "o1", status: "waiting" };
+    },
+  });
+  p.onLoad({});
+  await tick();
+  assert.equal(p.extraOpen.value, false);
+  Object.assign(p.form, {
+    buildingId: "b",
+    size: "small",
+    mode: "downstairs",
+    pickupCode: "14-2-308",
+    contactName: "李同学",
+    contactPhone: "13900139000",
+    authorized: true,
+  });
+  await nextTick();
+  await tick();
+  await p.submit();
+  assert.equal(created.length, 1);
+  assert.equal(created[0].pickupName, "李同学");
+  assert.equal(created[0].pickupPhone, "13900139000");
+});
+test("上传取件截图自动触发 OCR 填充取件码并校验手机尾号", async () => {
+  const p = page(
+    "create",
+    "form,shot,pickShot,ocrNote,ocrPhoneTail,phoneTailWarning",
+    initial,
+    {
+      "./media": {
+        choosePhoto: async () => "/tmp/sms.jpg",
+        uploadParcelPhoto: async () => "shot-1",
+        ocrPickupPhoto: async () => ({
+          available: true,
+          pickupCode: "14-3-2085",
+          phoneTail: "8842",
+          phone: "",
         }),
-      });
-      p.onLoad({});
-      await tick();
-      const groups = p.pickupGroups.value;
-      assert.equal(p.extraOpen.value, false);
-      assert.deepEqual(
-        Array.from(groups[0].fields, (f) => f.key),
-        [
-          ...(needName ? ["pickupName"] : []),
-          ...(needPhone ? ["pickupPhone"] : []),
-        ],
-      );
-      assert.deepEqual(
-        Array.from(groups[1].fields, (f) => f.key),
-        [
-          ...(needName ? [] : ["pickupName"]),
-          ...(needPhone ? [] : ["pickupPhone"]),
-        ],
-      );
-    }
-  }
+      },
+    },
+  );
+  p.onLoad({});
+  await tick();
+  p.form.contactPhone = "13800130000";
+  await p.pickShot();
+  assert.equal(p.shot.value, "/tmp/sms.jpg");
+  assert.equal(p.form.pickupCode, "14-3-2085");
+  assert.equal(p.ocrPhoneTail.value, "8842");
+  assert.ok(p.phoneTailWarning.value.includes("8842"));
+  p.form.contactPhone = "13800138842";
+  assert.equal(p.phoneTailWarning.value, "");
 });
 test("按显示顺序定位第一个漏项，折叠区有错会展开，楼下单跳过寝室资料", async () => {
   const p = page("create", "form,submit,extraOpen,markedField,messageFor", {
@@ -243,14 +283,17 @@ test("按显示顺序定位第一个漏项，折叠区有错会展开，楼下�
   await check("buildingId", { size: "small" });
   await check("mode", { buildingId: "b" });
   await check("pickupCode", { mode: "room" });
-  await check("pickupName", { pickupCode: "A" });
-  await check("pickupPhone", { pickupName: "取件人", pickupPhone: "12" });
-  assert.equal(p.extraOpen.value, true);
-  await check("contactName", { pickupPhone: "" });
+  await check("contactName", { pickupCode: "A" });
   await check("contactPhone", { contactName: "收货人" });
   await check("floor", { contactPhone: "13000000000" });
   await check("room", { floor: "3" });
-  await check("authorized", { mode: "downstairs", floor: "" });
+  await check("pickupPhone", { room: "302", pickupPhone: "12" });
+  assert.equal(p.extraOpen.value, true);
+  await check("authorized", {
+    mode: "downstairs",
+    floor: "",
+    pickupPhone: "",
+  });
 });
 test("提交未知时同一笔重试复用 requestId，零元单不启动微信支付", async () => {
   const payloads = [];
@@ -806,4 +849,25 @@ test("下单页自动预填用户默认收货地址的楼栋、楼层、寝室�
   assert.equal(p.form.contactPhone, "13800138000");
   assert.equal(p.form.floor, "4");
   assert.equal(p.form.room, "408");
+});
+
+test("抢单大厅区分无筛选空态与筛选后为空，清空筛选会重新加载列表", async () => {
+  const filters = [];
+  const p = page("hall", "refresh,changeFilter,resetFilters,hasFilter,station,mode,building", {
+    entry: async () => entry,
+    hall: async (_page, filter) => {
+      filters.push({ ...filter });
+      return { list: [], total: 0 };
+    },
+  });
+  await p.refresh();
+  assert.equal(p.hasFilter.value, false);
+  await p.changeFilter("station", "s");
+  assert.equal(p.hasFilter.value, true);
+  await p.resetFilters();
+  assert.equal(p.hasFilter.value, false);
+  assert.equal(p.station.value, "");
+  assert.equal(p.mode.value, "");
+  assert.equal(p.building.value, "");
+  assert.equal(filters.at(-1).stationId, "");
 });

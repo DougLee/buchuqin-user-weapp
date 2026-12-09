@@ -41,7 +41,7 @@ const updatesAvailable = ref(false);
 const notice = ref("");
 const qualified = computed(() => entry.value?.verified && entry.value.agreed);
 const allStations = computed(() => [
-  { id: "", name: "所有驿站" },
+  { id: "", name: "取件地点" },
   ...(entry.value?.service.stations || []),
 ]);
 const allBuildings = computed(() => [
@@ -49,10 +49,27 @@ const allBuildings = computed(() => [
   ...(entry.value?.service.buildings || []),
 ]);
 const allModes = [
-  { id: "", name: "全部送法" },
+  { id: "", name: "配送方式" },
   { id: "downstairs", name: "送到楼下" },
   { id: "room", name: "送到寝室" },
 ];
+const hasFilter = computed(
+  () => !!(station.value || building.value || mode.value),
+);
+async function resetFilters() {
+  if (!hasFilter.value) {
+    await list();
+    return;
+  }
+  station.value = "";
+  building.value = "";
+  mode.value = "";
+  page.value = 1;
+  total.value = 0;
+  rows.value = [];
+  hasList.value = updatesAvailable.value = failed.value = false;
+  await list();
+}
 const stationIndex = computed(() =>
   allStations.value.findIndex((o) => o.id === station.value),
 );
@@ -448,25 +465,10 @@ function openCreate() {
 </script>
 <template>
   <view class="page parcel-page parcel-page--hero parcel-page--dock">
-    <view class="p-hero">
+    <view class="p-hero hall-hero">
       <view class="p-hero__glow" />
       <view class="p-hero__top">
         <view>
-          <view class="hall-live-row">
-            <view
-              class="p-hero__dot"
-              :class="{ 'p-hero__dot--off': entry && (!entry.enabled || !entry.open) }"
-            />
-            <text class="hall-kicker">
-              {{
-                entry
-                  ? entry.enabled && entry.open
-                    ? "本校区 · 实时抢单大厅"
-                    : "本校区 · 暂停新单"
-                  : "本校区 · 校园跑腿服务"
-              }}
-            </text>
-          </view>
           <text class="p-hero__title">
             {{ total > 0 ? `${total} 单待抢` : "抢单大厅" }}
           </text>
@@ -485,11 +487,6 @@ function openCreate() {
         >
           <text>+ 我要下单</text>
         </view>
-      </view>
-      <view class="p-hero__chips">
-        <text class="p-hero__chip">顺路赚服务费</text>
-        <text class="p-hero__chip">拍照留证</text>
-        <text class="p-hero__chip">收货码秒结</text>
       </view>
     </view>
 
@@ -702,24 +699,30 @@ function openCreate() {
         <view v-if="!rows.length && !hasList" class="parcel-card parcel-empty">
           <text class="parcel-sub">正在加载可接订单…</text>
         </view>
+        <view v-else-if="!rows.length && hasFilter" class="parcel-card parcel-empty">
+          <view class="parcel-empty__badge">筛</view>
+          <text class="parcel-empty__title">没有符合条件的订单</text>
+          <text class="parcel-sub">换个取件地点或配送方式试试</text>
+          <view class="hall-empty-ops">
+            <button
+              class="parcel-secondary"
+              :disabled="more"
+              @tap="resetFilters"
+            >
+              清空筛选
+            </button>
+          </view>
+        </view>
         <view v-else-if="!rows.length" class="parcel-card parcel-empty">
-          <view class="parcel-empty__badge">箱</view>
-          <text class="parcel-empty__title">当前暂无可接订单</text>
-          <text class="parcel-sub">可以先刷新看看，或者发一单让顺路同学帮你取</text>
+          <view class="parcel-empty__badge">单</view>
+          <text class="parcel-empty__title">暂时没有可接的订单</text>
           <view class="hall-empty-ops">
             <button
               class="parcel-secondary"
               :disabled="more"
               @tap="list()"
             >
-              刷新大厅
-            </button>
-            <button
-              v-if="entry.enabled && entry.open"
-              class="primary-btn"
-              @tap="visit('create')"
-            >
-              发单找人拿
+              刷新
             </button>
           </view>
         </view>
@@ -749,17 +752,9 @@ function openCreate() {
 <style scoped lang="scss">
 @import "./parcel.scss";
 
-.hall-live-row {
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
-  margin-bottom: 6rpx;
-}
-
-.hall-kicker {
-  font-size: 22rpx;
-  font-weight: 700;
-  color: $p-deep-mid;
+.hall-hero {
+  padding-top: 24rpx;
+  padding-bottom: 48rpx;
 }
 
 .hall-hero-cta {

@@ -56,6 +56,85 @@ export function uploadParcelPhoto(
     }),
   );
 }
+export interface PickupOcrResult {
+  available: boolean;
+  pickupCode: string;
+  phoneTail: string;
+  phone: string;
+  message?: string;
+}
+export function ocrPickupPhoto(path: string): Promise<PickupOcrResult> {
+  const owner = token();
+  if (!owner) {
+    return Promise.resolve({
+      available: false,
+      pickupCode: "",
+      phoneTail: "",
+      phone: "",
+      message: "请重新登录",
+    });
+  }
+  return new Promise((resolve) =>
+    uni.uploadFile({
+      url: BASE_URL + "/parcel/ocr-pickup",
+      filePath: path,
+      name: "file",
+      header: { Authorization: "Bearer " + owner },
+      success: (r) => {
+        if (owner !== token()) {
+          resolve({
+            available: false,
+            pickupCode: "",
+            phoneTail: "",
+            phone: "",
+          });
+          return;
+        }
+        try {
+          const b = JSON.parse(r.data) as ApiResult<PickupOcrResult>;
+          if (
+            r.statusCode >= 200 &&
+            r.statusCode < 300 &&
+            b.code === 0 &&
+            b.data
+          ) {
+            resolve({
+              available: Boolean(b.data.available),
+              pickupCode: String(b.data.pickupCode || ""),
+              phoneTail: String(b.data.phoneTail || ""),
+              phone: String(b.data.phone || ""),
+              message: b.data.message,
+            });
+            return;
+          }
+          resolve({
+            available: false,
+            pickupCode: "",
+            phoneTail: "",
+            phone: "",
+            message: b?.message || "暂未识别出信息，请手动核对",
+          });
+        } catch {
+          resolve({
+            available: false,
+            pickupCode: "",
+            phoneTail: "",
+            phone: "",
+            message: "暂未识别出信息，请手动核对",
+          });
+        }
+      },
+      fail: () =>
+        resolve({
+          available: false,
+          pickupCode: "",
+          phoneTail: "",
+          phone: "",
+          message: "截图识别暂不可用，请手动填写",
+        }),
+    }),
+  );
+}
 export function downloadPhoto(order: string, id: string): Promise<string> {
   const owner = token();
   if (!owner) return Promise.reject(new Error("请重新登录"));
