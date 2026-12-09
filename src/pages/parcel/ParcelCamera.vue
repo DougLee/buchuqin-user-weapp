@@ -55,6 +55,10 @@ async function take() {
     /* Cancellation keeps the previous preview. */
   }
 }
+function preview() {
+  if (!local.value) return;
+  uni.previewImage({ urls: [local.value], current: local.value });
+}
 async function usePhoto() {
   if (
     !local.value ||
@@ -112,7 +116,10 @@ async function usePhoto() {
       </button>
     </template>
     <template v-else>
-      <image class="preview" :src="local" mode="aspectFit" />
+      <view class="preview-wrap" @tap="preview">
+        <image class="preview" :src="local" mode="aspectFit" />
+        <text class="preview-hint">点击图片可放大核对</text>
+      </view>
       <text class="parcel-note">包裹完整、画面清晰、未露隐私</text>
       <text v-if="uploadFailed" class="parcel-note">
         上传未成功，网络恢复后可以重试。
@@ -148,6 +155,20 @@ async function usePhoto() {
 </template>
 <style scoped lang="scss">
 @import "./parcel.scss";
+.preview-wrap {
+  position: relative;
+}
+.preview-hint {
+  position: absolute;
+  right: 14rpx;
+  bottom: 14rpx;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+  background: rgba(15, 23, 42, 0.62);
+  color: #ffffff;
+  font-size: 20rpx;
+  font-weight: 700;
+}
 .preview,
 .sample {
   width: 100%;
@@ -155,6 +176,7 @@ async function usePhoto() {
   border-radius: 20rpx;
   overflow: hidden;
   background: #eff1ea;
+  display: block;
 }
 .sample {
   position: relative;
