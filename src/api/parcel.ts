@@ -162,6 +162,8 @@ export interface ParcelEarningBill {
 export interface Page<T> {
   list: T[];
   total: number;
+  userBuildingId?: string | null;
+  userBuildingName?: string;
 }
 interface Payment {
   payment?: WechatPayParams;

@@ -14,7 +14,7 @@ let serial = 0;
 onLoad((q) => {
   role.value = q?.role === "buyer" ? "buyer" : "runner";
   uni.setNavigationBarTitle({
-    title: role.value === "runner" ? "我的接单" : "我下的跑腿单",
+    title: role.value === "runner" ? "我的接单" : "我发布的单",
   });
 });
 const { loading, failed, refresh } = useRefresh(
@@ -40,7 +40,7 @@ function switchRole(nextRole: ParcelRole) {
   total.value = 0;
   page.value = 1;
   uni.setNavigationBarTitle({
-    title: nextRole === "runner" ? "我接的单" : "我下的单",
+    title: nextRole === "runner" ? "我的接单" : "我发布的单",
   });
   void refresh();
 }
@@ -63,31 +63,23 @@ async function next() {
     if (n === serial) more.value = false;
   }
 }
-function openBuyerOrders() {
-  uni.navigateTo({ url: "/pages/orders/index" });
-}
 </script>
 <template>
-  <view
-    class="page parcel-page"
-    :class="{ 'parcel-page--dock': role === 'runner' }"
-  >
-    <view v-if="role === 'runner'" class="runner-tip-bar" @tap="openBuyerOrders">
-      <text class="runner-tip-bar__text">我下的跑腿单已并入主「我的订单」</text>
-      <text class="runner-tip-bar__link">去查看 ›</text>
-    </view>
-    <view v-else class="p-segment">
-      <button
-        class="p-segment__item active"
-        @tap="switchRole('buyer')"
-      >
-        我下的单
-      </button>
+  <view class="page parcel-page parcel-page--dock">
+    <view class="p-segment">
       <button
         class="p-segment__item"
+        :class="{ active: role === 'runner' }"
         @tap="switchRole('runner')"
       >
         我的接单
+      </button>
+      <button
+        class="p-segment__item"
+        :class="{ active: role === 'buyer' }"
+        @tap="switchRole('buyer')"
+      >
+        我发布的单
       </button>
     </view>
     <view v-if="failed" class="parcel-card parcel-empty" @tap="refresh">
@@ -103,9 +95,15 @@ function openBuyerOrders() {
       <view v-if="!items.length" class="parcel-card parcel-empty">
         <view class="parcel-empty__badge">单</view>
         <text class="parcel-empty__title">
-          {{ role === "runner" ? "暂无接单记录" : "暂无下单记录" }}
+          {{ role === "runner" ? "暂无接单记录" : "暂无发布记录" }}
         </text>
-        <text class="parcel-sub">有新订单时会在这里保留完整进度</text>
+        <text class="parcel-sub">
+          {{
+            role === "runner"
+              ? "去抢单大厅接单后，会在这里保留完整进度"
+              : "发布跑腿单后，会在这里与「我的订单」同步展示进度"
+          }}
+        </text>
       </view>
       <button
         v-if="items.length < total"
@@ -118,35 +116,11 @@ function openBuyerOrders() {
       </button>
     </template>
     <ParcelDock
-      v-if="role === 'runner'"
       active="tasks"
-      :badge="items.filter(activeOrder).length"
+      :badge="role === 'runner' ? items.filter(activeOrder).length : undefined"
     />
   </view>
 </template>
 <style scoped lang="scss">
 @import "./parcel.scss";
-
-.runner-tip-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 18rpx 22rpx;
-  margin-bottom: 20rpx;
-  border-radius: 20rpx;
-  background: $p-mint-top;
-  border: 1px solid $p-border;
-}
-
-.runner-tip-bar__text {
-  font-size: 24rpx;
-  color: $p-deep-mid;
-  font-weight: 600;
-}
-
-.runner-tip-bar__link {
-  font-size: 24rpx;
-  color: $p-brand-ink;
-  font-weight: 700;
-}
 </style>

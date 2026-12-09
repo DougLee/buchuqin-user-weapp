@@ -50,6 +50,8 @@ const correction = reactive({
 });
 const handoffPhoto = ref(""),
   shownPhoto = ref(""),
+  activePhotoId = ref(""),
+  photoLoading = ref(false),
   now = ref(Date.now());
 let id = "",
   entryVersion = 0,
@@ -98,6 +100,8 @@ function invalidateRead() {
 function clearPhoto() {
   photoVersion++;
   selectedPhoto = "";
+  activePhotoId.value = "";
+  photoLoading.value = false;
   shownPhoto.value = "";
 }
 function canReadPhoto(r: ParcelOrder | undefined, photo: string) {
@@ -287,6 +291,8 @@ async function showPhoto(photo: string) {
   if (!visible || !current.value || !canReadPhoto(order.value, photo)) return;
   const version = ++photoVersion;
   selectedPhoto = photo;
+  activePhotoId.value = photo;
+  photoLoading.value = true;
   shownPhoto.value = "";
   try {
     const path = await downloadPhoto(id, photo);
@@ -299,7 +305,13 @@ async function showPhoto(photo: string) {
       shownPhoto.value = path;
   } catch {
     if (visible && version === photoVersion) toast("照片当前不可查看");
+  } finally {
+    if (version === photoVersion) photoLoading.value = false;
   }
+}
+function previewLocal(path: string) {
+  if (!path) return;
+  uni.previewImage({ urls: [path], current: path });
 }
 function openCorrect() {
   if (!order.value) return;
@@ -323,6 +335,7 @@ async function correct() {
     toast("请检查取件码、联系人和手机号");
     return;
   }
+  let uploadedShot: string | undefined;
   await run(async () => {
     const shot = correctionShot.value
       ? await uploadParcelPhoto(id, correctionShot.value, "screenshot")
@@ -341,7 +354,13 @@ async function correct() {
       ...changes,
       ...(shot ? { pickupScreenshot: shot } : {}),
     });
+    uploadedShot = shot;
+    correctionShot.value = "";
+    toast("取件资料已补正");
   });
+  if (uploadedShot && visible && current.value) {
+    void showPhoto(uploadedShot);
+  }
 }
 function call(phone?: string) {
   if (phone) uni.makePhoneCall({ phoneNumber: phone });
@@ -680,6 +699,7 @@ async function verify() {
             <button
               v-if="order.pickupScreenshot"
               class="parcel-secondary"
+              :class="{ 'proof-btn--active': activePhotoId === order.pickupScreenshot }"
               @tap="showPhoto(order.pickupScreenshot)"
             >
               取件截图
@@ -687,6 +707,7 @@ async function verify() {
             <button
               v-if="order.pickupPhoto"
               class="parcel-secondary"
+              :class="{ 'proof-btn--active': activePhotoId === order.pickupPhoto }"
               @tap="showPhoto(order.pickupPhoto)"
             >
               取件照
@@ -694,17 +715,21 @@ async function verify() {
             <button
               v-if="order.deliveryPhoto"
               class="parcel-secondary"
+              :class="{ 'proof-btn--active': activePhotoId === order.deliveryPhoto }"
               @tap="showPhoto(order.deliveryPhoto)"
             >
               交付照
             </button>
           </view>
-          <image
-            v-if="shownPhoto && current"
-            class="proof"
-            mode="aspectFit"
-            :src="shownPhoto"
-          />
+          <text v-if="photoLoading" class="parcel-note">正在加载凭证照片…</text>
+          <view v-else-if="shownPhoto && current" class="proof-box" @tap="previewLocal(shownPhoto)">
+            <image
+              class="proof"
+              mode="aspectFit"
+              :src="shownPhoto"
+            />
+            <text class="proof-hint">点击图片可全屏放大查看</text>
+          </view>
         </view>
 
         <view class="parcel-card">
@@ -847,9 +872,23 @@ async function verify() {
               <text class="p-label">{{ label }}</text>
               <input v-model.trim="correction[key]" maxlength="120" />
             </label>
+            <view v-if="correctionShot" class="subform-shot">
+              <view class="subform-shot__thumb-wrap" @tap="previewLocal(correctionShot)">
+                <image class="subform-shot__thumb" :src="correctionShot" mode="aspectFill" />
+                <text class="subform-shot__zoom">点击放大</text>
+              </view>
+              <view class="subform-shot__body">
+                <text class="subform-shot__title">已选择补正截图</text>
+                <text class="subform-shot__sub">点击缩略图可放大核对，点「保存补正」提交</text>
+                <view class="subform-shot__ops">
+                  <button class="subform-shot__btn" @tap="pick('correct')">更换截图</button>
+                  <button class="subform-shot__btn subform-shot__btn--ghost" @tap="correctionShot = ''">移除</button>
+                </view>
+              </view>
+            </view>
             <view class="parcel-actions">
               <button class="parcel-secondary" @tap="pick('correct')">
-                {{ correctionShot ? "已选新截图" : "补充短信截图" }}
+                {{ correctionShot ? "重新选择截图" : "补充短信截图" }}
               </button>
               <button class="primary-btn" :disabled="busy" @tap="correct">
                 保存补正
@@ -864,9 +903,23 @@ async function verify() {
               maxlength="1000"
               placeholder="说明遇到什么问题、包裹现在由谁保管"
             />
+            <view v-if="reportShot" class="subform-shot">
+              <view class="subform-shot__thumb-wrap" @tap="previewLocal(reportShot)">
+                <image class="subform-shot__thumb" :src="reportShot" mode="aspectFill" />
+                <text class="subform-shot__zoom">点击放大</text>
+              </view>
+              <view class="subform-shot__body">
+                <text class="subform-shot__title">已选择凭证照片</text>
+                <text class="subform-shot__sub">点击缩略图可放大核对</text>
+                <view class="subform-shot__ops">
+                  <button class="subform-shot__btn" @tap="pick('report')">更换照片</button>
+                  <button class="subform-shot__btn subform-shot__btn--ghost" @tap="reportShot = ''">移除</button>
+                </view>
+              </view>
+            </view>
             <view class="parcel-actions">
               <button class="parcel-secondary" @tap="pick('report')">
-                {{ reportShot ? "已选凭证" : "补充照片" }}
+                {{ reportShot ? "重新选择照片" : "补充照片" }}
               </button>
               <button class="primary-btn" :disabled="busy" @tap="report">
                 提交校区运营
@@ -1118,12 +1171,118 @@ async function verify() {
   letter-spacing: 8rpx;
 }
 
+.proof-btn--active {
+  background: #dff4e6 !important;
+  color: $p-deep !important;
+  border-color: $p-brand !important;
+}
+
+.proof-box {
+  margin-top: 16rpx;
+}
+
 .proof {
   width: 100%;
   height: 380rpx;
-  margin-top: 16rpx;
   border-radius: 18rpx;
   background: #f4f7f5;
+  display: block;
+}
+
+.proof-hint {
+  display: block;
+  margin-top: 8rpx;
+  text-align: center;
+  font-size: 22rpx;
+  color: $p-sub;
+}
+
+.subform-shot {
+  margin-top: 16rpx;
+  padding: 16rpx;
+  border-radius: 18rpx;
+  background: #f5f9f6;
+  border: 2rpx solid #dfece3;
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+}
+
+.subform-shot__thumb-wrap {
+  position: relative;
+  width: 132rpx;
+  height: 132rpx;
+  border-radius: 14rpx;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #e7efe9;
+}
+
+.subform-shot__thumb {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.subform-shot__zoom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 4rpx 0;
+  text-align: center;
+  font-size: 18rpx;
+  font-weight: 700;
+  color: #ffffff;
+  background: rgba(15, 23, 42, 0.62);
+}
+
+.subform-shot__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.subform-shot__title {
+  font-size: 26rpx;
+  font-weight: 800;
+  color: $p-deep;
+}
+
+.subform-shot__sub {
+  font-size: 21rpx;
+  color: $p-sub;
+  line-height: 1.4;
+}
+
+.subform-shot__ops {
+  display: flex;
+  gap: 10rpx;
+  margin-top: 4rpx;
+}
+
+.subform-shot__btn {
+  margin: 0;
+  padding: 0 18rpx;
+  height: 48rpx;
+  line-height: 48rpx;
+  font-size: 22rpx;
+  font-weight: 700;
+  color: $p-brand;
+  background: #eaf7ef;
+  border-radius: 999rpx;
+  border: none;
+}
+
+.subform-shot__btn::after {
+  border: none;
+}
+
+.subform-shot__btn--ghost {
+  color: $p-sub;
+  background: #eef2ef;
 }
 
 .detail-subform {

@@ -29,7 +29,6 @@ const session = useSessionStore(),
   // 2026-09-08 道哥：券中心待领取数
   claimableCouponCount = ref(0),
   orderCount = ref(0),
-  parcelEntryVisible = ref(false),
   /** 进群二维码（IKQXSD 统一）：校区售后福利群码，空串=入口不渲染 */
   group = ref(""),
   groupOpen = ref(false),
@@ -59,7 +58,6 @@ async function loadProfile() {
     loadedOwner = ownerKey; loaded.value = false;
     addresses.value = []; campusName.value = ""; group.value = "";
     usableCouponCount.value = 0; claimableCouponCount.value = 0; orderCount.value = 0;
-    parcelEntryVisible.value = false;
   }
   const hasData = loaded.value;
   contextPending.value = !hasData;
@@ -81,7 +79,7 @@ async function loadProfile() {
   });
   // 各请求独立容错（IK9AWK）：部分失败不清零其他栏位
   // （IK9SO5：消息中心入口已隐藏，notifications 不再拉取）
-  const [a, b, o, c, pEntry, pCoupons, pRunner, pBuyer] = await Promise.allSettled([
+  const [a, b, o, c, pEntry, pCoupons, pBuyer] = await Promise.allSettled([
     api.addresses(),
     couponsRequest,
     api.userOrders().then(result => {
@@ -92,7 +90,6 @@ async function loadProfile() {
     api.currentCampus(),
     parcelApi.entry(true),
     parcelApi.coupons(),
-    parcelApi.orders("runner", 1, false),
     parcelApi.orders("buyer", 1, false),
   ]);
   if (generation !== loadGeneration || identity !== uni.getStorageSync("token")) return;
@@ -102,9 +99,6 @@ async function loadProfile() {
   usableCouponCount.value = 0;
   claimableCouponCount.value = 0;
   orderCount.value = 0;
-  parcelEntryVisible.value =
-    (pEntry.status === "fulfilled" && pEntry.value.enabled === true) ||
-    (pRunner.status === "fulfilled" && pRunner.value.total > 0);
   addresses.value = a.status === "fulfilled" ? a.value : [];
   campusName.value = c.status === "fulfilled" ? c.value.name : "";
   // IKQXSD 统一：进群码=校区售后福利群（campus store 随 currentCampus 刷新）
@@ -251,7 +245,6 @@ async function onGetPhone(e: { detail: { code?: string } }) {
           }}</text></view
         >
       </button>
-      <view v-if="parcelEntryVisible" @tap="go('/pages/parcel/hall')"><text>跑腿服务 · 接单与收益</text><view class="menu__cell"><text>抢单大厅、我的接单与收益</text></view></view>
       <view @tap="goOrders"
         ><text>我的订单</text
         ><view class="menu__cell"

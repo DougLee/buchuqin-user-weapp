@@ -39,6 +39,8 @@ const failed = ref(false);
 const hasList = ref(false);
 const updatesAvailable = ref(false);
 const notice = ref("");
+const userBuildingId = ref<string | null | undefined>(undefined);
+const userBuildingName = ref("");
 const qualified = computed(() => entry.value?.verified && entry.value.agreed);
 const allStations = computed(() => [
   { id: "", name: "取件地点" },
@@ -168,6 +170,10 @@ async function list(kind: "refresh" | "poll" | "append" = "refresh") {
     }
     rows.value = unique(items.slice(0, wanted));
     total.value = result.total;
+    if ("userBuildingId" in result) {
+      userBuildingId.value = result.userBuildingId ?? null;
+      userBuildingName.value = result.userBuildingName || "";
+    }
     page.value = Math.max(
       1,
       Math.min(page.value, Math.ceil(result.total / PAGE_SIZE)),
@@ -293,6 +299,12 @@ onPullDownRefresh(async () => {
     uni.stopPullDownRefresh();
   }
 });
+function openAddress() {
+  uni.navigateTo({ url: "/pages/address/index" });
+}
+function openMyPublished() {
+  visit("orders", "role=buyer");
+}
 function seeUpdates() {
   uni.pageScrollTo({ scrollTop: 0, duration: 0 });
   scrollTop = 0;
@@ -318,6 +330,8 @@ watch(
       hasList.value =
         false;
     entry.value = pending.value = lastAccepted.value = undefined;
+    userBuildingId.value = undefined;
+    userBuildingName.value = "";
     station.value = building.value = mode.value = focusId = notice.value = "";
     rows.value = [];
     page.value = 1;
@@ -480,12 +494,17 @@ function openCreate() {
             }}
           </text>
         </view>
-        <view
-          class="hall-hero-cta"
-          :class="{ 'hall-hero-cta--off': entry && (!entry.enabled || !entry.open) }"
-          @tap="openCreate"
-        >
-          <text>+ 我要下单</text>
+        <view class="hall-hero-actions">
+          <view class="hall-hero-subbtn" @tap="openMyPublished">
+            <text>我发布的</text>
+          </view>
+          <view
+            class="hall-hero-cta"
+            :class="{ 'hall-hero-cta--off': entry && (!entry.enabled || !entry.open) }"
+            @tap="openCreate"
+          >
+            <text>+ 我要下单</text>
+          </view>
         </view>
       </view>
     </view>
@@ -549,6 +568,11 @@ function openCreate() {
               <text class="hall-filter-caret">▾</text>
             </view>
           </picker>
+        </view>
+
+        <view v-if="userBuildingId === null" class="hall-room-tip" @tap="openAddress">
+          <text class="hall-room-tip__text">送到寝室订单仅同楼栋可见，完善寝室地址可查看本楼寝室单</text>
+          <text class="hall-room-tip__link">去设置 ›</text>
         </view>
 
         <view v-if="lastAccepted" class="hall-accepted">
@@ -757,6 +781,28 @@ function openCreate() {
   padding-bottom: 48rpx;
 }
 
+.hall-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex-shrink: 0;
+}
+
+.hall-hero-subbtn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14rpx 20rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid $p-border-strong;
+  color: $p-deep;
+  font-size: 24rpx;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .hall-hero-cta {
   flex: none;
   display: inline-flex;
@@ -827,6 +873,33 @@ function openCreate() {
   flex: none;
   font-size: 20rpx;
   opacity: 0.65;
+}
+
+.hall-room-tip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14rpx;
+  margin-bottom: 18rpx;
+  padding: 16rpx 22rpx;
+  border-radius: 20rpx;
+  background: #f2f9f4;
+  border: 1px solid $p-border;
+}
+
+.hall-room-tip__text {
+  flex: 1;
+  font-size: 23rpx;
+  color: $p-sub;
+  line-height: 1.4;
+}
+
+.hall-room-tip__link {
+  flex: none;
+  font-size: 23rpx;
+  font-weight: 700;
+  color: $p-brand;
+  white-space: nowrap;
 }
 
 .hall-accepted {
