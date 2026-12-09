@@ -114,8 +114,11 @@ export interface ParcelOrder extends QuoteInput {
   requirement?: string;
   payBy?: string;
   pickedAt?: string;
+  deliveredAt?: string;
   tips?: number[];
   servicePhone?: string;
+  gzhBound?: boolean;
+  gzhQrcodeUrl?: string;
   issueStatus?: string;
   refunds?: { amount: number; status: string }[];
   events?: {

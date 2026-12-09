@@ -5,6 +5,8 @@ import {
   onLoad,
   onPageScroll,
   onPullDownRefresh,
+  onShareAppMessage,
+  onShareTimeline,
   onShow,
   onUnload,
 } from "@dcloudio/uni-app";
@@ -305,6 +307,28 @@ function openAddress() {
 function openMyPublished() {
   visit("orders", "role=buyer");
 }
+onShareAppMessage(() => {
+  const campusId = session.user?.campusId;
+  return {
+    title:
+      total.value > 0
+        ? `校园跑腿抢单大厅 · ${total.value} 单待抢，顺手赚零花`
+        : "校园跑腿抢单大厅 · 顺手带一件，轻松赚零花",
+    path: campusId
+      ? `/pages/parcel/hall?campus=${encodeURIComponent(campusId)}`
+      : "/pages/parcel/hall",
+  };
+});
+onShareTimeline(() => {
+  const campusId = session.user?.campusId;
+  return {
+    title:
+      total.value > 0
+        ? `校园跑腿抢单大厅 · ${total.value} 单待抢`
+        : "校园跑腿抢单大厅 · 顺手带一件，轻松赚零花",
+    query: campusId ? `campus=${encodeURIComponent(campusId)}` : "",
+  };
+});
 function seeUpdates() {
   uni.pageScrollTo({ scrollTop: 0, duration: 0 });
   scrollTop = 0;
@@ -493,6 +517,7 @@ function openCreate() {
           </text>
         </view>
         <view class="hall-hero-actions">
+          <button class="hall-hero-share" open-type="share">分享</button>
           <view class="hall-hero-subbtn" @tap="openMyPublished">
             <text>我发布的</text>
           </view>
@@ -501,7 +526,7 @@ function openCreate() {
             :class="{ 'hall-hero-cta--off': entry && (!entry.enabled || !entry.open) }"
             @tap="openCreate"
           >
-            <text>+ 我要下单</text>
+            <text>+ 下单</text>
           </view>
         </view>
       </view>
@@ -816,8 +841,27 @@ function openCreate() {
 .hall-hero-actions {
   display: flex;
   align-items: center;
-  gap: 12rpx;
+  gap: 10rpx;
   flex-shrink: 0;
+}
+
+.hall-hero-share {
+  flex: none;
+  margin: 0;
+  padding: 0 18rpx;
+  height: 58rpx;
+  line-height: 58rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid $p-border-strong;
+  color: $p-brand;
+  font-size: 23rpx;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.hall-hero-share::after {
+  border: none;
 }
 
 .hall-hero-subbtn {
@@ -825,12 +869,13 @@ function openCreate() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 14rpx 20rpx;
+  height: 58rpx;
+  padding: 0 18rpx;
   border-radius: 999rpx;
   background: rgba(255, 255, 255, 0.9);
   border: 1px solid $p-border-strong;
   color: $p-deep;
-  font-size: 24rpx;
+  font-size: 23rpx;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -840,11 +885,12 @@ function openCreate() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 14rpx 26rpx;
+  height: 58rpx;
+  padding: 0 22rpx;
   border-radius: 999rpx;
   background: $p-brand;
   color: #ffffff;
-  font-size: 25rpx;
+  font-size: 24rpx;
   font-weight: 700;
   white-space: nowrap;
   box-shadow: 0 8rpx 20rpx rgba(22, 158, 75, 0.24);

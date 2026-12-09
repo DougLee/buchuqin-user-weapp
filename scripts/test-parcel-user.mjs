@@ -40,6 +40,7 @@ function page(name, exposed, api, extra = {}, globals = {}) {
       onPageScroll: () => {},
       onPullDownRefresh: () => {},
       onShareAppMessage: () => {},
+      onShareTimeline: () => {},
       onLoad: (f) => {
         onLoad = f;
       },

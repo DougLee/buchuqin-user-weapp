@@ -454,7 +454,9 @@ function toggleDetail() {
 }
 
 function go(id: string) {
-  uni.redirectTo({ url: "/pages/parcel/detail?id=" + encodeURIComponent(id) });
+  uni.redirectTo({
+    url: "/pages/parcel/detail?id=" + encodeURIComponent(id) + "&justCreated=1",
+  });
 }
 
 async function submit() {

@@ -52,8 +52,11 @@ const handoffPhoto = ref(""),
   shownPhoto = ref(""),
   activePhotoId = ref(""),
   photoLoading = ref(false),
+  gzhModal = ref(false),
   now = ref(Date.now());
 let id = "",
+  justCreated = false,
+  gzhAutoPrompted = false,
   entryVersion = 0,
   readVersion = 0,
   reading: Promise<void> | undefined,
@@ -84,6 +87,74 @@ function orderAgain() {
 const visibleStatus = computed(() =>
   order.value ? statuses[order.value.status] : "",
 );
+type FlowState = "done" | "current" | "todo";
+const flowSteps = computed(() => {
+  const o = order.value;
+  const defs = [
+    { key: "pay", label: "下单支付" },
+    { key: "wait", label: "等待接单" },
+    { key: "pick", label: "驿站取件" },
+    { key: "deliver", label: "配送中" },
+    { key: "done", label: "确认完成" },
+  ];
+  if (!o) return [];
+  if (o.status === "closed") {
+    const reached = o.deliveredAt
+      ? 4
+      : o.pickedAt
+        ? 3
+        : o.acceptedAt
+          ? 2
+          : o.effectiveAt
+            ? 1
+            : 0;
+    return defs.map((d, i) => ({
+      ...d,
+      state: (i < reached ? "done" : "todo") as FlowState,
+    }));
+  }
+  const idxMap: Record<string, number> = {
+    pending_payment: 0,
+    waiting: 1,
+    accepted: 2,
+    delivering: 3,
+    delivered: 4,
+    completed: 5,
+  };
+  const currentIdx = idxMap[o.status] ?? 0;
+  return defs.map((d, i) => ({
+    ...d,
+    state: (i < currentIdx
+      ? "done"
+      : i === currentIdx
+        ? "current"
+        : "todo") as FlowState,
+  }));
+});
+const flowHint = computed(() => {
+  const o = order.value;
+  if (!o) return "";
+  const map: Record<string, string> = {
+    pending_payment: "请尽快完成支付，支付后订单将发布到抢单大厅",
+    waiting: "订单已发布，正在等待同校跑腿员抢单",
+    accepted: "跑腿员已接单，正在前往驿站取件",
+    delivering: "跑腿员已拍照取件，正在配送途中",
+    delivered: "包裹已送达，请确认收货或向跑腿员提供 6 位收货码",
+    completed: "本单已顺利完成签收与结算",
+    closed: "本单已关闭终止，如已支付款项将按原路径退回",
+  };
+  return map[o.status] || "";
+});
+const showGzhGuide = computed(() => {
+  const o = order.value;
+  return (
+    !!o &&
+    isBuyer.value &&
+    !!o.gzhQrcodeUrl &&
+    o.gzhBound !== true &&
+    !["completed", "closed"].includes(o.status)
+  );
+});
 const waitTip = computed(
   () =>
     !!order.value?.effectiveAt &&
@@ -92,6 +163,7 @@ const waitTip = computed(
 );
 onLoad((q) => {
   id = String(q?.id || "");
+  justCreated = String(q?.justCreated || "") === "1";
 });
 function invalidateRead() {
   readVersion++;
@@ -132,6 +204,17 @@ async function readOrder(version: number, showSpinner: boolean) {
     order.value = r;
     current.value = true;
     failed.value = false;
+    if (
+      justCreated &&
+      !gzhAutoPrompted &&
+      r.buyerId === session.user?.id &&
+      r.gzhQrcodeUrl &&
+      r.gzhBound !== true &&
+      !["pending_payment", "completed", "closed"].includes(r.status)
+    ) {
+      gzhAutoPrompted = true;
+      gzhModal.value = true;
+    }
   } catch {
     if (version === readVersion) {
       failed.value = true;
@@ -549,6 +632,64 @@ async function verify() {
             订单问题 ·
             {{ order.issueStatus === "resolved" ? "已处理" : "校区跟进中" }}
           </text>
+        </view>
+
+        <view class="parcel-card flow-card">
+          <view class="flow-card__head">
+            <text class="flow-card__title">订单进度</text>
+            <text
+              class="flow-card__badge"
+              :class="{
+                'is-done': order.status === 'completed',
+                'is-closed': order.status === 'closed',
+              }"
+            >
+              {{ visibleStatus }}
+            </text>
+          </view>
+          <view class="flow-steps">
+            <view
+              v-for="(step, idx) in flowSteps"
+              :key="step.key"
+              class="flow-step"
+              :class="`is-${step.state}`"
+            >
+              <view class="flow-step__track">
+                <view
+                  class="flow-step__line flow-step__line--left"
+                  :class="{
+                    'is-hidden': idx === 0,
+                    'is-filled': step.state !== 'todo',
+                  }"
+                />
+                <view class="flow-step__dot">
+                  <text v-if="step.state === 'done'" class="flow-step__check">✓</text>
+                  <view v-else-if="step.state === 'current'" class="flow-step__pulse" />
+                </view>
+                <view
+                  class="flow-step__line flow-step__line--right"
+                  :class="{
+                    'is-hidden': idx === flowSteps.length - 1,
+                    'is-filled': step.state === 'done',
+                  }"
+                />
+              </view>
+              <text class="flow-step__label">{{ step.label }}</text>
+            </view>
+          </view>
+          <text v-if="flowHint" class="flow-card__hint">{{ flowHint }}</text>
+        </view>
+
+        <view
+          v-if="showGzhGuide"
+          class="gzh-banner"
+          @tap="gzhModal = true"
+        >
+          <view class="gzh-banner__copy">
+            <text class="gzh-banner__title">关注服务号，取件后微信提醒</text>
+            <text class="gzh-banner__sub">跑腿员拍照拿到包裹后，第一时间推送服务号消息</text>
+          </view>
+          <text class="gzh-banner__cta">去关注 ›</text>
         </view>
 
         <view class="parcel-card">
@@ -974,6 +1115,30 @@ async function verify() {
           </view>
         </view>
       </view>
+
+      <view
+        v-if="gzhModal && order.gzhQrcodeUrl"
+        class="gzh-mask"
+        @tap="gzhModal = false"
+      >
+        <view class="gzh-pop" @tap.stop>
+          <text class="gzh-pop__title">关注服务号，不错过取件通知</text>
+          <text class="gzh-pop__sub">
+            跑腿员拍照取到你的包裹后，会立即向你推送一条服务号消息
+          </text>
+          <image
+            class="gzh-pop__qr"
+            :src="order.gzhQrcodeUrl"
+            mode="widthFix"
+            show-menu-by-longpress
+            @tap="previewLocal(order.gzhQrcodeUrl)"
+          />
+          <text class="gzh-pop__tip">长按二维码识别关注（也可点击放大保存）</text>
+          <button class="primary-btn gzh-pop__btn" @tap="gzhModal = false">
+            我知道了
+          </button>
+        </view>
+      </view>
     </view>
   </view>
 </template>
@@ -1336,5 +1501,241 @@ async function verify() {
   font-size: 27rpx;
   font-weight: 600;
   color: $p-ink;
+}
+
+.flow-card {
+  padding: 24rpx 22rpx 22rpx;
+}
+
+.flow-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 22rpx;
+}
+
+.flow-card__title {
+  font-size: 28rpx;
+  font-weight: 800;
+  color: $p-deep;
+}
+
+.flow-card__badge {
+  font-size: 22rpx;
+  font-weight: 700;
+  color: $p-brand;
+  background: #e9f8ee;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+}
+
+.flow-card__badge.is-done {
+  background: #0f7a38;
+  color: #ffffff;
+}
+
+.flow-card__badge.is-closed {
+  background: #f2f4f3;
+  color: $p-sub;
+}
+
+.flow-steps {
+  display: flex;
+  align-items: flex-start;
+}
+
+.flow-step {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.flow-step__track {
+  width: 100%;
+  height: 36rpx;
+  display: flex;
+  align-items: center;
+}
+
+.flow-step__line {
+  flex: 1;
+  height: 4rpx;
+  background: #e3ebe6;
+}
+
+.flow-step__line.is-filled {
+  background: $p-brand;
+}
+
+.flow-step__line.is-hidden {
+  background: transparent;
+}
+
+.flow-step__dot {
+  flex: none;
+  width: 30rpx;
+  height: 30rpx;
+  border-radius: 50%;
+  background: #e5ede8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.flow-step.is-done .flow-step__dot {
+  background: $p-brand;
+  color: #ffffff;
+}
+
+.flow-step.is-current .flow-step__dot {
+  width: 34rpx;
+  height: 34rpx;
+  background: #ffffff;
+  border: 5rpx solid $p-brand;
+  box-shadow: 0 0 0 6rpx rgba(22, 158, 75, 0.18);
+  box-sizing: border-box;
+}
+
+.flow-step__check {
+  font-size: 18rpx;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1;
+}
+
+.flow-step__pulse {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: $p-brand;
+}
+
+.flow-step__label {
+  font-size: 21rpx;
+  color: #8b9a91;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.flow-step.is-done .flow-step__label {
+  color: $p-ink;
+}
+
+.flow-step.is-current .flow-step__label {
+  color: $p-brand;
+  font-weight: 800;
+}
+
+.flow-card__hint {
+  display: block;
+  margin-top: 18rpx;
+  padding: 14rpx 18rpx;
+  border-radius: 14rpx;
+  background: #f4faf6;
+  font-size: 23rpx;
+  color: $p-deep-mid;
+  line-height: 1.45;
+}
+
+.gzh-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-bottom: 22rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 22rpx;
+  background: linear-gradient(135deg, #e7f8ee 0%, #f5fcf7 100%);
+  border: 1px solid #bce4c9;
+}
+
+.gzh-banner__copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.gzh-banner__title {
+  font-size: 26rpx;
+  font-weight: 800;
+  color: $p-deep;
+}
+
+.gzh-banner__sub {
+  font-size: 22rpx;
+  color: $p-sub;
+  line-height: 1.4;
+}
+
+.gzh-banner__cta {
+  flex: none;
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #ffffff;
+  background: $p-brand;
+  padding: 10rpx 20rpx;
+  border-radius: 999rpx;
+  white-space: nowrap;
+}
+
+.gzh-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.5);
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40rpx;
+}
+
+.gzh-pop {
+  width: 100%;
+  max-width: 600rpx;
+  background: #ffffff;
+  border-radius: 30rpx;
+  padding: 36rpx 32rpx 30rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.gzh-pop__title {
+  font-size: 32rpx;
+  font-weight: 800;
+  color: $p-deep;
+}
+
+.gzh-pop__sub {
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  color: $p-sub;
+  line-height: 1.5;
+}
+
+.gzh-pop__qr {
+  width: 380rpx;
+  margin: 26rpx 0 14rpx;
+  border-radius: 18rpx;
+  background: #f5f8f6;
+}
+
+.gzh-pop__tip {
+  font-size: 22rpx;
+  color: $p-brand;
+  font-weight: 600;
+  margin-bottom: 24rpx;
+}
+
+.gzh-pop__btn {
+  width: 100%;
+  margin: 0;
 }
 </style>
