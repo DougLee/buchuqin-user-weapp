@@ -253,10 +253,18 @@ async function correct() {
 const call = (phone?: string) => { if (phone) uni.makePhoneCall({ phoneNumber: phone }); };
 const contactService = () => (order.value?.servicePhone ? call(order.value.servicePhone) : uni.switchTab({ url: "/pages/profile/index" }));
 
-const refundStates: Record<string, string> = { pending: "退款待处理", processing: "退款中", succeeded: "退款成功", failed: "退款待核", unknown: "退款核对中" };
+const refundStates: Record<string, string> = {
+  requested: "退款已提交（预计1~3分钟原路退回）",
+  pending: "退款待处理",
+  processing: "退款处理中（预计1~3分钟原路退回）",
+  succeeded: "已原路退款",
+  failed: "退款待核对",
+  unknown: "退款查询中",
+};
 const eventNames: Record<string, string> = {
   created: "已提交订单", accept: "跑腿员已接单", paid: "服务费支付成功", pickup: "已拍照取件", deliver: "已送达待确认",
   confirm: "收货人确认签收", verify: "收货码已核验", correct: "取件资料已补正", closed: "订单已关闭",
+  release: "跑腿员已退回抢单大厅", "pickup-timeout-release": "取件超时已自动退回大厅",
   report: "问题已提交运营", refund: "运营已核定退款", "admin-confirm": "校区运营已核实收货", "auto-confirm": "满24小时自动确认收货",
 };
 
@@ -317,8 +325,9 @@ async function verify() {
       </view>
 
       <view class="parcel-body p-hero-overlap">
-        <view v-if="order.refunds?.length || order.issueStatus" class="detail-alerts">
+        <view v-if="order.refunds?.length || order.issueStatus || (order.status === 'closed' && isBuyer && order.discount > 0)" class="detail-alerts">
           <text v-for="(r, i) in order.refunds" :key="i" class="detail-alert">{{ refundStates[r.status] || "退款核对中" }} · ¥{{ money(r.amount) }}</text>
+          <text v-if="order.status === 'closed' && isBuyer && order.discount > 0 && !order.refunds?.length" class="detail-alert">订单已关闭 · 有效跑腿券已自动退回账户</text>
           <text v-if="order.issueStatus" class="detail-alert">订单问题 · {{ order.issueStatus === "resolved" ? "已处理" : "校区跟进中" }}</text>
         </view>
 
@@ -408,10 +417,11 @@ async function verify() {
             <button v-if="has('confirm')" class="primary-btn" :disabled="busy" @tap="confirmAction('confirm', '确认已收到包裹？', '请核对已经实际收到本单包裹。')">确认收货</button>
             <button v-if="has('verify')" class="primary-btn" @tap="form = 'verify'">核验收货码</button>
             <button v-if="has('correct')" class="parcel-secondary" @tap="openCorrect">补正取件资料</button>
+            <button v-if="has('release')" class="parcel-secondary" :disabled="busy" @tap="confirmAction('release', '退回抢单大厅？', '未取件前可将本单退回大厅给其他同学接单（每日最多主动退单 2 次）。')">退回大厅</button>
             <button v-if="has('report')" class="parcel-chip" @tap="openReport">{{ order.status === "completed" ? "申请售后" : "反馈问题" }}</button>
             <button v-if="isBuyer || isRunner" class="parcel-chip" @tap="contactService">联系校区客服</button>
             <button v-if="canOrderAgain && order.status !== 'waiting'" class="parcel-secondary" @tap="orderAgain">再下一单</button>
-            <button v-if="has('cancel')" class="parcel-danger" :disabled="busy" @tap="confirmAction('cancel', '取消这笔订单？', '已付金额将原路退回，优惠券按规则退回。')">取消订单</button>
+            <button v-if="has('cancel')" class="parcel-danger" :disabled="busy" @tap="confirmAction('cancel', '取消这笔订单？', order.status === 'accepted' ? '接单 3 分钟内可免费取消，已付金额将立即原路退回，有效跑腿券自动退回。' : '已付金额将立即原路退回，有效跑腿券自动退回。')">{{ order.status === "accepted" ? "取消订单（3分钟内）" : "取消订单" }}</button>
           </view>
 
           <view v-if="form === 'verify'" class="detail-subform">
