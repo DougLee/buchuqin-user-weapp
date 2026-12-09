@@ -48,38 +48,17 @@ defineProps<{ order: ParcelOrder; role?: ParcelRole }>();
       </view>
       <view class="p-tags">
         <text class="p-tag p-tag--accent">{{ sizeLabels[order.size] }}</text>
-        <text
-          class="p-tag"
-          :class="{ 'p-tag--room': order.mode === 'room' }"
-        >
-          {{ modeLabels[order.mode] }}
-        </text>
-        <text v-if="order.tip > 0" class="p-tag p-tag--tip">
-          加价 +¥{{ money(order.tip) }}
-        </text>
+        <text class="p-tag" :class="{ 'p-tag--room': order.mode === 'room' }">{{ modeLabels[order.mode] }}</text>
       </view>
-      <text v-if="order.formerRunner" class="parcel-sub">
-        已转派 · 本单跑腿收益 ¥0.00
-      </text>
     </view>
     <view class="p-ticket__cut" />
     <view class="p-ticket__stub">
-      <text class="p-ticket__stub-label">
-        {{ role === "runner" ? "订单报酬" : "服务费" }}
+      <text class="p-ticket__stub-label">{{ role === "runner" ? "订单报酬" : "服务费" }}</text>
+      <text class="p-ticket__amount">
+        <text class="p-ticket__yen">¥</text>{{ money(role === "runner" ? order.reward : order.fee) }}
       </text>
-      <text v-if="!order.formerRunner" class="p-ticket__amount">
-        <text class="p-ticket__yen">¥</text
-        >{{ money(role === "runner" ? order.reward + order.tip : order.fee) }}
-      </text>
-      <text v-else class="parcel-sub">¥0.00</text>
       <view class="p-stub-btn p-stub-btn--ghost">
-        {{
-          order.actions?.includes("handoff-accept")
-            ? "接手邀请"
-            : order.actions?.includes("pickup")
-              ? "去取件"
-              : "查看进度"
-        }}
+        {{ order.actions?.includes("pickup") ? "去取件" : "查看进度" }}
       </view>
     </view>
   </view>

@@ -1,9 +1,10 @@
 import { request } from "./request";
 import type { WechatPayParams } from "../types";
 
-export type ParcelMode = "downstairs" | "room";
 export type ParcelSize = "small" | "medium" | "large";
-export type OrderStatus =
+export type ParcelMode = "downstairs" | "room";
+export type ParcelRole = "buyer" | "runner";
+export type ParcelStatus =
   | "pending_payment"
   | "waiting"
   | "accepted"
@@ -11,32 +12,21 @@ export type OrderStatus =
   | "delivered"
   | "completed"
   | "closed";
-export type ParcelRole = "buyer" | "runner";
-export type OrderAction =
-  | "accept"
-  | "cancel"
-  | "pay"
-  | "tip"
-  | "pickup"
-  | "deliver"
-  | "confirm"
-  | "verify"
-  | "correct"
-  | "report"
-  | "handoff-accept"
-  | "handoff-ready";
-export interface Station {
+export type OrderAction = "accept" | "pay" | "cancel" | "correct" | "pickup" | "deliver" | "confirm" | "verify" | "report";
+
+export interface ParcelStation {
   id: string;
   name: string;
   needName?: boolean;
   needPhone?: boolean;
   open?: boolean;
 }
-export interface Building extends Station {
+export interface ParcelBuilding {
+  id: string;
+  name: string;
   downstairs: boolean;
   room: boolean;
   point: string;
-  freeAccess: boolean;
   requirement?: string;
 }
 export interface Entry {
@@ -44,15 +34,10 @@ export interface Entry {
   open: boolean;
   verified: boolean;
   agreed: boolean;
-  boundBuildingId?: string;
   service: {
-    stations: Station[];
-    buildings: Building[];
+    stations: ParcelStation[];
+    buildings: ParcelBuilding[];
     prices: Record<ParcelSize, Record<ParcelMode, number>>;
-    tips: number[];
-    openAt?: string;
-    closeAt?: string;
-    pickupMinutes?: number;
   };
 }
 export interface QuoteInput {
@@ -67,26 +52,16 @@ export interface ParcelQuote {
   discount: number;
   payable: number;
 }
-export interface OrderInput extends QuoteInput {
-  requestId: string;
-  quotedFee: number;
-  authorized: boolean;
-  pickupCode: string;
-  pickupName: string;
-  pickupPhone: string;
-  contactName: string;
-  contactPhone: string;
-  floor: string;
-  room: string;
-  pickupScreenshot?: string;
-}
-export interface ParcelOrder extends QuoteInput {
+export interface ParcelOrder {
   id: string;
+  status: ParcelStatus;
+  size: ParcelSize;
+  mode: ParcelMode;
   buyerId?: string;
   runnerId?: string;
-  formerRunner?: boolean;
-  status: OrderStatus;
+  stationId: string;
   stationName: string;
+  buildingId: string;
   buildingName: string;
   fee: number;
   discount: number;
@@ -115,20 +90,12 @@ export interface ParcelOrder extends QuoteInput {
   payBy?: string;
   pickedAt?: string;
   deliveredAt?: string;
-  tips?: number[];
   servicePhone?: string;
   gzhBound?: boolean;
   gzhQrcodeUrl?: string;
   issueStatus?: string;
   refunds?: { amount: number; status: string }[];
-  events?: {
-    id?: string;
-    kind?: string;
-    label?: string;
-    text?: string;
-    message?: string;
-    createdAt?: string;
-  }[];
+  events?: { id?: string; kind?: string; label?: string; text?: string; message?: string; createdAt?: string }[];
 }
 export interface ParcelCoupon {
   id: string;
@@ -168,52 +135,36 @@ export interface Page<T> {
   userBuildingId?: string | null;
   userBuildingName?: string;
 }
-interface Payment {
-  payment?: WechatPayParams;
-  paid?: boolean;
-}
+
 const enc = encodeURIComponent;
-function query(values: Record<string, string | number | undefined>) {
-  return Object.keys(values)
-    .filter((k) => values[k] !== undefined && values[k] !== "")
-    .map((k) => enc(k) + "=" + enc(String(values[k])))
-    .join("&");
-}
-const get = <T>(route: string, silent = false) =>
-  request<T>("/parcel" + route, { silent });
-const post = <T>(route: string, data?: object) =>
-  request<T>("/parcel" + route, { method: "POST", data });
+const qs = (p: Record<string, string | number | boolean | undefined>) => {
+  const parts = Object.entries(p)
+    .filter(([, v]) => v !== "" && v !== undefined && v !== null)
+    .map(([k, v]) => `${k}=${enc(String(v))}`);
+  return parts.length ? "?" + parts.join("&") : "";
+};
+
 export const parcelApi = {
-  entry: (silent = false) => get<Entry>("/entry", silent),
-  quote: (data: QuoteInput) => post<ParcelQuote>("/quote", data),
-  create: (data: OrderInput) => post<ParcelOrder>("/orders", data),
-  order: (id: string, silent = false) =>
-    get<ParcelOrder>("/orders/" + enc(id), silent),
+  entry: (silent = false) => request<Entry>("/parcel/entry", { silent }),
+  quote: (data: QuoteInput) => request<ParcelQuote>("/parcel/quote", { method: "POST", data }),
+  create: (data: object) => request<ParcelOrder>("/parcel/orders", { method: "POST", data }),
+  order: (id: string, silent = false) => request<ParcelOrder>(`/parcel/orders/${enc(id)}`, { silent }),
   orders: (role: ParcelRole, page = 1, active = false) =>
-    get<Page<ParcelOrder>>(
-      "/orders?" + query({ role, page, active: active ? "true" : undefined }),
-    ),
-  hall: (
-    page = 1,
-    filters: { stationId?: string; buildingId?: string; mode?: string } = {},
-    options: { pageSize?: number; silent?: boolean } = {},
-  ) =>
-    get<Page<ParcelOrder>>(
-      "/hall?" + query({ ...filters, page, pageSize: options.pageSize }),
-      options.silent,
-    ),
-  act: (id: string, action: OrderAction, body?: object) =>
-    post<ParcelOrder>("/orders/" + enc(id) + "/" + action, body),
-  pay: (id: string) => post<Payment>("/orders/" + enc(id) + "/pay"),
-  tip: (id: string, amount: number) =>
-    post<Payment>("/orders/" + enc(id) + "/tip", { amount }),
-  agree: () => post("/runner/agree"),
-  bind: (buildingId: string) => post("/runner/bind", { buildingId }),
-  coupons: () =>
-    get<{ available: ParcelCoupon[]; owned: ParcelCoupon[] }>("/coupons"),
-  claim: (id: string) => post("/coupons/" + enc(id) + "/claim"),
+    request<Page<ParcelOrder>>("/parcel/orders" + qs({ role, page, active: active ? "true" : undefined })),
+  hall: (page = 1, filter: Record<string, string | undefined> = {}, opts: { pageSize?: number; silent?: boolean } = {}) =>
+    request<Page<ParcelOrder>>("/parcel/hall" + qs({ page, pageSize: opts.pageSize, ...filter }), { silent: opts.silent }),
+  agree: () => request("/parcel/runner/agree", { method: "POST" }),
+  pay: (id: string) => request<{ payment?: WechatPayParams; paid?: boolean }>(`/parcel/orders/${enc(id)}/pay`, { method: "POST" }),
+  act: (id: string, action: OrderAction, data?: object) =>
+    request<ParcelOrder>(`/parcel/orders/${enc(id)}/${action}`, { method: "POST", data }),
+  coupons: () => request<{ available: ParcelCoupon[]; owned: ParcelCoupon[] }>("/parcel/coupons"),
+  claim: (id: string) => request(`/parcel/coupons/${enc(id)}/claim`, { method: "POST" }),
   earnings: (page = 1) =>
-    get<Page<ParcelEarning>>("/earnings?" + query({ page })),
+    request<{ summary: { settled: number; pending: number; estimated: number }; list: ParcelEarning[]; total: number }>(
+      "/parcel/earnings" + qs({ page }),
+    ),
   earningBills: (page = 1) =>
-    get<Page<ParcelEarningBill>>("/earnings?" + query({ view: "bills", page })),
+    request<{ summary: { settled: number; pending: number; estimated: number }; list: ParcelEarningBill[]; total: number }>(
+      "/parcel/earnings" + qs({ page, view: "bills" }),
+    ),
 };

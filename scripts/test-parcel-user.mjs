@@ -656,14 +656,14 @@ test("凭证下载中发生撤权、页面隐藏或账号变化均不会显示�
   await tick();
 });
 
-test("个人收益独立分页，切换后不混入旧页或重复预计收益，历史实付未知不会当作到账", async () => {
+test("个人收益独立分页，切换后不混入旧页或重复预计收益", async () => {
   const reads = [];
   const first = {
     id: "post",
     amount: 800,
     orderId: "own-order",
     billPeriod: "2026-11-02",
-    status: "unknown",
+    status: "billed",
   };
   const second = {
     id: "prior",
@@ -674,13 +674,12 @@ test("个人收益独立分页，切换后不混入旧页或重复预计收益�
   const bank = {
     id: "bill",
     payable: 2000,
-    transferAmount: 1500,
+    transferAmount: 2000,
     status: "paid",
-    differencePeriod: "2026-11-16",
   };
   const p = page(
     "earnings",
-    "view,orders,bills,total,page,next,select,refresh,billState,difference",
+    "view,orders,bills,total,page,next,select,refresh,billState",
     {
       earnings: (n) => {
         reads.push(["orders", n]);
@@ -704,11 +703,9 @@ test("个人收益独立分页，切换后不混入旧页或重复预计收益�
   assert.equal(p.total.value, 1);
   assert.equal(p.bills.value.length, 1);
   assert.equal(p.orders.value.length, 0);
-  assert.equal(p.difference(bank), 500);
-  assert.equal(p.difference({ ...bank, transferAmount: 2500 }), -500);
-  assert.equal(p.billState({ ...bank, transferAmount: null }), "到账金额待核");
-  assert.equal(p.difference({ ...bank, transferAmount: null }), 0);
-  assert.equal(p.billState({ ...bank, status: "processing" }), "到账待核");
+  assert.equal(p.billState(bank), "已到账");
+  assert.equal(p.billState({ ...bank, status: "processing" }), "打款中");
+  assert.equal(p.billState({ ...bank, status: "no_payment" }), "本期无应付");
   await p.next();
   assert.deepEqual(reads, [
     ["orders", 1],

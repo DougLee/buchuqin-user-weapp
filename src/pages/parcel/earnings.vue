@@ -65,24 +65,15 @@ async function next() {
 
 const orderStates: Record<string, string> = {
   estimated: "预计收益",
-  pending: "预计收益",
-  frozen: "冻结中",
-  eligible: "待结算",
-  held: "争议待核",
-  adjustment: "收益调整",
-  unknown: "付款待核",
+  pending: "待结算",
+  billed: "已计入周账",
+  paid: "已打款",
 };
 function billState(b: ParcelEarningBill) {
-  if (b.status === "paid")
-    return b.transferAmount == null ? "到账金额待核" : "已核实到账";
-  if (b.status === "processing") return "到账待核";
+  if (b.status === "paid") return "已到账";
+  if (b.status === "processing") return "打款中";
   if (b.status === "no_payment") return "本期无应付";
   return "待付款";
-}
-function difference(b: ParcelEarningBill) {
-  return b.status === "paid" && b.transferAmount != null
-    ? b.payable - b.transferAmount
-    : 0;
 }
 </script>
 <template>
@@ -177,41 +168,9 @@ function difference(b: ParcelEarningBill) {
             class="parcel-line"
             >已发起转账 ¥{{ money(b.transferAmount) }}</text
           >
-          <text v-if="b.status === 'paid' && b.paidAt" class="parcel-sub" style="margin-top: 10rpx"
-            >付款时间 {{ timeText(b.paidAt) }}</text
-          >
-          <text
-            v-if="
-              b.status === 'paid' &&
-              b.transferRecordedAt &&
-              b.transferRecordedAt !== b.paidAt
-            "
-            class="parcel-sub"
-          >
-            实付核对时间 {{ timeText(b.transferRecordedAt) }}
+          <text v-if="b.status === 'paid' && b.paidAt" class="parcel-sub" style="margin-top: 10rpx">
+            付款时间 {{ timeText(b.paidAt) }}
           </text>
-          <view v-if="difference(b)" class="earn-diff">
-            {{ difference(b) > 0 ? "应补" : "应抵回" }} ¥{{
-              money(Math.abs(difference(b)))
-            }}，{{
-              b.differencePeriod
-                ? "已计入 " + b.differencePeriod + " 起的周账"
-                : "待计入后续周账"
-            }}
-          </view>
-          <text
-            v-for="s in b.differenceSources"
-            :key="s.period"
-            class="parcel-note"
-            >本期{{ s.amount > 0 ? "补入" : "抵扣" }}
-            {{ s.period }} 起的周账差额 ¥{{ money(Math.abs(s.amount)) }}</text
-          >
-          <text v-if="b.carryIn < 0" class="parcel-note"
-            >上期结转抵扣 ¥{{ money(-b.carryIn) }}</text
-          >
-          <text v-if="b.carryOut < 0" class="parcel-note"
-            >结转后期抵扣 ¥{{ money(-b.carryOut) }}</text
-          >
         </view>
       </template>
       <view v-if="!count" class="parcel-card parcel-empty">

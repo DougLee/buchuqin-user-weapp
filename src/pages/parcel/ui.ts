@@ -1,6 +1,6 @@
 import { onHide, onShow, onUnload } from "@dcloudio/uni-app";
 import { ref } from "vue";
-import type { OrderStatus, ParcelOrder } from "../../api/parcel";
+import type { ParcelStatus, ParcelOrder } from "../../api/parcel";
 import { fenToYuan } from "../../utils/money";
 import type { WechatPayParams } from "../../types";
 export const sizeLabels = { small: "小件", medium: "中件", large: "大件" };
@@ -10,7 +10,7 @@ export const sizeLimits = {
   large: "5 公斤 · 50 厘米",
 };
 export const modeLabels = { downstairs: "送到楼下", room: "送到寝室" };
-export const statuses: Record<OrderStatus, string> = {
+export const statuses: Record<ParcelStatus, string> = {
   pending_payment: "待支付",
   waiting: "待接单",
   accepted: "待取件",
