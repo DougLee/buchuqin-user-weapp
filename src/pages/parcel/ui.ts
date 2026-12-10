@@ -24,10 +24,11 @@ export const activeOrder = (o: ParcelOrder) =>
   !["completed", "closed"].includes(o.status);
 export function timeText(v?: string) {
   if (!v) return "";
-  const d = new Date(v);
-  if (!Number.isFinite(d.getTime())) return "";
+  const ms = new Date(v).getTime();
+  if (!Number.isFinite(ms)) return "";
+  const d = new Date(ms + 8 * 3600000);
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 }
 export function remaining(end: string, now: number) {
   const seconds = Math.max(

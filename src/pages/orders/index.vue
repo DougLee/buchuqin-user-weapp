@@ -159,6 +159,11 @@ async function pay(order: UserOrderRow) {
   } catch { /* 原支付流程提示错误，订单保留，可进入详情重试。 */ }
   finally { paying.value = ''; }
 }
+function formatOrderDate(iso: string) {
+  const ms = new Date(iso).getTime();
+  if (!Number.isFinite(ms)) return '—';
+  return new Date(ms + 8 * 3600000).toISOString().slice(0, 19).replace('T', ' ');
+}
 onShow(() => { void preloadPayTemplates(); void load(); });
 onHide(() => { generation++; loading.value = false; loadingMore.value = false; });
 onReachBottom(() => { void load(active.value, true); });
@@ -180,7 +185,7 @@ onPullDownRefresh(async () => { try { await load(); } finally { uni.stopPullDown
           <text class="order__parcel-spec">{{ order.items[0]?.name || '跑腿服务' }}</text>
         </view>
         <view v-else class="order__goods"><image v-for="(line, index) in order.items.slice(0, 3)" :key="`${line.id}:${index}`" :src="line.image" mode="aspectFit" /><text class="muted">共 {{ order.items.reduce((n, i) => n + i.quantity, 0) }} 件</text></view>
-        <text class="order-date">{{ new Date(order.createdAt).toLocaleString('zh-CN', { hour12: false }) }}</text>
+        <text class="order-date">{{ formatOrderDate(order.createdAt) }}</text>
         <view class="order__bottom"><text>{{ order.businessType === 'parcel' ? '点击查看取件与收货进度' : order.deliveryText }}</text><text class="order__price">{{ amountLabel(order) }} ¥{{ fenToYuan(order.payableAmount) }}</text></view>
         <view v-if="order.status === 'pending-payment'" class="order__pay" @tap.stop><text class="order__countdown">{{ countdownText(order) }}</text><button class="order__pay-btn" :disabled="!!paying" @tap="pay(order)">{{ paying === order.key ? '正在支付…' : '去支付' }}</button></view>
       </view>
