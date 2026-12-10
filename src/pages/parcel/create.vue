@@ -40,6 +40,7 @@ const stationFields = computed(() =>
     ? station.value.fields
     : [{ key: "pickupCode", label: "取件码", required: true }],
 );
+const hasPickupCodeField = computed(() => stationFields.value.some((f) => f.key === "pickupCode"));
 const customValues = reactive<Record<string, string>>({});
 function fieldValue(key: string) {
   return key === "pickupCode" ? form.pickupCode : customValues[key] || "";
@@ -162,10 +163,9 @@ async function pickShot() {
     const res = await ocrPickupPhoto(path);
     if (version !== shotVersion || shot.value !== path) return;
     const notes: string[] = [];
-    if (res.pickupCode) {
-      const targetKey = stationFields.value.some((f) => f.key === "pickupCode") ? "pickupCode" : stationFields.value[0]?.key || "pickupCode";
-      setFieldValue(targetKey, res.pickupCode);
-      notes.push((stationFields.value.find((f) => f.key === targetKey)?.label || "取件码") + " " + res.pickupCode);
+    if (res.pickupCode && hasPickupCodeField.value) {
+      setFieldValue("pickupCode", res.pickupCode);
+      notes.push((stationFields.value.find((f) => f.key === "pickupCode")?.label || "取件码") + " " + res.pickupCode);
     }
     if (res.phone) {
       if (!form.contactPhone) form.contactPhone = res.phone;
@@ -377,8 +377,8 @@ async function submit() {
             <view v-if="!shot" class="shot-upload" :class="{ disabled: immutable }" @tap="pickShot">
               <view class="shot-upload__icon">+</view>
               <view class="shot-upload__copy">
-                <text class="shot-upload__title">上传取件短信 / 菜鸟截图</text>
-                <text class="shot-upload__sub">自动识别取件码与手机尾号，减少手动输入</text>
+                <text class="shot-upload__title">{{ hasPickupCodeField ? "上传取件短信 / 菜鸟截图" : "上传取货凭证截图（选填）" }}</text>
+                <text class="shot-upload__sub">{{ hasPickupCodeField ? "自动识别取件码与手机尾号，减少手动输入" : "可上传订单截图，方便跑腿员核对取货" }}</text>
               </view>
               <text class="shot-upload__cta">去上传</text>
             </view>
