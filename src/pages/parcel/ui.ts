@@ -35,7 +35,11 @@ export function remaining(end: string, now: number) {
     0,
     Math.ceil((new Date(end).getTime() - now) / 1000),
   );
-  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 export const visit = (page: string, query = "") =>
   uni.navigateTo({ url: "/pages/parcel/" + page + (query ? "?" + query : "") });
