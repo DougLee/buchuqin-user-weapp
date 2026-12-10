@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { onLoad, onShow } from "@dcloudio/uni-app";
+import { onLoad } from "@dcloudio/uni-app";
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import { api } from "../../api";
 import { parcelApi, type Entry, type ParcelCoupon, type ParcelMode, type ParcelOrder, type ParcelQuote, type ParcelSize, type QuoteInput } from "../../api/parcel";
 import { useSessionStore } from "../../stores/session";
-import { preloadPayTemplates, requestSubscribeAuth } from "../../utils/payment";
 import { choosePhoto, ocrPickupPhoto, uploadParcelPhoto } from "./media";
 import { modeLabels, money, payWechat, sizeLabels, sizeLimits, toast } from "./ui";
 
@@ -124,7 +123,6 @@ async function load() {
   }
 }
 
-onShow(() => { void preloadPayTemplates(); });
 onLoad((q) => { repeatId = q?.repeat ? String(q.repeat) : ""; void load(); });
 watch(() => form.buildingId, () => {
   if (!modes.value.includes(form.mode as ParcelMode)) form.mode = modes.value.length === 1 ? modes.value[0]! : "";
@@ -257,7 +255,6 @@ async function submit() {
   if (!quote.value) return refreshQuote();
   if (firstProblem.value) return mark(firstProblem.value);
   if (!selection.value) return;
-  requestSubscribeAuth();
   busy.value = true;
   try {
     if (!created.value) {

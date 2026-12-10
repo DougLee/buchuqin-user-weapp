@@ -465,8 +465,8 @@ async function verify() {
 
         <view v-if="showGzhGuide" class="gzh-banner" @tap="gzhModal = true">
           <view class="gzh-banner__copy">
-            <text class="gzh-banner__title">关注服务号，取件后微信提醒</text>
-            <text class="gzh-banner__sub">跑腿员拍照拿到包裹后，第一时间推送服务号消息</text>
+            <text class="gzh-banner__title">关注服务号，实时接收订单进度</text>
+            <text class="gzh-banner__sub">接单、取件、送达、退款等节点第一时间微信通知</text>
           </view>
           <text class="gzh-banner__cta">去关注 ›</text>
         </view>
@@ -587,8 +587,8 @@ async function verify() {
 
       <view v-if="gzhModal && order.gzhQrcodeUrl" class="gzh-mask" @tap="gzhModal = false">
         <view class="gzh-pop" @tap.stop>
-          <text class="gzh-pop__title">关注服务号，不错过取件通知</text>
-          <text class="gzh-pop__sub">跑腿员拍照取到你的包裹后，会立即向你推送一条服务号消息</text>
+          <text class="gzh-pop__title">关注服务号，实时接收跑腿进度</text>
+          <text class="gzh-pop__sub">订单被接单、拍照取件、送达或异常退款时，都会第一时间向你推送服务号消息</text>
           <image class="gzh-pop__qr" :src="order.gzhQrcodeUrl" mode="widthFix" show-menu-by-longpress @tap="previewLocal(order.gzhQrcodeUrl)" />
           <text class="gzh-pop__tip">长按二维码识别关注（也可点击放大保存）</text>
           <button class="primary-btn gzh-pop__btn" @tap="gzhModal = false">我知道了</button>
