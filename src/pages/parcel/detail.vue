@@ -109,6 +109,55 @@ const flowHint = computed(() => {
 const showGzhGuide = computed(
   () => !!order.value && isBuyer.value && !!order.value.gzhQrcodeUrl && order.value.gzhBound !== true && !["completed", "closed"].includes(order.value.status),
 );
+const gzhSyncing = ref(false);
+let gzhSilentSynced = false;
+
+function getWxLoginCode(): Promise<string> {
+  return new Promise((resolve) => {
+    if (typeof uni.login !== "function") return resolve("");
+    uni.login({
+      provider: "weixin",
+      success: (res) => resolve(res?.code ? String(res.code) : ""),
+      fail: () => resolve(""),
+    });
+  });
+}
+
+async function silentSyncGzh() {
+  if (gzhSilentSynced || !order.value || !isBuyer.value || order.value.gzhBound === true) return;
+  gzhSilentSynced = true;
+  try {
+    const code = await getWxLoginCode();
+    if (!code) return;
+    const res = await parcelApi.syncGzh(code, false, true);
+    if (order.value && res.gzhBound) {
+      order.value = { ...order.value, gzhBound: true };
+      gzhModal.value = false;
+    }
+  } catch { /* silent background unionId sync */ }
+}
+
+async function confirmGzhFollowed() {
+  if (gzhSyncing.value) return;
+  gzhSyncing.value = true;
+  try {
+    const code = await getWxLoginCode();
+    const res = await parcelApi.syncGzh(code || undefined, true, false);
+    if (res.gzhBound) {
+      if (order.value) order.value = { ...order.value, gzhBound: true };
+      gzhModal.value = false;
+      toast("已开启服务号进度提醒");
+    } else if (!res.hasUnionId) {
+      toast("暂未获取到微信身份标识，请稍后重试");
+    } else {
+      toast("暂未检测到关注记录，请先长按识别关注服务号");
+    }
+  } catch {
+    toast("刷新状态失败，请稍后重试");
+  } finally {
+    gzhSyncing.value = false;
+  }
+}
 
 onLoad((q) => {
   id = String(q?.id || "");
@@ -143,6 +192,9 @@ async function readOrder(version: number, showSpinner: boolean) {
     if (justCreated && !gzhAutoPrompted && r.buyerId === session.user?.id && r.gzhQrcodeUrl && r.gzhBound !== true && !["pending_payment", "completed", "closed"].includes(r.status)) {
       gzhAutoPrompted = true;
       gzhModal.value = true;
+    }
+    if (r.buyerId === session.user?.id && r.gzhBound !== true && !["completed", "closed"].includes(r.status)) {
+      void silentSyncGzh();
     }
   } catch {
     if (version === readVersion) { failed.value = true; current.value = false; clearPhoto(); }
@@ -590,8 +642,9 @@ async function verify() {
           <text class="gzh-pop__title">关注服务号，实时接收跑腿进度</text>
           <text class="gzh-pop__sub">订单被接单、拍照取件、送达或异常退款时，都会第一时间向你推送服务号消息</text>
           <image class="gzh-pop__qr" :src="order.gzhQrcodeUrl" mode="widthFix" show-menu-by-longpress @tap="previewLocal(order.gzhQrcodeUrl)" />
-          <text class="gzh-pop__tip">长按二维码识别关注（也可点击放大保存）</text>
-          <button class="primary-btn gzh-pop__btn" @tap="gzhModal = false">我知道了</button>
+          <text class="gzh-pop__tip">长按二维码识别关注（也可点击放大保存），关注后点击下方按钮立即生效</text>
+          <button class="primary-btn gzh-pop__btn" :disabled="gzhSyncing" @tap="confirmGzhFollowed">{{ gzhSyncing ? "正在核对关注状态…" : "我已关注，刷新状态" }}</button>
+          <button class="parcel-secondary gzh-pop__btn gzh-pop__btn--sub" :disabled="gzhSyncing" @tap="gzhModal = false">稍后再说</button>
         </view>
       </view>
     </view>
@@ -618,6 +671,7 @@ async function verify() {
 .receipt-ticket__tip { display: block; font-size: 22rpx; color: #9a5b13; line-height: 1.45; }
 .timeline__note { font-size: 24rpx; color: $p-deep-mid; background: #f4faf6; padding: 8rpx 14rpx; border-radius: 10rpx; margin: 4rpx 0; line-height: 1.45; }
 .report-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 65; background: #fff; border-radius: 32rpx 32rpx 0 0; padding: 18rpx 30rpx calc(36rpx + env(safe-area-inset-bottom)); box-shadow: 0 -16rpx 48rpx rgba(15, 23, 42, 0.18); }
+.gzh-pop__btn--sub { margin-top: 14rpx; }
 .report-sheet__handle { width: 72rpx; height: 8rpx; border-radius: 999rpx; background: #d7e2db; margin: 0 auto 20rpx; }
 .report-sheet__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18rpx; }
 .report-sheet__title { font-size: 32rpx; font-weight: 800; color: $p-deep; }

@@ -166,6 +166,12 @@ const qs = (p: Record<string, string | number | boolean | undefined>) => {
 
 export const parcelApi = {
   entry: (silent = false) => request<Entry>("/parcel/entry", { silent }),
+  syncGzh: (code?: string, force = false, silent = false) =>
+    request<{ gzhBound: boolean; gzhQrcodeUrl: string; hasUnionId: boolean }>("/parcel/gzh/sync", {
+      method: "POST",
+      data: { ...(code ? { code } : {}), force },
+      silent,
+    }),
   quote: (data: QuoteInput) => request<ParcelQuote>("/parcel/quote", { method: "POST", data }),
   create: (data: object) => request<ParcelOrder>("/parcel/orders", { method: "POST", data }),
   order: (id: string, silent = false) => request<ParcelOrder>(`/parcel/orders/${enc(id)}`, { silent }),
