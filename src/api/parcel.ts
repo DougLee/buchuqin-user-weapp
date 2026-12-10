@@ -14,11 +14,17 @@ export type ParcelStatus =
   | "closed";
 export type OrderAction = "accept" | "pay" | "cancel" | "release" | "correct" | "pickup" | "deliver" | "confirm" | "verify" | "report";
 
+export interface ParcelPickupField {
+  key: string;
+  label: string;
+  required: boolean;
+}
 export interface ParcelStation {
   id: string;
   name: string;
   needName?: boolean;
   needPhone?: boolean;
+  fields?: ParcelPickupField[];
   open?: boolean;
 }
 export interface ParcelBuilding {
@@ -68,6 +74,7 @@ export interface ParcelOrder {
   tip: number;
   reward: number;
   pickupCode?: string;
+  pickupFields?: Array<{ key: string; label: string; value: string }>;
   pickupName?: string;
   pickupPhone?: string;
   contactName?: string;
@@ -95,8 +102,10 @@ export interface ParcelOrder {
   gzhBound?: boolean;
   gzhQrcodeUrl?: string;
   issueStatus?: string;
+  issueReason?: string;
+  adminReply?: { kind: string; note: string; createdAt?: string };
   refunds?: { amount: number; status: string }[];
-  events?: { id?: string; kind?: string; label?: string; text?: string; message?: string; createdAt?: string }[];
+  events?: { id?: string; kind?: string; note?: string; label?: string; text?: string; message?: string; createdAt?: string }[];
 }
 export interface ParcelCoupon {
   id: string;
@@ -107,6 +116,14 @@ export interface ParcelCoupon {
   startsAt?: string;
   endsAt?: string;
   reason?: string;
+}
+export interface ParcelEarningSummary {
+  settled: number;
+  pending: number;
+  estimated: number;
+  totalOrders?: number;
+  completedOrders?: number;
+  activeOrders?: number;
 }
 export interface ParcelEarning {
   id?: string;
@@ -161,11 +178,11 @@ export const parcelApi = {
   coupons: () => request<{ available: ParcelCoupon[]; owned: ParcelCoupon[] }>("/parcel/coupons"),
   claim: (id: string) => request(`/parcel/coupons/${enc(id)}/claim`, { method: "POST" }),
   earnings: (page = 1) =>
-    request<{ summary: { settled: number; pending: number; estimated: number }; list: ParcelEarning[]; total: number }>(
+    request<{ summary?: ParcelEarningSummary; list: ParcelEarning[]; total: number }>(
       "/parcel/earnings" + qs({ page }),
     ),
   earningBills: (page = 1) =>
-    request<{ summary: { settled: number; pending: number; estimated: number }; list: ParcelEarningBill[]; total: number }>(
+    request<{ summary?: ParcelEarningSummary; list: ParcelEarningBill[]; total: number }>(
       "/parcel/earnings" + qs({ page, view: "bills" }),
     ),
 };

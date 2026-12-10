@@ -35,6 +35,24 @@ const immutable = computed(() => busy.value || submissionUncertain.value || !!cr
 const building = computed(() => entry.value?.service.buildings.find((b) => b.id === form.buildingId));
 const stations = computed(() => entry.value?.service.stations.filter((s) => s.open !== false) || []);
 const station = computed(() => stations.value.find((s) => s.id === form.stationId));
+const stationFields = computed(() =>
+  station.value?.fields?.length
+    ? station.value.fields
+    : [{ key: "pickupCode", label: "取件码", required: true }],
+);
+const customValues = reactive<Record<string, string>>({});
+function fieldValue(key: string) {
+  return key === "pickupCode" ? form.pickupCode : customValues[key] || "";
+}
+function setFieldValue(key: string, val: string) {
+  if (key === "pickupCode") form.pickupCode = val;
+  else customValues[key] = val;
+}
+function onFieldInput(key: string, e: unknown) {
+  const detail = (e as { detail?: { value?: string }; target?: { value?: string } })?.detail;
+  const raw = detail?.value ?? (e as { target?: { value?: string } })?.target?.value ?? "";
+  setFieldValue(key, String(raw).trim());
+}
 const modes = computed(() => (["downstairs", "room"] as const).filter((m) => building.value?.[m]));
 const sizes: ParcelSize[] = ["small", "medium", "large"];
 
@@ -144,7 +162,11 @@ async function pickShot() {
     const res = await ocrPickupPhoto(path);
     if (version !== shotVersion || shot.value !== path) return;
     const notes: string[] = [];
-    if (res.pickupCode) { form.pickupCode = res.pickupCode; notes.push("取件码 " + res.pickupCode); }
+    if (res.pickupCode) {
+      const targetKey = stationFields.value.some((f) => f.key === "pickupCode") ? "pickupCode" : stationFields.value[0]?.key || "pickupCode";
+      setFieldValue(targetKey, res.pickupCode);
+      notes.push((stationFields.value.find((f) => f.key === targetKey)?.label || "取件码") + " " + res.pickupCode);
+    }
     if (res.phone) {
       if (!form.contactPhone) form.contactPhone = res.phone;
       else if (form.contactPhone !== res.phone) { extraOpen.value = true; form.pickupPhone = res.phone; }
@@ -183,15 +205,22 @@ const phoneTailWarning = computed(() => {
   return activePhone.endsWith(ocrPhoneTail.value) ? "" : `截图尾号 ${ocrPhoneTail.value} 与当前手机号不一致，如代他人取件可展开下方填写`;
 });
 
-type Field = keyof typeof form;
+type Field = keyof typeof form | `pf:${string}`;
 interface FormProblem { field: Field; message: string; }
 const phonePattern = /^1\d{10}$/;
 const firstProblem = computed<FormProblem | undefined>(() => {
-  if (!station.value) return { field: "stationId", message: "请选择取件驿站" };
+  if (!station.value) return { field: "stationId", message: "请选择取件地点" };
   if (!form.size) return { field: "size", message: "请选择包裹规格" };
   if (!building.value) return { field: "buildingId", message: "请选择收货楼栋" };
   if (!modes.value.includes(form.mode as ParcelMode)) return { field: "mode", message: "请选择送到楼下或寝室" };
-  if (!form.pickupCode.trim()) return { field: "pickupCode", message: "请填写驿站取件码" };
+  for (const f of stationFields.value) {
+    if (f.required && !fieldValue(f.key).trim()) {
+      return {
+        field: f.key === "pickupCode" ? "pickupCode" : (`pf:${f.key}` as Field),
+        message: `请填写${f.label}`,
+      };
+    }
+  }
   if (!form.contactName.trim()) return { field: "contactName", message: "请填写联系人姓名" };
   if (!phonePattern.test(form.contactPhone)) return { field: "contactPhone", message: "请填写有效的手机号" };
   if (form.mode === "room" && !form.floor.trim()) return { field: "floor", message: "请填写收货楼层" };
@@ -212,7 +241,8 @@ async function mark(problem: FormProblem) {
   focusedField.value = undefined;
   if (problem.field === "pickupPhone" || problem.field === "pickupName") extraOpen.value = true;
   await nextTick();
-  uni.pageScrollTo({ selector: "#parcel-" + problem.field, offsetTop: -16, duration: 180 });
+  const domId = problem.field.startsWith("pf:") ? "parcel-pf-" + problem.field.slice(3) : "parcel-" + problem.field;
+  uni.pageScrollTo({ selector: "#" + domId, offsetTop: -16, duration: 180 });
   if (!["stationId", "size", "buildingId", "mode", "authorized"].includes(problem.field)) focusedField.value = problem.field;
 }
 
@@ -238,9 +268,17 @@ async function submit() {
       }
       const effectivePickupName = (extraOpen.value && form.pickupName.trim()) || form.pickupName.trim() || form.contactName.trim();
       const effectivePickupPhone = (extraOpen.value && form.pickupPhone.trim()) || form.pickupPhone.trim() || form.contactPhone.trim();
+      const pickupFieldsPayload: Record<string, string> = {};
+      for (const f of stationFields.value) pickupFieldsPayload[f.key] = fieldValue(f.key).trim();
+      const primaryCode =
+        pickupFieldsPayload.pickupCode ||
+        Object.values(pickupFieldsPayload).find((v) => v) ||
+        form.pickupCode.trim();
       try {
         created.value = await parcelApi.create({
           ...form, ...selection.value,
+          pickupCode: primaryCode,
+          pickupFields: pickupFieldsPayload,
           pickupName: effectivePickupName, pickupPhone: effectivePickupPhone,
           floor: form.mode === "room" ? form.floor : "", room: form.mode === "room" ? form.room : "",
           requestId, quotedFee: quote.value.fee, ...(screenshotId ? { pickupScreenshot: screenshotId } : {}),
@@ -357,11 +395,27 @@ async function submit() {
             </view>
           </view>
 
-          <label id="parcel-pickupCode" class="parcel-row" :class="{ 'field-invalid': messageFor('pickupCode') }">
-            <text class="p-label">取件码</text>
-            <input v-model.trim="form.pickupCode" :disabled="immutable" :focus="focusedField === 'pickupCode'" @blur="focusedField = undefined" maxlength="120" placeholder="上传截图自动识别或手动填写" />
-          </label>
-          <text v-if="messageFor('pickupCode')" class="field-message" role="alert">{{ messageFor("pickupCode") }}</text>
+          <view v-for="f in stationFields" :key="f.key">
+            <label
+              :id="f.key === 'pickupCode' ? 'parcel-pickupCode' : 'parcel-pf-' + f.key"
+              class="parcel-row"
+              :class="{ 'field-invalid': messageFor(f.key === 'pickupCode' ? 'pickupCode' : (`pf:${f.key}` as Field)) }"
+            >
+              <text class="p-label">{{ f.label }}{{ f.required ? "" : "（选填）" }}</text>
+              <input
+                :value="fieldValue(f.key)"
+                :disabled="immutable"
+                :focus="focusedField === (f.key === 'pickupCode' ? 'pickupCode' : (`pf:${f.key}` as Field))"
+                @input="onFieldInput(f.key, $event)"
+                @blur="focusedField = undefined"
+                maxlength="120"
+                :placeholder="f.key === 'pickupCode' ? '上传截图自动识别或手动填写' : `填写${f.label}`"
+              />
+            </label>
+            <text v-if="messageFor(f.key === 'pickupCode' ? 'pickupCode' : (`pf:${f.key}` as Field))" class="field-message" role="alert">
+              {{ messageFor(f.key === "pickupCode" ? "pickupCode" : (`pf:${f.key}` as Field)) }}
+            </text>
+          </view>
 
           <view v-for="f in visibleContactFields" :key="f.key">
             <label :id="'parcel-' + f.key" class="parcel-row" :class="{ 'field-invalid': messageFor(f.key) }">

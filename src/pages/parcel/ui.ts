@@ -22,16 +22,13 @@ export const statuses: Record<ParcelStatus, string> = {
 export const money = fenToYuan;
 export const activeOrder = (o: ParcelOrder) =>
   !["completed", "closed"].includes(o.status);
-export const timeText = (v?: string) =>
-  v
-    ? new Date(v).toLocaleString("zh-CN", {
-        hour12: false,
-        month: "numeric",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : "";
+export function timeText(v?: string) {
+  if (!v) return "";
+  const d = new Date(v);
+  if (!Number.isFinite(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 export function remaining(end: string, now: number) {
   const seconds = Math.max(
     0,

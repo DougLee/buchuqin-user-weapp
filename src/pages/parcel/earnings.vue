@@ -4,6 +4,7 @@ import {
   parcelApi,
   type ParcelEarning,
   type ParcelEarningBill,
+  type ParcelEarningSummary,
 } from "../../api/parcel";
 import { money, useRefresh, timeText, detail } from "./ui";
 import ParcelDock from "./ParcelDock.vue";
@@ -11,22 +12,23 @@ type View = "orders" | "bills";
 const view = ref<View>("orders");
 const orders = ref<ParcelEarning[]>([]);
 const bills = ref<ParcelEarningBill[]>([]);
+const summary = ref<ParcelEarningSummary>({ settled: 0, pending: 0, estimated: 0, totalOrders: 0, completedOrders: 0, activeOrders: 0 });
 const total = ref(0),
   page = ref(1),
   more = ref(false);
-const count = computed(() =>
-  view.value === "orders" ? orders.value.length : bills.value.length,
-);
+const count = computed(() => (view.value === "orders" ? orders.value.length : bills.value.length));
 let revision = 0;
 async function read(n: number, current: () => boolean) {
   if (view.value === "orders") {
     const result = await parcelApi.earnings(n);
     if (!current()) return;
+    if (result.summary) summary.value = result.summary;
     orders.value = n === 1 ? result.list : [...orders.value, ...result.list];
     total.value = result.total;
   } else {
     const result = await parcelApi.earningBills(n);
     if (!current()) return;
+    if (result.summary) summary.value = result.summary;
     bills.value = n === 1 ? result.list : [...bills.value, ...result.list];
     total.value = result.total;
   }
@@ -57,7 +59,6 @@ async function next() {
   try {
     await read(page.value + 1, () => version === revision);
   } catch {
-    /* The request displays the error; the same page remains available. */
   } finally {
     if (version === revision) more.value = false;
   }
@@ -78,21 +79,33 @@ function billState(b: ParcelEarningBill) {
 </script>
 <template>
   <view class="page parcel-page parcel-page--dock">
+    <view class="earn-hero">
+      <view class="earn-hero__top">
+        <view>
+          <text class="earn-hero__label">待结算总金额（元）</text>
+          <text class="earn-hero__main">¥{{ money(summary.pending) }}</text>
+        </view>
+        <view class="earn-hero__pill">
+          <text class="earn-hero__count">共 {{ summary.totalOrders ?? total }} 单</text>
+          <text class="earn-hero__sub">完成 {{ summary.completedOrders ?? 0 }} · 进行中 {{ summary.activeOrders ?? 0 }}</text>
+        </view>
+      </view>
+      <view class="earn-hero__grid">
+        <view class="earn-hero__stat">
+          <text class="earn-hero__stat-label">进行中预计</text>
+          <text class="earn-hero__stat-val">¥{{ money(summary.estimated) }}</text>
+        </view>
+        <view class="earn-hero__divider" />
+        <view class="earn-hero__stat">
+          <text class="earn-hero__stat-label">累计已到账</text>
+          <text class="earn-hero__stat-val">¥{{ money(summary.settled) }}</text>
+        </view>
+      </view>
+    </view>
+
     <view class="p-segment">
-      <button
-        class="p-segment__item"
-        :class="{ active: view === 'orders' }"
-        @tap="select('orders')"
-      >
-        订单收益
-      </button>
-      <button
-        class="p-segment__item"
-        :class="{ active: view === 'bills' }"
-        @tap="select('bills')"
-      >
-        每周收款
-      </button>
+      <button class="p-segment__item" :class="{ active: view === 'orders' }" @tap="select('orders')">订单收益</button>
+      <button class="p-segment__item" :class="{ active: view === 'bills' }" @tap="select('bills')">每周收款</button>
     </view>
 
     <view v-if="failed" class="parcel-card parcel-empty" @tap="refresh">
@@ -105,32 +118,16 @@ function billState(b: ParcelEarningBill) {
     </view>
     <template v-else>
       <template v-if="view === 'orders'">
-        <view
-          v-for="e in orders"
-          :key="e.id || e.orderId"
-          class="parcel-card earn-card"
-          @tap="detail(e.orderId)"
-        >
+        <view v-for="e in orders" :key="e.id || e.orderId" class="parcel-card earn-card" @tap="detail(e.orderId)">
           <view class="parcel-head">
-            <text
-              class="parcel-badge"
-              :class="{
-                'parcel-badge--warn':
-                  e.status === 'frozen' ||
-                  e.status === 'held' ||
-                  e.status === 'unknown',
-              }"
-              >{{
-                e.billPeriod ? "已计入周账" : orderStates[e.status] || "待结算"
-              }}</text
-            >
+            <text class="parcel-badge" :class="{ 'parcel-badge--warn': e.status === 'frozen' || e.status === 'held' || e.status === 'unknown' }">
+              {{ e.billPeriod ? "已计入周账" : orderStates[e.status] || "待结算" }}
+            </text>
             <text class="p-money earn-amount">¥{{ money(e.amount) }}</text>
           </view>
           <view class="earn-meta">
             <text class="parcel-line" style="margin: 0">订单 {{ e.orderId }}</text>
-            <text v-if="e.billPeriod" class="parcel-sub"
-              >账期 {{ e.billPeriod }} 起</text
-            >
+            <text v-if="e.billPeriod" class="parcel-sub">账期 {{ e.billPeriod }} 起</text>
             <text v-else class="parcel-sub">{{ timeText(e.createdAt) }}</text>
           </view>
         </view>
@@ -142,51 +139,26 @@ function billState(b: ParcelEarningBill) {
               <text class="parcel-title">{{ b.period }} 起周账</text>
               <text v-if="b.campusName" class="parcel-sub">{{ b.campusName }}</text>
             </view>
-            <text
-              class="parcel-badge"
-              :class="{
-                'parcel-badge--warn': b.status !== 'paid',
-              }"
-              >{{ billState(b) }}</text
-            >
+            <text class="parcel-badge" :class="{ 'parcel-badge--warn': b.status !== 'paid' }">{{ billState(b) }}</text>
           </view>
           <view class="parcel-row">
             <text class="p-label">本期应付</text>
             <text class="p-val">¥{{ money(b.payable) }}</text>
           </view>
-          <view
-            v-if="b.status === 'paid' && b.transferAmount != null"
-            class="parcel-row"
-          >
+          <view v-if="b.status === 'paid' && b.transferAmount != null" class="parcel-row">
             <text class="p-label">实际到账</text>
-            <text class="p-money" style="font-size: 34rpx">
-              ¥{{ money(b.transferAmount) }}
-            </text>
+            <text class="p-money" style="font-size: 34rpx">¥{{ money(b.transferAmount) }}</text>
           </view>
-          <text
-            v-if="b.status === 'processing' && b.transferAmount != null"
-            class="parcel-line"
-            >已发起转账 ¥{{ money(b.transferAmount) }}</text
-          >
-          <text v-if="b.status === 'paid' && b.paidAt" class="parcel-sub" style="margin-top: 10rpx">
-            付款时间 {{ timeText(b.paidAt) }}
-          </text>
+          <text v-if="b.status === 'processing' && b.transferAmount != null" class="parcel-line">已发起转账 ¥{{ money(b.transferAmount) }}</text>
+          <text v-if="b.status === 'paid' && b.paidAt" class="parcel-sub" style="margin-top: 10rpx">付款时间 {{ timeText(b.paidAt) }}</text>
         </view>
       </template>
       <view v-if="!count" class="parcel-card parcel-empty">
         <view class="parcel-empty__badge">¥</view>
-        <text class="parcel-empty__title">{{
-          view === "orders" ? "暂无跑腿收益记录" : "暂无已出周账"
-        }}</text>
+        <text class="parcel-empty__title">{{ view === "orders" ? "暂无跑腿收益记录" : "暂无已出周账" }}</text>
         <text class="parcel-sub">完成取送任务后收益会自动记录并按周结算</text>
       </view>
-      <button
-        v-if="count < total"
-        class="parcel-secondary"
-        style="width: 100%"
-        :disabled="more"
-        @tap="next"
-      >
+      <button v-if="count < total" class="parcel-secondary" style="width: 100%" :disabled="more" @tap="next">
         {{ more ? "加载中…" : "加载更多" }}
       </button>
     </template>
@@ -195,30 +167,89 @@ function billState(b: ParcelEarningBill) {
 </template>
 <style scoped lang="scss">
 @import "./parcel.scss";
-
+.earn-hero {
+  margin-bottom: 22rpx;
+  padding: 28rpx 28rpx 22rpx;
+  border-radius: 26rpx;
+  background: linear-gradient(135deg, #0d5e2f 0%, #168042 62%, #1d9a50 100%);
+  color: #fff;
+  box-shadow: 0 12rpx 32rpx rgba(13, 94, 47, 0.22);
+}
+.earn-hero__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+.earn-hero__label {
+  display: block;
+  font-size: 23rpx;
+  color: rgba(255, 255, 255, 0.82);
+}
+.earn-hero__main {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 52rpx;
+  font-weight: 800;
+  letter-spacing: -1rpx;
+  font-variant-numeric: tabular-nums;
+}
+.earn-hero__pill {
+  text-align: right;
+  padding: 10rpx 18rpx;
+  border-radius: 18rpx;
+  background: rgba(255, 255, 255, 0.16);
+}
+.earn-hero__count {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 800;
+}
+.earn-hero__sub {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 20rpx;
+  color: rgba(255, 255, 255, 0.84);
+}
+.earn-hero__grid {
+  margin-top: 22rpx;
+  padding-top: 18rpx;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+  display: flex;
+  align-items: center;
+}
+.earn-hero__stat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+.earn-hero__divider {
+  width: 1px;
+  height: 44rpx;
+  background: rgba(255, 255, 255, 0.2);
+  margin: 0 22rpx;
+}
+.earn-hero__stat-label {
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.78);
+}
+.earn-hero__stat-val {
+  font-size: 32rpx;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
 .earn-card {
   display: flex;
   flex-direction: column;
   gap: 14rpx;
 }
-
 .earn-amount {
   font-size: 36rpx;
 }
-
 .earn-meta {
   display: flex;
   flex-direction: column;
   gap: 4rpx;
-}
-
-.earn-diff {
-  margin-top: 14rpx;
-  padding: 14rpx 18rpx;
-  border-radius: 14rpx;
-  background: #fff6e8;
-  color: #9e4b15;
-  font-size: 24rpx;
-  font-weight: 600;
 }
 </style>
