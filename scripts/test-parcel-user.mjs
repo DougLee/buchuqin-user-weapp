@@ -731,6 +731,8 @@ test("首页快递代拿入口等待登录完成后再查询，切号丢弃晚�
   const storage = new Map();
   let entryCalls = 0;
   const parcelEntryEnabled = { value: false };
+  const parcelWaitingCount = { value: 0 };
+  const parcelMaxReward = { value: 0 };
   const exports = {};
   vm.runInNewContext(
     ts.transpileModule(
@@ -740,6 +742,8 @@ test("首页快递代拿入口等待登录完成后再查询，切号丢弃晚�
     {
       exports,
       parcelEntryEnabled,
+      parcelWaitingCount,
+      parcelMaxReward,
       uni: { getStorageSync: (k) => storage.get(k) || "" },
       useSessionStore: () => ({
         ensureLogin: async () => {
@@ -764,13 +768,17 @@ test("首页快递代拿入口等待登录完成后再查询，切号丢弃晚�
   await tick();
   await tick();
   assert.equal(entryCalls, 1);
-  entryReply.resolve({ enabled: true });
+  entryReply.resolve({ enabled: true, waitingCount: 3, maxReward: 420 });
   await running;
   assert.equal(parcelEntryEnabled.value, true);
+  assert.equal(parcelWaitingCount.value, 3);
+  assert.equal(parcelMaxReward.value, 420);
 
   // 切号后晚到响应不能覆盖当前态
   const stale = deferred();
   const staleBox = { value: false };
+  const staleWaiting = { value: 0 };
+  const staleReward = { value: 0 };
   const staleExports = {};
   const staleStorage = new Map([["token", "user-a"]]);
   vm.runInNewContext(
@@ -781,6 +789,8 @@ test("首页快递代拿入口等待登录完成后再查询，切号丢弃晚�
     {
       exports: staleExports,
       parcelEntryEnabled: staleBox,
+      parcelWaitingCount: staleWaiting,
+      parcelMaxReward: staleReward,
       uni: { getStorageSync: (k) => staleStorage.get(k) || "" },
       useSessionStore: () => ({ ensureLogin: async () => {} }),
       parcelApi: { entry: () => stale.promise },
@@ -789,9 +799,11 @@ test("首页快递代拿入口等待登录完成后再查询，切号丢弃晚�
   const oldRun = staleExports.loadParcelEntry();
   await tick();
   staleStorage.set("token", "user-b");
-  stale.resolve({ enabled: true });
+  stale.resolve({ enabled: true, waitingCount: 5, maxReward: 500 });
   await oldRun;
   assert.equal(staleBox.value, false);
+  assert.equal(staleWaiting.value, 0);
+  assert.equal(staleReward.value, 0);
 });
 
 test("下单页自动预填用户默认收货地址的楼栋、楼层、寝室与联系方式", async () => {

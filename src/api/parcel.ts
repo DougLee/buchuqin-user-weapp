@@ -38,6 +38,8 @@ export interface ParcelBuilding {
 export interface Entry {
   enabled: boolean;
   open: boolean;
+  waitingCount?: number;
+  maxReward?: number;
   verified: boolean;
   agreed: boolean;
   service: {

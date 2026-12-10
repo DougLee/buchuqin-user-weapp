@@ -307,6 +307,18 @@ async function loadHome() {
 }
 onShow(loadHome);
 const parcelEntryEnabled = ref(false);
+const parcelWaitingCount = ref(0);
+const parcelMaxReward = ref(0);
+const parcelMaxRewardText = computed(() =>
+  parcelMaxReward.value > 0
+    ? (parcelMaxReward.value / 100).toFixed(2).replace(/\.?0+$/, "")
+    : "",
+);
+const parcelWaitingBadge = computed(() =>
+  parcelWaitingCount.value > 99
+    ? "99+单待抢"
+    : `${parcelWaitingCount.value}单待抢`,
+);
 const homeEntryCount = computed(
   () =>
     Number(wheelActive.value) +
@@ -320,6 +332,8 @@ let parcelEntryRequest = 0;
 async function loadParcelEntry() {
   const current = ++parcelEntryRequest;
   parcelEntryEnabled.value = false;
+  parcelWaitingCount.value = 0;
+  parcelMaxReward.value = 0;
   try {
     await useSessionStore().ensureLogin();
     const identity = String(uni.getStorageSync("token") || "");
@@ -329,7 +343,10 @@ async function loadParcelEntry() {
       current === parcelEntryRequest &&
       identity === String(uni.getStorageSync("token") || "")
     ) {
-      parcelEntryEnabled.value = config.enabled === true;
+      const enabled = config.enabled === true;
+      parcelEntryEnabled.value = enabled;
+      parcelWaitingCount.value = enabled ? Math.max(0, Number(config.waitingCount || 0)) : 0;
+      parcelMaxReward.value = enabled ? Math.max(0, Number(config.maxReward || 0)) : 0;
     }
   } catch { /* A parcel outage must not interrupt shopping. */ }
 }
@@ -338,7 +355,12 @@ function reloadHome() {
   void loadParcelEntry();
 }
 onShow(loadParcelEntry);
-onHide(() => { parcelEntryRequest++; parcelEntryEnabled.value = false; });
+onHide(() => {
+  parcelEntryRequest++;
+  parcelEntryEnabled.value = false;
+  parcelWaitingCount.value = 0;
+  parcelMaxReward.value = 0;
+});
 onHide(() => { homeGeneration++; closeHomeOverlays(); });
 // IKX23R 首页下拉刷新：用户主动保底刷新手段
 onPullDownRefresh(async () => {
@@ -784,11 +806,15 @@ function search() {
           class="homeblocks__tile homeblocks__tile--parcel"
           @tap="openParcelHall"
         >
+          <text v-if="parcelWaitingCount > 0" class="homeblocks__tile-badge">{{ parcelWaitingBadge }}</text>
           <view class="homeblocks__tile-icon homeblocks__tile-icon--parcel">
             <text class="homeblocks__tile-glyph">跑</text>
           </view>
           <text class="homeblocks__tile-title">跑腿服务</text>
-          <text class="homeblocks__tile-sub">顺路帮拿</text>
+          <text
+            class="homeblocks__tile-sub"
+            :class="{ 'homeblocks__tile-sub--hot': parcelWaitingCount > 0 }"
+          >{{ parcelWaitingCount > 0 && parcelMaxRewardText ? `最高 ¥${parcelMaxRewardText}` : "顺路帮拿" }}</text>
         </view>
       </template>
       <template v-else>
@@ -818,10 +844,17 @@ function search() {
         >
           <view class="homeblocks__parcel-head">
             <text class="homeblocks__title">跑腿服务</text>
-            <text class="homeblocks__parcel-pill">顺路赚零花</text>
+            <text
+              class="homeblocks__parcel-pill"
+              :class="{ 'homeblocks__parcel-pill--hot': parcelWaitingCount > 0 }"
+            >{{ parcelWaitingCount > 0 ? `${parcelWaitingCount} 单待抢` : "顺路赚零花" }}</text>
           </view>
-          <text class="homeblocks__sub">顺路接单 · 2 元起送到寝室</text>
-          <view class="homeblocks__cta homeblocks__cta--parcel">抢单大厅 ›</view>
+          <text class="homeblocks__sub">{{
+            parcelWaitingCount > 0 && parcelMaxRewardText
+              ? `当前最高报酬 ¥${parcelMaxRewardText} · 顺路就能赚`
+              : "顺路接单 · 2 元起送到寝室"
+          }}</text>
+          <view class="homeblocks__cta homeblocks__cta--parcel">{{ parcelWaitingCount > 0 ? "去抢单 ›" : "抢单大厅 ›" }}</view>
         </view>
       </template>
     </view>
@@ -1667,6 +1700,29 @@ function search() {
   border: 1px solid #cce5d5;
   padding: 2rpx 12rpx;
   border-radius: 999rpx;
+}
+.homeblocks__parcel-pill--hot {
+  color: #ffffff;
+  background: linear-gradient(135deg, #ff6b2c 0%, #ef4444 100%);
+  border-color: transparent;
+  box-shadow: 0 4rpx 12rpx rgba(239, 68, 68, 0.24);
+}
+.homeblocks__tile-badge {
+  position: absolute;
+  top: 10rpx;
+  right: 10rpx;
+  padding: 3rpx 10rpx;
+  border-radius: 999rpx;
+  background: linear-gradient(135deg, #ff6b2c 0%, #ef4444 100%);
+  color: #ffffff;
+  font-size: 18rpx;
+  font-weight: 800;
+  line-height: 1.25;
+  box-shadow: 0 4rpx 10rpx rgba(239, 68, 68, 0.26);
+}
+.homeblocks__tile-sub--hot {
+  color: #d9480f !important;
+  font-weight: 700;
 }
 .homeblocks__cta--parcel {
   display: inline-flex;
