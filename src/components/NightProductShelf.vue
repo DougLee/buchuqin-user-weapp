@@ -6,7 +6,7 @@ import { fenToYuan } from '../utils/money';
 import type { NightProduct } from '../types/night';
 import PhoneGate from './PhoneGate.vue';
 
-const props = defineProps<{ products: NightProduct[]; storeId: string; buildingId: string; buildingName: string; open: boolean }>();
+const props = defineProps<{ products: NightProduct[]; storeId: string; buildingId: string; buildingName: string; open: boolean; deliveryThreshold: number }>();
 const cart = useNightCartStore(), session = useSessionStore();
 const query = ref(''), category = ref(''), phoneGate = ref(false);
 let pendingId = '', pendingSeckill = false, pendingPromotionId = '';
@@ -55,7 +55,7 @@ function reset() { query.value = ''; category.value = ''; }
         >
       </view>
       <view class="shelf__main">
-        <view class="shelf__caption"><text>{{ query || category ? '筛选结果' : '今晚的好物' }}</text><text>{{ visible.length }} 款 · 本楼直送</text></view>
+        <view class="shelf__caption"><text>{{ query || category ? '筛选结果' : '今晚的好物' }}</text><text>{{ visible.length }} 款 · {{ deliveryThreshold > 0 ? `¥${fenToYuan(deliveryThreshold)} 起送` : '本楼直送' }}</text></view>
         <view v-if="!visible.length" class="shelf__empty">
           <text class="shelf__empty-title">{{ products.length ? '没有找到这件好物' : '货架正在准备中' }}</text>
           <text>{{ products.length ? '试试其他关键词或分类' : '楼长备货后，好吃的就来啦' }}</text>

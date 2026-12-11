@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { resolveNightBuildingId, resolveBusinessType, createBusinessRequestScope } from "../../utils/businessContext";
 import { useVisibleNow } from "../../utils/visibleNow";
-import { nightCartIssue } from "../../utils/nightCartValidation";
+import { nightCartIssue, nightDeliveryHint } from "../../utils/nightCartValidation";
 import type { NightCartLine } from "../../stores/nightCart";
 import { computed, onUnmounted, ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
@@ -35,11 +35,13 @@ const nightStoreId = ref("");
 const nightBuildingId = ref("");
 const nightBuildingName = ref("");
 const nightOpen = ref(false);
+const nightThreshold = ref(0);
 /** 本店商品实时列表：行步进的库存上限依据（服务端下单仍全量重验兜底） */
 const nightProducts = ref<NightProduct[]>([]);
 const nightLines = computed(() => nightCart.linesOf(nightStoreId.value));
 const nightCount = computed(() => nightCart.countOf(nightStoreId.value));
 const nightAmount = computed(() => nightCart.amountOf(nightStoreId.value));
+const deliveryHint = computed(() => nightDeliveryHint(nightAmount.value, nightThreshold.value));
 const expiryNow = useVisibleNow();
 const nightIssue = (line: NightCartLine) => nightCartIssue(line, nightProducts.value.find(p => p.id === line.productId), expiryNow.value);
 const removeNightLine = (id: string) => nightCart.removeLines(nightStoreId.value, [id]);
@@ -67,7 +69,7 @@ function nightSet(productId: string, qty: number) {
   );
 }
 function goNightCheckout() {
-  if (!nightCount.value) return;
+  if (!nightCount.value || deliveryHint.value) return;
   expiryNow.value = Date.now();
   if (nightLines.value.some(line => nightIssue(line))) { uni.showToast({ title: "请先处理失效或缺货商品", icon: "none" }); return; }
   uni.navigateTo({
@@ -116,6 +118,7 @@ async function loadNight() {
     ]);
     if (!current()) { if (current.isLatest()) throw new Error("身份或校区已变化，请重试"); return; }
     nightOpen.value = detail.state === "open";
+    nightThreshold.value = detail.nightDeliveryThreshold ?? 0;
     nightProducts.value = goods;
     nightCart.refreshProducts(row.storeId, goods);
   } catch {
@@ -288,9 +291,10 @@ function onClearCart() {
               ></view
             ><button
               class="primary-btn cart-foot__checkout"
+              :disabled="!!deliveryHint"
               @tap="goNightCheckout"
             >
-              去结算
+              {{ deliveryHint || "去结算" }}
             </button></view
           ></view
         ></template

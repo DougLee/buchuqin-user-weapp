@@ -47,7 +47,8 @@
     "build:quickapp-webview-huawei": "uni build -p quickapp-webview-huawei",
     "build:quickapp-webview-union": "uni build -p quickapp-webview-union",
     "type-check": "vue-tsc --noEmit",
-    "test:weapp-brands": "node --test scripts/test-weapp-brands.mjs"
+    "test:weapp-brands": "node --test scripts/test-weapp-brands.mjs",
+    "test:invariants": "node --test scripts/test-prose-invariants.mjs"
   },
   "dependencies": {
     "@dcloudio/uni-app": "3.0.0-5020320260806002",

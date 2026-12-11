@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { preloadPayTemplates, requestSubscribeAuth } from "../../utils/payment";
 import { useVisibleNow } from "../../utils/visibleNow";
-import { nightCartIssue } from "../../utils/nightCartValidation";
+import { nightCartIssue, nightDeliveryHint } from "../../utils/nightCartValidation";
 import { computed, ref } from "vue";
 import { onLoad, onShow } from "@dcloudio/uni-app";
 import { ApiError } from "../../api/request";
@@ -51,6 +51,21 @@ const gateDismissed = ref(false);
 
 const cartLines = computed(() => cart.linesOf(storeId.value));
 const productAmount = computed(() => cart.amountOf(storeId.value));
+const deliveryHint = computed(() => nightDeliveryHint(productAmount.value, store.value?.nightDeliveryThreshold));
+const intentKey = computed(() => `nightCheckoutIntent:${cart.ownerId}:${storeId.value}`);
+const pendingIntent = ref<Parameters<typeof nightApi.submitOrder>[0]>();
+
+function restorePendingIntent() {
+  pendingIntent.value = undefined;
+  const saved = uni.getStorageSync(intentKey.value);
+  if (!saved) return;
+  try {
+    const prior = JSON.parse(saved);
+    if (prior.storeId === storeId.value && typeof prior.requestId === "string" && Array.isArray(prior.items)) {
+      pendingIntent.value = prior;
+    }
+  } catch { uni.removeStorageSync(intentKey.value); }
+}
 /** 本地重验：商品已下架/停售/不在可购清单 = 失效；数量超当前库存 = 失效 */
 const expiryNow = useVisibleNow();
 const invalidLineIds = computed(() => {
@@ -129,6 +144,7 @@ const payableAmount = computed(
 
 async function load() {
   if (!storeId.value) { error.value = true; loading.value = false; return; }
+  restorePendingIntent();
   loading.value = true;
   productsLoaded.value = false;
   error.value = false;
@@ -232,9 +248,14 @@ async function submit() {
     uni.showToast({ title: "购物车是空的", icon: "none" });
     return;
   }
+  restorePendingIntent();
+  if (!pendingIntent.value && deliveryHint.value) {
+    uni.showToast({ title: deliveryHint.value, icon: "none" });
+    return;
+  }
   requestSubscribeAuth();
   submitting.value = true;
-  const intentKey = `nightCheckoutIntent:${cart.ownerId}:${storeId.value}`;
+  const key = intentKey.value;
   try {
     let payload: Parameters<typeof nightApi.submitOrder>[0] = {
       requestId: `NC-${Date.now()}-${Math.random().toString(36).slice(2, 14)}`,
@@ -251,16 +272,14 @@ async function submit() {
       addressId: currentAddress.value.id,
       remark: remark.value.trim() || undefined,
     };
-    const saved = uni.getStorageSync(intentKey);
-    if (saved) {
-      try {
-        const prior = JSON.parse(saved);
-        if (prior.storeId === storeId.value && typeof prior.requestId === 'string' && Array.isArray(prior.items)) { payload = prior; uni.showToast({ title: '先核对上次提交的订单', icon: 'none' }); }
-      } catch { uni.removeStorageSync(intentKey); }
+    if (pendingIntent.value) {
+      payload = pendingIntent.value;
+      uni.showToast({ title: '先核对上次提交的订单', icon: 'none' });
     }
-    uni.setStorageSync(intentKey, JSON.stringify(payload));
+    uni.setStorageSync(key, JSON.stringify(payload));
     const created = await nightApi.submitOrder(payload);
-    uni.removeStorageSync(intentKey);
+    uni.removeStorageSync(key);
+    pendingIntent.value = undefined;
     let paid = false;
     try {
       paid = await startNightPayFlow(created.id, storeId.value, false);
@@ -280,7 +299,7 @@ async function submit() {
       500,
     );
   } catch (e) {
-    if (e instanceof ApiError && e.kind === 'business') uni.removeStorageSync(intentKey);
+    if (e instanceof ApiError && e.kind === 'business') uni.removeStorageSync(key);
     // 请求层已提示原因；重拉库存和价格，保留地址/备注及可重试的购物车。
     await load();
   } finally {
@@ -417,7 +436,7 @@ function goStore() {
     ><!-- 账单：原价合计/券优惠/配送费/应付 -->
     <view class="bill card"
       ><view
-        ><text>商品金额</text
+        ><text>商品金额<text v-if="store && store.nightDeliveryThreshold > 0">（¥{{ fenToYuan(store.nightDeliveryThreshold) }} 起送）</text></text
         ><text>¥{{ fenToYuan(productAmount) }}</text></view
       ><view
         ><text>配送费</text
@@ -435,10 +454,10 @@ function goStore() {
         ><text class="submit__price">¥{{ fenToYuan(payableAmount) }}</text></view
       ><button
         class="primary-btn"
-        :disabled="submitting || !currentAddress || !cartLines.length"
+        :disabled="submitting || !currentAddress || !cartLines.length || (!!deliveryHint && !pendingIntent)"
         @tap="submit"
       >
-        {{ submitting ? "正在支付…" : "确认支付" }}
+        {{ submitting ? "正在支付…" : pendingIntent ? "核对上次订单" : deliveryHint || "确认支付" }}
       </button></view
     ></template
     >

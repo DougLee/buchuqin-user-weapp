@@ -40,6 +40,7 @@ export interface NightSession {
 export interface NightStoreRow {
   buildingId: string;
   buildingName: string;
+  nightDeliveryThreshold: number;
   storeId: string | null;
   state: NightStoreState;
   storeStatus: string | null;

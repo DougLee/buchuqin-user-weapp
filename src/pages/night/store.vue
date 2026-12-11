@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { onLoad, onShareAppMessage, onShareTimeline, onShow } from "@dcloudio/uni-app";
 import { nightApi } from "../../api/night";
+import { nightDeliveryHint } from "../../utils/nightCartValidation";
 import { useNightCartStore } from "../../stores/nightCart";
 import { useSessionStore } from "../../stores/session";
 import { fenToYuan } from "../../utils/money";
@@ -57,6 +58,7 @@ const openHint = computed(() => {
 const cartLines = computed(() => cart.linesOf(storeId.value));
 const cartCount = computed(() => cart.countOf(storeId.value));
 const cartAmount = computed(() => cart.amountOf(storeId.value));
+const deliveryHint = computed(() => nightDeliveryHint(cartAmount.value, store.value?.nightDeliveryThreshold));
 
 async function load() {
   const ticket = requestScope.begin();
@@ -126,6 +128,7 @@ async function claim(coupon: NightClaimableCoupon) {
 }
 /* ---------- 结算 ---------- */
 function goCheckout() {
+  if (deliveryHint.value) return;
   if (!cartCount.value) {
     uni.showToast({ title: "先挑点夜宵吧", icon: "none" });
     return;
@@ -208,7 +211,7 @@ onShareAppMessage(() => {
       ></view
     >
     <view v-if="catalogProductId && products.length && !products.some(product => product.catalogProductId === catalogProductId)" class="card"><text>这件好物本楼暂未备货，看看店内其他商品吧</text></view>
-    <NightProductShelf :initial-catalog-product-id="catalogProductId" @detail-change="selectedCatalogId = $event" :products="products" :store-id="storeId" :building-id="buildingId" :building-name="store.buildingName" :open="isOpen" />
+    <NightProductShelf :initial-catalog-product-id="catalogProductId" @detail-change="selectedCatalogId = $event" :products="products" :store-id="storeId" :building-id="buildingId" :building-name="store.buildingName" :open="isOpen" :delivery-threshold="store.nightDeliveryThreshold ?? 0" />
     </template
     ><!-- 底部购物车条：件数+金额+去结算（未开业置灰并给开门时间） -->
     <view v-if="store" class="cart-bar safe-bottom"
@@ -222,13 +225,13 @@ onShareAppMessage(() => {
         ></view
       ><button
         class="cart-bar__btn"
-        :disabled="!cartCount || !isOpen"
+        :disabled="!cartCount || !isOpen || !!deliveryHint"
         @tap="goCheckout"
       >
         {{
           isOpen
             ? cartCount
-              ? "去结算"
+              ? deliveryHint || "去结算"
               : "购物车是空的"
             : "未开业，先逛逛"
         }}

@@ -9,6 +9,7 @@ import { isRetryable } from "../../api/request";
 import { useCartStore } from "../../stores/cart";
 import { useCampusStore } from "../../stores/campus";
 import { fenToYuan } from "../../utils/money";
+import { nightDeliveryHint } from "../../utils/nightCartValidation";
 import { categoryImage } from "../../utils/categoryImage";
 import type { Category, Product } from "../../types";
 import { setSharedCampusId } from "../../utils/bootCampus";
@@ -120,6 +121,7 @@ const nightStoreId = ref("");
 const nightBuildingId = ref("");
 const nightBuildingName = ref("");
 const nightOpen = ref(false);
+const nightThreshold = ref(0);
 const nightProducts = ref<NightProduct[]>([]);
 /** IKTZ7J：无地址 / 该楼无店（招募中）引导态 */
 const nightNoAddress = ref(false);
@@ -127,6 +129,7 @@ const nightMissing = ref(false);
 const nightCart = useNightCartStore();
 const nightCartCount = computed(() => nightCart.countOf(nightStoreId.value));
 const nightCartAmount = computed(() => nightCart.amountOf(nightStoreId.value));
+const deliveryHint = computed(() => nightDeliveryHint(nightCartAmount.value, nightThreshold.value));
 /** 加购禁用：白天=闭店拦截；夜宵=店未开业（商品上/上架/许可已由接口过滤） */
 const addDisabled = computed(() =>
   nightMode.value ? !nightOpen.value : closedNow.value,
@@ -176,6 +179,7 @@ async function loadNight() {
     nightBuildingId.value = row.buildingId;
     nightBuildingName.value = row.buildingName;
     nightOpen.value = detail.state === "open";
+    nightThreshold.value = detail.nightDeliveryThreshold ?? 0;
     nightProducts.value = goods;
     nightCart.refreshProducts(row.storeId, goods);
   } catch {
@@ -222,6 +226,7 @@ function goRecruitNight() {
 }
 function goNightCheckout() {
   if (!nightCartCount.value) return;
+  if (deliveryHint.value) { uni.showToast({ title: deliveryHint.value, icon: "none" }); return; }
   if (!nightOpen.value) { uni.showToast({ title: '店铺休息中，开门后再来结算', icon: 'none' }); return; }
   uni.navigateTo({
     url: `/pages/night/checkout?storeId=${nightStoreId.value}&buildingId=${nightBuildingId.value}`,
@@ -780,7 +785,7 @@ const open = (id: string) => {
   <view v-else class="page"
     :class="{ 'page--night': nightMode, 'page--night-cart': nightMode && nightCartCount > 0 }"
     ><!-- 道哥 2026-11-09：夜场店头身份卡删除，与首页同口径 -->
-    <template v-if="nightMode"><view v-if="nightNoAddress" class="cat-retry card" role="button" @tap="goNightAddress"><text class="cat-retry__title">先完善收货地址</text><text class="muted">添加本楼寝室地址后，自动进入本楼夜宵店</text></view><view v-else-if="!nightNoAddress && nightMissing" class="cat-retry card" role="button" @tap="goRecruitNight"><text class="cat-retry__title">{{ nightBuildingName }}·夜宵店筹备中</text><text class="muted">本楼夜宵店正在招募楼长，点击了解报名</text></view><view v-else-if="error" class="cat-retry card" role="button" @tap="loadNight"><text class="cat-retry__title">夜宵商品加载失败</text><text class="muted">点击重试，已保留购物车</text></view><view v-else-if="loading" class="cat-skeleton"><view v-for="n in 4" :key="n" class="cat-skeleton__block" /></view><NightProductShelf v-else-if="nightStoreId" :products="nightProducts" :store-id="nightStoreId" :building-id="nightBuildingId" :building-name="nightBuildingName" :open="nightOpen" /></template><template v-else><view class="search card"
+    <template v-if="nightMode"><view v-if="nightNoAddress" class="cat-retry card" role="button" @tap="goNightAddress"><text class="cat-retry__title">先完善收货地址</text><text class="muted">添加本楼寝室地址后，自动进入本楼夜宵店</text></view><view v-else-if="!nightNoAddress && nightMissing" class="cat-retry card" role="button" @tap="goRecruitNight"><text class="cat-retry__title">{{ nightBuildingName }}·夜宵店筹备中</text><text class="muted">本楼夜宵店正在招募楼长，点击了解报名</text></view><view v-else-if="error" class="cat-retry card" role="button" @tap="loadNight"><text class="cat-retry__title">夜宵商品加载失败</text><text class="muted">点击重试，已保留购物车</text></view><view v-else-if="loading" class="cat-skeleton"><view v-for="n in 4" :key="n" class="cat-skeleton__block" /></view><NightProductShelf v-else-if="nightStoreId" :products="nightProducts" :store-id="nightStoreId" :building-id="nightBuildingId" :building-name="nightBuildingName" :open="nightOpen" :delivery-threshold="nightThreshold" /></template><template v-else><view class="search card"
       ><view class="search__field"
         ><input
           v-model="draft"
@@ -962,7 +967,7 @@ const open = (id: string) => {
       ><text class="night-cartbar__badge">{{ nightCartCount }}</text
       ><text class="night-cartbar__amount"
         >¥{{ fenToYuan(nightCartAmount) }}</text
-      ><text class="night-cartbar__go">去结算</text></view
+      ><text class="night-cartbar__go">{{ deliveryHint || "去结算" }}</text></view
     ></view
   >
 </template>
