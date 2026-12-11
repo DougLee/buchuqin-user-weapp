@@ -130,7 +130,7 @@ async function load(silent = false) {
     const [bundle, pEntry, pCoupons] = await Promise.all([
       type === "night" ? nightApi.coupons() : api.coupons(),
       parcelApi.entry(true).catch(() => null),
-      parcelApi.coupons().catch(() => ({ available: [] as ParcelCoupon[], owned: [] as ParcelCoupon[] })),
+      parcelApi.coupons(true).catch(() => ({ available: [] as ParcelCoupon[], owned: [] as ParcelCoupon[] })),
     ]);
     if (requestGeneration !== generation || identity !== uni.getStorageSync("token")) return;
     businessType.value = type;

@@ -175,15 +175,15 @@ export const parcelApi = {
   quote: (data: QuoteInput) => request<ParcelQuote>("/parcel/quote", { method: "POST", data }),
   create: (data: object) => request<ParcelOrder>("/parcel/orders", { method: "POST", data }),
   order: (id: string, silent = false) => request<ParcelOrder>(`/parcel/orders/${enc(id)}`, { silent }),
-  orders: (role: ParcelRole, page = 1, active = false) =>
-    request<Page<ParcelOrder>>("/parcel/orders" + qs({ role, page, active: active ? "true" : undefined })),
+  orders: (role: ParcelRole, page = 1, active = false, silent = false) =>
+    request<Page<ParcelOrder>>("/parcel/orders" + qs({ role, page, active: active ? "true" : undefined }), { silent }),
   hall: (page = 1, filter: Record<string, string | undefined> = {}, opts: { pageSize?: number; silent?: boolean } = {}) =>
     request<Page<ParcelOrder>>("/parcel/hall" + qs({ page, pageSize: opts.pageSize, ...filter }), { silent: opts.silent }),
   agree: () => request("/parcel/runner/agree", { method: "POST" }),
   pay: (id: string) => request<{ payment?: WechatPayParams; paid?: boolean }>(`/parcel/orders/${enc(id)}/pay`, { method: "POST" }),
   act: (id: string, action: OrderAction, data?: object) =>
     request<ParcelOrder>(`/parcel/orders/${enc(id)}/${action}`, { method: "POST", data }),
-  coupons: () => request<{ available: ParcelCoupon[]; owned: ParcelCoupon[] }>("/parcel/coupons"),
+  coupons: (silent = false) => request<{ available: ParcelCoupon[]; owned: ParcelCoupon[] }>("/parcel/coupons", { silent }),
   claim: (id: string) => request(`/parcel/coupons/${enc(id)}/claim`, { method: "POST" }),
   earnings: (page = 1) =>
     request<{ summary?: ParcelEarningSummary; list: ParcelEarning[]; total: number }>(

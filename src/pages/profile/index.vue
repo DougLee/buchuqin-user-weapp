@@ -89,8 +89,8 @@ async function loadProfile() {
     // IKAJT2：当前校区名（切换后 onShow 重拉即刷新）
     api.currentCampus(),
     parcelApi.entry(true),
-    parcelApi.coupons(),
-    parcelApi.orders("buyer", 1, false),
+    parcelApi.coupons(true),
+    parcelApi.orders("buyer", 1, false, true),
   ]);
   if (generation !== loadGeneration || identity !== uni.getStorageSync("token")) return;
   if (type) businessType.value = type;

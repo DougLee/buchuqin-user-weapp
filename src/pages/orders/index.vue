@@ -94,7 +94,7 @@ async function load(status = active.value, append = false) {
     } else if (!append) {
       const [pEntry, pBuyer] = await Promise.all([
         parcelApi.entry(true).catch(() => null),
-        parcelApi.orders("buyer", 1, false).catch(() => ({ list: [] as ParcelOrder[], total: 0, page: 1, pageSize: 20 })),
+        parcelApi.orders("buyer", 1, false, true).catch(() => ({ list: [] as ParcelOrder[], total: 0, page: 1, pageSize: 20 })),
       ]);
       if (ticket !== generation || owner !== identity()) return;
       const mapped = pBuyer.list.map(mapParcelOrder);
