@@ -53,15 +53,79 @@ function onFieldInput(key: string, e: unknown) {
   const raw = detail?.value ?? (e as { target?: { value?: string } })?.target?.value ?? "";
   setFieldValue(key, String(raw).trim());
 }
+const MAX_PACKAGES = 10;
+const extraPackages = ref<Array<{ size: ParcelSize; code: string }>>([]);
+const allPackages = computed(() => [
+  { size: form.size, code: form.pickupCode },
+  ...extraPackages.value,
+]);
+const packageCount = computed(() => 1 + extraPackages.value.length);
+const isMultiPackage = computed(() => extraPackages.value.length > 0);
+const pickupCodeLabel = computed(() => stationFields.value.find((f) => f.key === "pickupCode")?.label || "取件码");
+const otherStationFields = computed(() => stationFields.value.filter((f) => f.key !== "pickupCode"));
+const pickupCodeRequired = computed(() => !!stationFields.value.find((f) => f.key === "pickupCode")?.required);
+
+function addPackage() {
+  if (immutable.value || packageCount.value >= MAX_PACKAGES) return;
+  const fallbackSize = (extraPackages.value[extraPackages.value.length - 1]?.size || form.size || "small") as ParcelSize;
+  extraPackages.value.push({ size: fallbackSize, code: "" });
+}
+function removePackage(index: number) {
+  if (immutable.value || packageCount.value <= 1) return;
+  if (index === 0) {
+    const next = extraPackages.value.shift();
+    if (next) {
+      form.size = next.size;
+      form.pickupCode = next.code;
+    }
+    return;
+  }
+  extraPackages.value.splice(index - 1, 1);
+}
+function setPackageSize(index: number, size: ParcelSize) {
+  if (immutable.value) return;
+  if (index === 0) form.size = size;
+  else if (extraPackages.value[index - 1]) extraPackages.value[index - 1]!.size = size;
+}
+function onPackageCodeInput(index: number, e: unknown) {
+  const detail = (e as { detail?: { value?: string }; target?: { value?: string } })?.detail;
+  const raw = detail?.value ?? (e as { target?: { value?: string } })?.target?.value ?? "";
+  const val = String(raw).trim();
+  if (index === 0) form.pickupCode = val;
+  else if (extraPackages.value[index - 1]) extraPackages.value[index - 1]!.code = val;
+}
+watch(hasPickupCodeField, (ok) => {
+  if (!ok && extraPackages.value.length) extraPackages.value = [];
+});
+
 const modes = computed(() => (["downstairs", "room"] as const).filter((m) => building.value?.[m]));
 const sizes: ParcelSize[] = ["small", "medium", "large"];
 
-const selection = computed<QuoteInput | undefined>(() =>
-  form.stationId && form.buildingId && form.size && form.mode
-    ? { stationId: form.stationId, buildingId: form.buildingId, size: form.size, mode: form.mode, ...(form.couponId ? { couponId: form.couponId } : {}) }
-    : undefined,
-);
-const fullPrice = computed(() => (form.size && form.mode ? entry.value?.service.prices?.[form.size]?.[form.mode] : undefined));
+const selection = computed<QuoteInput | undefined>(() => {
+  if (!form.stationId || !form.buildingId || !form.size || !form.mode) return undefined;
+  const base: QuoteInput = {
+    stationId: form.stationId,
+    buildingId: form.buildingId,
+    size: form.size,
+    mode: form.mode,
+    ...(form.couponId ? { couponId: form.couponId } : {}),
+  };
+  if (extraPackages.value.length > 0) {
+    base.items = allPackages.value.map((p) => ({ size: (p.size || "small") as ParcelSize }));
+  }
+  return base;
+});
+const fullPrice = computed(() => {
+  if (!form.size || !form.mode || !entry.value?.service.prices) return undefined;
+  let total = 0;
+  for (const p of allPackages.value) {
+    if (!p.size) return undefined;
+    const price = entry.value.service.prices[p.size]?.[form.mode];
+    if (typeof price !== "number") return undefined;
+    total += price;
+  }
+  return total;
+});
 
 function couponReason(c: ParcelCoupon) {
   if (c.status === "locked") return "被其他订单锁定";
@@ -202,8 +266,14 @@ async function pickShot() {
     if (version !== shotVersion || shot.value !== path) return;
     const notes: string[] = [];
     if (res.pickupCode && hasPickupCodeField.value) {
-      setFieldValue("pickupCode", res.pickupCode);
-      notes.push((stationFields.value.find((f) => f.key === "pickupCode")?.label || "取件码") + " " + res.pickupCode);
+      if (!form.pickupCode.trim()) {
+        form.pickupCode = res.pickupCode;
+      } else {
+        const emptyExtra = extraPackages.value.find((p) => !p.code.trim());
+        if (emptyExtra) emptyExtra.code = res.pickupCode;
+        else form.pickupCode = res.pickupCode;
+      }
+      notes.push(pickupCodeLabel.value + " " + res.pickupCode);
     }
     if (res.phone) {
       if (!form.contactPhone) form.contactPhone = res.phone;
@@ -243,7 +313,7 @@ const phoneTailWarning = computed(() => {
   return activePhone.endsWith(ocrPhoneTail.value) ? "" : `截图尾号 ${ocrPhoneTail.value} 与当前手机号不一致，如代他人取件可展开下方填写`;
 });
 
-type Field = keyof typeof form | `pf:${string}`;
+type Field = keyof typeof form | `pf:${string}` | `pkg:${number}`;
 interface FormProblem { field: Field; message: string; }
 const phonePattern = /^1\d{10}$/;
 const firstProblem = computed<FormProblem | undefined>(() => {
@@ -252,9 +322,25 @@ const firstProblem = computed<FormProblem | undefined>(() => {
   if (!building.value) return { field: "buildingId", message: "请选择收货楼栋" };
   if (!modes.value.includes(form.mode as ParcelMode)) return { field: "mode", message: "请选择送到楼下或寝室" };
   for (const f of stationFields.value) {
+    if (f.key === "pickupCode") {
+      if (f.required && !form.pickupCode.trim()) {
+        return {
+          field: "pickupCode",
+          message: isMultiPackage.value ? `请填写包裹 #1 的${f.label}` : `请填写${f.label}`,
+        };
+      }
+      if (f.required) {
+        for (let i = 0; i < extraPackages.value.length; i++) {
+          if (!extraPackages.value[i]!.code.trim()) {
+            return { field: `pkg:${i + 1}`, message: `请填写包裹 #${i + 2} 的${f.label}` };
+          }
+        }
+      }
+      continue;
+    }
     if (f.required && !fieldValue(f.key).trim()) {
       return {
-        field: f.key === "pickupCode" ? "pickupCode" : (`pf:${f.key}` as Field),
+        field: `pf:${f.key}` as Field,
         message: `请填写${f.label}`,
       };
     }
@@ -279,7 +365,11 @@ async function mark(problem: FormProblem) {
   focusedField.value = undefined;
   if (problem.field === "pickupPhone" || problem.field === "pickupName") extraOpen.value = true;
   await nextTick();
-  const domId = problem.field.startsWith("pf:") ? "parcel-pf-" + problem.field.slice(3) : "parcel-" + problem.field;
+  const domId = problem.field.startsWith("pf:")
+    ? "parcel-pf-" + problem.field.slice(3)
+    : problem.field.startsWith("pkg:")
+      ? "parcel-pkg-" + problem.field.slice(4)
+      : "parcel-" + problem.field;
   uni.pageScrollTo({ selector: "#" + domId, offsetTop: -16, duration: 180 });
   if (!["stationId", "size", "buildingId", "mode", "authorized"].includes(problem.field)) focusedField.value = problem.field;
 }
@@ -307,6 +397,13 @@ async function submit() {
       const effectivePickupPhone = (extraOpen.value && form.pickupPhone.trim()) || form.pickupPhone.trim() || form.contactPhone.trim();
       const pickupFieldsPayload: Record<string, string> = {};
       for (const f of stationFields.value) pickupFieldsPayload[f.key] = fieldValue(f.key).trim();
+      const itemsPayload =
+        hasPickupCodeField.value && isMultiPackage.value
+          ? allPackages.value.map((p) => ({ size: p.size as ParcelSize, code: p.code.trim() }))
+          : undefined;
+      if (itemsPayload) {
+        pickupFieldsPayload.pickupCode = itemsPayload.map((p) => p.code).filter(Boolean).join(" / ");
+      }
       const primaryCode =
         pickupFieldsPayload.pickupCode ||
         Object.values(pickupFieldsPayload).find((v) => v) ||
@@ -314,6 +411,7 @@ async function submit() {
       try {
         created.value = await parcelApi.create({
           ...form, ...selection.value,
+          ...(itemsPayload ? { items: itemsPayload } : {}),
           pickupCode: primaryCode,
           pickupFields: pickupFieldsPayload,
           pickupName: effectivePickupName, pickupPhone: effectivePickupPhone,
@@ -369,12 +467,18 @@ async function submit() {
         </view>
         <text v-if="messageFor('buildingId')" class="field-message" role="alert">{{ messageFor("buildingId") }}</text>
 
-        <text id="parcel-size" class="parcel-section" :class="{ 'field-invalid': messageFor('size') }">包裹规格</text>
-        <view class="size-grid">
+        <view class="section-head">
+          <text id="parcel-size" class="parcel-section" :class="{ 'field-invalid': messageFor('size') }">{{ isMultiPackage ? `包裹规格（共 ${packageCount} 件）` : "包裹规格" }}</text>
+          <text v-if="hasPickupCodeField && packageCount < MAX_PACKAGES" class="add-pkg-link" @tap="addPackage">+ 多件同取（最多 {{ MAX_PACKAGES }} 件）</text>
+        </view>
+        <view v-if="!isMultiPackage" class="size-grid">
           <view v-for="s in sizes" :key="s" class="size-card" :class="{ active: form.size === s, disabled: immutable }" @tap="!immutable && (form.size = s)">
             <text class="size-card__name">{{ sizeLabels[s] }}</text>
             <text class="size-card__limit">{{ sizeLimits[s] }}</text>
           </view>
+        </view>
+        <view v-else class="pkg-summary-note">
+          <text>已添加 {{ packageCount }} 件包裹，可在下方为每件独立选择规格并填写取件码（按件计费）。</text>
         </view>
         <text v-if="messageFor('size')" class="field-message" role="alert">{{ messageFor("size") }}</text>
         <text class="parcel-note">重量和最长边按较高档计费；超 5 公斤、到付、需本人验身份及冷链件暂不承接。</text>
@@ -384,7 +488,9 @@ async function submit() {
           <view class="mode-grid">
             <view v-for="m in modes" :key="m" class="mode-card" :class="{ active: form.mode === m, disabled: immutable }" @tap="!immutable && (form.mode = m)">
               <text class="mode-card__name">{{ modeLabels[m] }}</text>
-              <text v-if="form.size" class="mode-card__price">¥{{ money(entry.service.prices[form.size][m]) }}</text>
+              <text v-if="form.size" class="mode-card__price">
+                ¥{{ money(allPackages.reduce((sum, p) => sum + (p.size ? entry!.service.prices[p.size][m] : 0), 0)) }}
+              </text>
               <text v-else class="mode-card__hint">先选规格看报价</text>
             </view>
           </view>
@@ -432,25 +538,97 @@ async function submit() {
             </view>
           </view>
 
-          <view v-for="f in stationFields" :key="f.key">
+          <!-- 取件码 / 多包裹独立规格列表（最多 10 件，按件计费） -->
+          <template v-if="hasPickupCodeField">
+            <template v-if="!isMultiPackage">
+              <label id="parcel-pickupCode" class="parcel-row" :class="{ 'field-invalid': messageFor('pickupCode') }">
+                <text class="p-label">{{ pickupCodeLabel }}{{ pickupCodeRequired ? "" : "（选填）" }}</text>
+                <input
+                  :value="form.pickupCode"
+                  :disabled="immutable"
+                  :focus="focusedField === 'pickupCode'"
+                  @input="onPackageCodeInput(0, $event)"
+                  @blur="focusedField = undefined"
+                  maxlength="120"
+                  placeholder="上传截图自动识别或手动填写"
+                />
+              </label>
+              <text v-if="messageFor('pickupCode')" class="field-message" role="alert">{{ messageFor("pickupCode") }}</text>
+              <view class="pkg-add-bar">
+                <button class="pkg-add-btn" :disabled="immutable" @tap="addPackage">+ 再加一个取件码（同驿站最多 {{ MAX_PACKAGES }} 件，按件计费）</button>
+              </view>
+            </template>
+
+            <view v-else class="pkg-list">
+              <view class="pkg-list__head">
+                <text class="pkg-list__title">多件包裹清单（{{ packageCount }}/{{ MAX_PACKAGES }}）</text>
+                <text class="pkg-list__sub">每件可单独选规格，按件累计服务费</text>
+              </view>
+              <view v-for="(pkg, idx) in allPackages" :key="idx" class="pkg-item">
+                <view class="pkg-item__top">
+                  <text class="pkg-item__index">包裹 #{{ idx + 1 }}</text>
+                  <view class="pkg-item__right">
+                    <text v-if="pkg.size && form.mode" class="pkg-item__fee">¥{{ money(entry.service.prices[pkg.size][form.mode]) }}</text>
+                    <text class="pkg-item__del" @tap="removePackage(idx)">删除</text>
+                  </view>
+                </view>
+                <view class="pkg-size-pills">
+                  <view
+                    v-for="s in sizes"
+                    :key="s"
+                    class="pkg-size-pill"
+                    :class="{ active: pkg.size === s, disabled: immutable }"
+                    @tap="setPackageSize(idx, s)"
+                  >
+                    <text>{{ sizeLabels[s] }}</text>
+                    <text v-if="form.mode" class="pkg-size-pill__p">¥{{ money(entry.service.prices[s][form.mode]) }}</text>
+                  </view>
+                </view>
+                <label
+                  :id="idx === 0 ? 'parcel-pickupCode' : 'parcel-pkg-' + idx"
+                  class="parcel-row pkg-item__code-row"
+                  :class="{ 'field-invalid': messageFor(idx === 0 ? 'pickupCode' : (`pkg:${idx}` as Field)) }"
+                >
+                  <text class="p-label">{{ pickupCodeLabel }}</text>
+                  <input
+                    :value="pkg.code"
+                    :disabled="immutable"
+                    :focus="focusedField === (idx === 0 ? 'pickupCode' : (`pkg:${idx}` as Field))"
+                    @input="onPackageCodeInput(idx, $event)"
+                    @blur="focusedField = undefined"
+                    maxlength="120"
+                    :placeholder="`填写第 ${idx + 1} 件${pickupCodeLabel}`"
+                  />
+                </label>
+                <text v-if="messageFor(idx === 0 ? 'pickupCode' : (`pkg:${idx}` as Field))" class="field-message" role="alert">
+                  {{ messageFor(idx === 0 ? "pickupCode" : (`pkg:${idx}` as Field)) }}
+                </text>
+              </view>
+              <button v-if="packageCount < MAX_PACKAGES" class="pkg-add-btn" :disabled="immutable" @tap="addPackage">
+                + 再加一件（还可加 {{ MAX_PACKAGES - packageCount }} 件）
+              </button>
+            </view>
+          </template>
+
+          <view v-for="f in otherStationFields" :key="f.key">
             <label
-              :id="f.key === 'pickupCode' ? 'parcel-pickupCode' : 'parcel-pf-' + f.key"
+              :id="'parcel-pf-' + f.key"
               class="parcel-row"
-              :class="{ 'field-invalid': messageFor(f.key === 'pickupCode' ? 'pickupCode' : (`pf:${f.key}` as Field)) }"
+              :class="{ 'field-invalid': messageFor(`pf:${f.key}` as Field) }"
             >
               <text class="p-label">{{ f.label }}{{ f.required ? "" : "（选填）" }}</text>
               <input
                 :value="fieldValue(f.key)"
                 :disabled="immutable"
-                :focus="focusedField === (f.key === 'pickupCode' ? 'pickupCode' : (`pf:${f.key}` as Field))"
+                :focus="focusedField === (`pf:${f.key}` as Field)"
                 @input="onFieldInput(f.key, $event)"
                 @blur="focusedField = undefined"
                 maxlength="120"
-                :placeholder="f.key === 'pickupCode' ? '上传截图自动识别或手动填写' : `填写${f.label}`"
+                :placeholder="`填写${f.label}`"
               />
             </label>
-            <text v-if="messageFor(f.key === 'pickupCode' ? 'pickupCode' : (`pf:${f.key}` as Field))" class="field-message" role="alert">
-              {{ messageFor(f.key === "pickupCode" ? "pickupCode" : (`pf:${f.key}` as Field)) }}
+            <text v-if="messageFor(`pf:${f.key}` as Field)" class="field-message" role="alert">
+              {{ messageFor(`pf:${f.key}` as Field) }}
             </text>
           </view>
 
@@ -494,8 +672,14 @@ async function submit() {
 
       <view v-if="detailOpen && quote" class="p-mask" style="z-index: 40" @tap="detailOpen = false" />
       <view v-if="detailOpen && quote" class="fee-sheet">
-        <view class="fee-sheet__head"><text class="fee-sheet__title">费用明细</text><text class="fee-sheet__close" @tap="detailOpen = false">收起</text></view>
-        <view class="fee-sheet__row"><text class="fee-sheet__label">服务费</text><text class="fee-sheet__val">¥{{ money(quote.fee) }}</text></view>
+        <view class="fee-sheet__head"><text class="fee-sheet__title">费用明细{{ packageCount > 1 ? `（共 ${packageCount} 件）` : "" }}</text><text class="fee-sheet__close" @tap="detailOpen = false">收起</text></view>
+        <template v-if="quote.packages && quote.packages.length > 1">
+          <view v-for="(p, i) in quote.packages" :key="i" class="fee-sheet__row">
+            <text class="fee-sheet__label">包裹 #{{ i + 1 }} · {{ sizeLabels[p.size] }}</text>
+            <text class="fee-sheet__val">¥{{ money(p.fee || 0) }}</text>
+          </view>
+        </template>
+        <view class="fee-sheet__row"><text class="fee-sheet__label">服务费合计</text><text class="fee-sheet__val">¥{{ money(quote.fee) }}</text></view>
         <view class="fee-sheet__row"><text class="fee-sheet__label">优惠券</text><text class="fee-sheet__val" :class="{ 'is-discount': quote.discount > 0 }">{{ quote.discount > 0 ? "-¥" + money(quote.discount) : "¥0.00" }}</text></view>
         <view class="fee-sheet__row fee-sheet__row--total"><text class="fee-sheet__label">应付</text><text class="fee-sheet__total">¥{{ money(safePayable) }}</text></view>
       </view>
@@ -503,7 +687,7 @@ async function submit() {
       <view class="p-dock">
         <view class="create-dock-price">
           <view v-if="quote" class="create-dock-row">
-            <view class="create-dock-amt"><text class="create-dock-label">应付</text><text class="p-money create-dock-num">¥{{ money(safePayable) }}</text></view>
+            <view class="create-dock-amt"><text class="create-dock-label">{{ packageCount > 1 ? `共${packageCount}件 应付` : "应付" }}</text><text class="p-money create-dock-num">¥{{ money(safePayable) }}</text></view>
             <view class="detail-trigger" @tap="toggleDetail"><text>明细</text><text class="detail-trigger__arrow">{{ detailOpen ? "▾" : "▴" }}</text></view>
           </view>
           <text v-else-if="selection && !quoting" class="parcel-sub create-dock-retry" @tap="refreshQuote">报价失败，点此重试</text>
@@ -577,4 +761,25 @@ async function submit() {
 .create-dock-btn { flex: 1; margin: 0; min-height: 88rpx; font-size: 29rpx; }
 .field-invalid { background: #fff6ef; box-shadow: inset 6rpx 0 $p-money; padding-left: 14rpx; border-radius: 12rpx; }
 .field-message { color: #b53216; font-size: 23rpx; font-weight: 600; display: block; margin: 6rpx 0 12rpx; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.add-pkg-link { font-size: 22rpx; font-weight: 700; color: $p-brand; background: #eaf7ef; padding: 6rpx 16rpx; border-radius: 999rpx; margin-top: 20rpx; }
+.pkg-summary-note { padding: 14rpx 18rpx; border-radius: 16rpx; background: #f2f9f4; border: 1px solid #d5ecdc; font-size: 23rpx; color: $p-deep-mid; line-height: 1.45; }
+.pkg-add-bar { margin: 12rpx 0 6rpx; }
+.pkg-add-btn { width: 100%; min-height: 70rpx; line-height: 70rpx; border-radius: 16rpx; background: #f2f9f4; border: 2rpx dashed #95d3ab; color: $p-brand; font-size: 24rpx; font-weight: 700; padding: 0 20rpx; }
+.pkg-add-btn::after { border: none; }
+.pkg-list { display: flex; flex-direction: column; gap: 14rpx; margin: 6rpx 0 16rpx; }
+.pkg-list__head { display: flex; align-items: baseline; justify-content: space-between; gap: 10rpx; }
+.pkg-list__title { font-size: 26rpx; font-weight: 800; color: $p-deep; }
+.pkg-list__sub { font-size: 21rpx; color: $p-sub; }
+.pkg-item { padding: 16rpx 18rpx 8rpx; border-radius: 18rpx; background: #f8fbf9; border: 1px solid #dfeae2; }
+.pkg-item__top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12rpx; }
+.pkg-item__index { font-size: 25rpx; font-weight: 800; color: $p-deep; }
+.pkg-item__right { display: flex; align-items: center; gap: 16rpx; }
+.pkg-item__fee { font-size: 25rpx; font-weight: 800; color: $p-money; font-variant-numeric: tabular-nums; }
+.pkg-item__del { font-size: 23rpx; font-weight: 700; color: #b53216; padding: 4rpx 12rpx; border-radius: 999rpx; background: #fff0ed; }
+.pkg-size-pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10rpx; margin-bottom: 8rpx; }
+.pkg-size-pill { padding: 12rpx 8rpx; border-radius: 14rpx; background: #fff; border: 2rpx solid #e0e9e3; display: flex; flex-direction: column; align-items: center; gap: 2rpx; font-size: 24rpx; font-weight: 700; color: $p-ink; }
+.pkg-size-pill.active { background: #eaf7ef; border-color: $p-brand; color: $p-deep; }
+.pkg-size-pill__p { font-size: 20rpx; font-weight: 700; color: $p-money; }
+.pkg-item__code-row { border-bottom: none; padding: 10rpx 0; }
 </style>

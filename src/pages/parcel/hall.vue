@@ -358,7 +358,13 @@ async function accept(order: ParcelOrder) {
               <view class="p-stop"><view class="p-stop__dot p-stop__dot--drop" /><text class="p-stop__name">{{ o.buildingName }}</text></view>
             </view>
             <view class="p-tags">
-              <text class="p-tag p-tag--accent">{{ sizeLabels[o.size] }}</text>
+              <text class="p-tag p-tag--accent">
+                {{
+                  (o.packageCount ?? 1) > 1
+                    ? `共 ${o.packageCount} 件`
+                    : sizeLabels[o.size]
+                }}
+              </text>
               <text class="p-tag" :class="{ 'p-tag--room': o.mode === 'room' }">{{ modeLabels[o.mode] }}</text>
               <text v-if="o.canAccept === false" class="p-tag">仅本栋可接</text>
             </view>

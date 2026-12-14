@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { onHide, onLoad, onShareAppMessage, onShow, onUnload } from "@dcloudio/uni-app";
-import { parcelApi, type Entry, type OrderAction, type ParcelOrder } from "../../api/parcel";
+import { parcelApi, type Entry, type OrderAction, type ParcelOrder, type PickupPhotoItem } from "../../api/parcel";
 import { useSessionStore } from "../../stores/session";
 import { preloadPayTemplates, requestSubscribeAuth } from "../../utils/payment";
 import { choosePhoto, downloadPhoto, uploadParcelPhoto } from "./media";
@@ -48,6 +48,34 @@ const displayPickupFields = computed(() => {
   if (!o) return [];
   if (o.pickupFields?.length) return o.pickupFields.filter((f) => f.value);
   return o.pickupCode ? [{ key: "pickupCode", label: "取件码", value: o.pickupCode }] : [];
+});
+const hasMultiPackages = computed(() => (order.value?.packages?.length ?? 0) > 1);
+const packageSummaryText = computed(() => {
+  const o = order.value;
+  if (!o) return "";
+  const label = (s: ParcelOrder["size"]) => sizeLabels?.[s] || s;
+  if (o.packages && o.packages.length > 1) {
+    const counts: Partial<Record<ParcelOrder["size"], number>> = {};
+    for (const p of o.packages) counts[p.size] = (counts[p.size] || 0) + 1;
+    const breakdown = (["small", "medium", "large"] as const)
+      .filter((s) => counts[s])
+      .map((s) => `${label(s)}×${counts[s]}`)
+      .join(" / ");
+    return `共 ${o.packages.length} 件（${breakdown}）`;
+  }
+  if ((o.packageCount ?? 1) > 1) return `共 ${o.packageCount} 件`;
+  return label(o.size);
+});
+const pickupProofButtons = computed(() => {
+  const o = order.value;
+  if (!o) return [] as Array<{ id: string; label: string }>;
+  if (o.pickupPhotos?.length) {
+    return o.pickupPhotos.map((p, i) => ({
+      id: p.photoId,
+      label: p.kind === "overview" ? "取件全景图" : `面单 #${(p.packageIndex ?? i) + 1}`,
+    }));
+  }
+  return o.pickupPhoto ? [{ id: o.pickupPhoto, label: "取件照" }] : [];
 });
 const dropAddress = computed(() => {
   const o = order.value;
@@ -178,7 +206,8 @@ onLoad((q) => {
 
 const invalidateRead = () => { readVersion++; reading = undefined; };
 const clearPhoto = () => { photoVersion++; selectedPhoto = ""; activePhotoId.value = ""; photoLoading.value = false; shownPhoto.value = ""; };
-const canReadPhoto = (r: ParcelOrder | undefined, photo: string) => !!photo && !!r && [r.pickupScreenshot, r.pickupPhoto, r.deliveryPhoto].includes(photo);
+const canReadPhoto = (r: ParcelOrder | undefined, photo: string) =>
+  !!photo && !!r && ([r.pickupScreenshot, r.pickupPhoto, r.deliveryPhoto].includes(photo) || !!r.pickupPhotos?.some((p) => p.photoId === photo));
 
 function reload(showSpinner = false) {
   if (!visible) return Promise.resolve();
@@ -294,6 +323,15 @@ async function useShot(stage: "pickup" | "deliver", photo: string) {
   await run(() => action(stage, { photo }));
   if (order.value?.status === (stage === "pickup" ? "delivering" : "delivered")) {
     toast(stage === "pickup" ? "已取件，进入配送中" : "已送达，请输入 6 位收货码");
+    uni.pageScrollTo({ scrollTop: 0, duration: 200 });
+  }
+}
+
+async function usePickupPhotos(photos: PickupPhotoItem[]) {
+  if (!has("pickup") || busy.value || !photos.length) return;
+  await run(() => action("pickup", { photos }));
+  if (order.value?.status === "delivering") {
+    toast("已取件，进入配送中");
     uni.pageScrollTo({ scrollTop: 0, duration: 200 });
   }
 }
@@ -476,7 +514,13 @@ async function verify() {
             <view class="step-task__box">
               <text class="step-task__sub">取件地点</text>
               <text class="step-task__place">{{ order.stationName }}</text>
-              <view v-for="pf in displayPickupFields" :key="pf.key" class="step-task__code-row">
+              <template v-if="hasMultiPackages">
+                <view v-for="(pkg, idx) in order.packages" :key="idx" class="step-task__code-row">
+                  <text class="step-task__code-label">包裹 #{{ idx + 1 }} · {{ sizeLabels[pkg.size] }}</text>
+                  <text class="step-task__code">{{ pkg.code || "见截图" }}</text>
+                </view>
+              </template>
+              <view v-else v-for="pf in displayPickupFields" :key="pf.key" class="step-task__code-row">
                 <text class="step-task__code-label">{{ pf.label }}</text>
                 <text class="step-task__code">{{ pf.value }}</text>
               </view>
@@ -487,7 +531,18 @@ async function verify() {
                 <text class="proof-hint">点击图片可全屏放大查看</text>
               </view>
             </view>
-            <ParcelCamera v-if="has('pickup')" embedded :order-id="id" stage="pickup" :mode="order.mode" :disabled="busy || !current" @ready="useShot('pickup', $event)" @exception="openReport" />
+            <ParcelCamera
+              v-if="has('pickup')"
+              embedded
+              :order-id="id"
+              stage="pickup"
+              :mode="order.mode"
+              :packages="order.packages"
+              :disabled="busy || !current"
+              @ready="useShot('pickup', $event)"
+              @ready-multi="usePickupPhotos($event)"
+              @exception="openReport"
+            />
           </template>
 
           <template v-else-if="order.status === 'delivering'">
@@ -586,7 +641,7 @@ async function verify() {
               </view>
             </view>
           </view>
-          <view class="parcel-row"><text class="p-label">包裹规格</text><text class="p-val">{{ sizeLabels[order.size] }}</text></view>
+          <view class="parcel-row"><text class="p-label">包裹规格</text><text class="p-val">{{ packageSummaryText }}</text></view>
           <template v-if="isBuyer">
             <view class="parcel-row"><text class="p-label">原服务费</text><text class="p-val">¥{{ money(order.fee) }}</text></view>
             <view v-if="order.discount" class="parcel-row"><text class="p-label">跑腿券抵扣</text><text class="p-money">−¥{{ money(order.discount) }}</text></view>
@@ -596,18 +651,32 @@ async function verify() {
           <view v-if="isRunnerActive && order.pickupCode && order.status !== 'accepted'" class="parcel-row"><text class="p-label">原取件码</text><text class="p-val">{{ order.pickupCode }}</text></view>
         </view>
 
-        <view v-if="!isRunnerActive && current && (displayPickupFields.length || order.contactName)" class="parcel-card">
+        <view v-if="!isRunnerActive && current && (hasMultiPackages || displayPickupFields.length || order.contactName)" class="parcel-card">
           <text class="parcel-card-title">取件与联系信息</text>
-          <view v-for="pf in displayPickupFields" :key="pf.key" class="parcel-row"><text class="p-label">{{ pf.label }}</text><text class="p-val">{{ pf.value }}</text></view>
+          <template v-if="hasMultiPackages">
+            <view v-for="(pkg, idx) in order.packages" :key="idx" class="parcel-row">
+              <text class="p-label">包裹 #{{ idx + 1 }}（{{ sizeLabels[pkg.size] }}）</text>
+              <text class="p-val">{{ pkg.code || "-" }}</text>
+            </view>
+          </template>
+          <view v-else v-for="pf in displayPickupFields" :key="pf.key" class="parcel-row"><text class="p-label">{{ pf.label }}</text><text class="p-val">{{ pf.value }}</text></view>
           <view v-if="order.pickupName || order.pickupPhone" class="parcel-row"><text class="p-label">取件预留</text><text class="p-val">{{ order.pickupName }} {{ order.pickupPhone }}</text></view>
           <view v-if="order.contactName || order.contactPhone" class="parcel-row"><text class="p-label">收货联系人</text><text class="p-val">{{ order.contactName }} {{ order.contactPhone }}</text></view>
         </view>
 
-        <view v-if="order.pickupScreenshot || order.pickupPhoto || order.deliveryPhoto" class="parcel-card">
+        <view v-if="order.pickupScreenshot || pickupProofButtons.length || order.deliveryPhoto" class="parcel-card">
           <text class="parcel-card-title">本单凭证</text>
-          <view class="parcel-actions" style="margin-top: 0">
+          <view class="parcel-actions proof-actions" style="margin-top: 0">
             <button v-if="order.pickupScreenshot" class="parcel-secondary" :class="{ 'proof-btn--active': activePhotoId === order.pickupScreenshot }" @tap="showPhoto(order.pickupScreenshot)">取件截图</button>
-            <button v-if="order.pickupPhoto" class="parcel-secondary" :class="{ 'proof-btn--active': activePhotoId === order.pickupPhoto }" @tap="showPhoto(order.pickupPhoto)">取件照</button>
+            <button
+              v-for="btn in pickupProofButtons"
+              :key="btn.id"
+              class="parcel-secondary"
+              :class="{ 'proof-btn--active': activePhotoId === btn.id }"
+              @tap="showPhoto(btn.id)"
+            >
+              {{ btn.label }}
+            </button>
             <button v-if="order.deliveryPhoto" class="parcel-secondary" :class="{ 'proof-btn--active': activePhotoId === order.deliveryPhoto }" @tap="showPhoto(order.deliveryPhoto)">交付照</button>
           </view>
           <text v-if="photoLoading" class="parcel-note">正在加载凭证照片…</text>
@@ -746,6 +815,7 @@ async function verify() {
 .code-box__label { font-size: 22rpx; color: $p-sub; font-weight: 600; }
 .code-box__val { font-size: 38rpx; font-weight: 800; color: $p-deep; letter-spacing: 3rpx; font-variant-numeric: tabular-nums; word-break: break-all; }
 .receipt { color: $p-money; letter-spacing: 8rpx; }
+.proof-actions { flex-wrap: wrap; }
 .proof-btn--active { background: #dff4e6 !important; color: $p-deep !important; border-color: $p-brand !important; }
 .proof-box { margin-top: 16rpx; }
 .proof { width: 100%; height: 380rpx; border-radius: 18rpx; background: #f4f7f5; display: block; }

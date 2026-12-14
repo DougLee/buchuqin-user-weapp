@@ -881,3 +881,71 @@ test("抢单大厅区分无筛选空态与筛选后为空，清空筛选会重�
   assert.equal(p.building.value, "");
   assert.equal(filters.at(-1).stationId, "");
 });
+
+test("下单页支持最多 10 个取件码独立选规格按件计费，详情页支持多张取件凭证鉴权查看", async () => {
+  const created = [];
+  const p = page("create", "form,addPackage,setPackageSize,onPackageCodeInput,fullPrice,packageCount,submit", {
+    ...initial,
+    quote: async () => ({ fee: 1500, discount: 0, payable: 1500 }),
+    create: async (payload) => {
+      created.push(payload);
+      return { id: "multi-1", status: "waiting" };
+    },
+  });
+  p.onLoad({});
+  await tick();
+  Object.assign(p.form, {
+    buildingId: "b",
+    size: "small",
+    mode: "downstairs",
+    pickupCode: "1-1-101",
+    contactName: "王同学",
+    contactPhone: "13900139001",
+    authorized: true,
+  });
+  p.addPackage();
+  p.setPackageSize(1, "large");
+  p.onPackageCodeInput(1, { detail: { value: "2-2-202" } });
+  await nextTick();
+  await tick();
+  assert.equal(p.packageCount.value, 2);
+  assert.equal(p.fullPrice.value, 1500);
+  await p.submit();
+  assert.equal(created.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(created[0].items)), [
+    { size: "small", code: "1-1-101" },
+    { size: "large", code: "2-2-202" },
+  ]);
+
+  // 最多添加至 10 件（未提交态）
+  const pCap = page("create", "form,addPackage,packageCount", initial);
+  pCap.onLoad({});
+  await tick();
+  pCap.form.size = "small";
+  for (let i = 0; i < 15; i++) pCap.addPackage();
+  assert.equal(pCap.packageCount.value, 10);
+
+  // 详情页支持 pickupPhotos 多图凭证鉴权
+  const d = page(
+    "detail",
+    "order,canReadPhoto,pickupProofButtons",
+    {},
+    { "../../stores/session": { useSessionStore: () => ({ user: { id: "buyer" } }) } },
+  );
+  d.order.value = {
+    id: "multi-1",
+    size: "large",
+    pickupPhotos: [
+      { kind: "overview", photoId: "p-ov" },
+      { kind: "waybill", photoId: "p-w0", packageIndex: 0 },
+      { kind: "waybill", photoId: "p-w1", packageIndex: 1 },
+    ],
+  };
+  assert.equal(d.canReadPhoto(d.order.value, "p-ov"), true);
+  assert.equal(d.canReadPhoto(d.order.value, "p-w1"), true);
+  assert.equal(d.canReadPhoto(d.order.value, "p-other"), false);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(d.pickupProofButtons.value.map((b) => b.label))),
+    ["取件全景图", "面单 #1", "面单 #2"],
+  );
+});
