@@ -12,7 +12,7 @@ export type ParcelStatus =
   | "delivered"
   | "completed"
   | "closed";
-export type OrderAction = "accept" | "pay" | "cancel" | "release" | "correct" | "pickup" | "deliver" | "confirm" | "verify" | "report";
+export type OrderAction = "accept" | "pay" | "cancel" | "release" | "requeue" | "correct" | "pickup" | "deliver" | "confirm" | "verify" | "report";
 
 export interface ParcelPickupField {
   key: string;
@@ -99,6 +99,8 @@ export interface ParcelOrder {
   requirement?: string;
   payBy?: string;
   cancelBy?: string | null;
+  interventionAt?: string | null;
+  buyerInterventionMinutes?: number;
   pickedAt?: string;
   deliveredAt?: string;
   servicePhone?: string;

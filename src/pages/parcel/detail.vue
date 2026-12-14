@@ -94,12 +94,22 @@ const flowSteps = computed(() => {
   return defs.map((d, i) => ({ ...d, state: (i < idx ? "done" : i === idx ? "current" : "todo") as FlowState }));
 });
 
+const buyerInterventionMins = computed(() => order.value?.buyerInterventionMinutes || 30);
+const isPickupOverdueForBuyer = computed(
+  () =>
+    isBuyer.value &&
+    order.value?.status === "accepted" &&
+    !order.value.pickedAt &&
+    (has("requeue") || (!!order.value.interventionAt && now.value >= Date.parse(order.value.interventionAt))),
+);
 const flowHint = computed(() => {
   if (isRunnerActive.value) return "";
   const map: Record<string, string> = {
     pending_payment: "请尽快完成支付，支付后订单将发布到抢单大厅",
     waiting: "订单已发布，正在等待同校跑腿员抢单",
-    accepted: "跑腿员已接单，正在前往驿站取件",
+    accepted: isPickupOverdueForBuyer.value
+      ? `跑腿员接单已超过 ${buyerInterventionMins.value} 分钟仍未取件，你可直接强制退回大厅或取消退款`
+      : `跑腿员已接单，正在前往驿站取件（若超过 ${buyerInterventionMins.value} 分钟未取件可取消或退回大厅）`,
     delivering: "跑腿员已拍照取件，正在配送途中",
     delivered: "包裹已送达，请确认收货或向跑腿员提供 6 位收货码",
     completed: "本单已顺利完成签收与结算",
@@ -356,7 +366,10 @@ const refundStates: Record<string, string> = {
 const eventNames: Record<string, string> = {
   created: "已提交订单", accept: "跑腿员已接单", paid: "服务费支付成功", pickup: "已拍照取件", deliver: "已送达待确认",
   confirm: "收货人确认签收", verify: "收货码已核验", correct: "取件资料已补正", closed: "订单已关闭",
-  release: "跑腿员已退回抢单大厅", "pickup-timeout-release": "取件超时已自动退回大厅",
+  release: "跑腿员已退回抢单大厅",
+  "pickup-timeout-release": "取件超时已自动退回大厅",
+  "buyer-timeout-release": "超时未取件，下单人已强制退回大厅",
+  "auto-assign": "大厅等待超时，已由校区专职跑腿员接单",
   report: "问题已提交运营", refund: "运营已核定退款", "admin-confirm": "校区运营已核实收货", "auto-confirm": "满24小时自动确认收货",
 };
 
@@ -532,6 +545,15 @@ async function verify() {
           <text class="gzh-banner__cta">去关注 ›</text>
         </view>
 
+        <view v-if="isPickupOverdueForBuyer" class="parcel-card overdue-card">
+          <text class="overdue-card__title">接单人超过 {{ buyerInterventionMins }} 分钟仍未取件</text>
+          <text class="overdue-card__desc">你可以将本单强制退回抢单大厅重新匹配跑腿员，或直接取消订单并原路退款。</text>
+          <view class="parcel-actions" style="margin-top: 16rpx">
+            <button class="primary-btn" :disabled="busy" @tap="confirmAction('requeue', '强制退回抢单大厅？', '退回后原接单人将不再履约，本单会重新开放给其他跑腿员抢单，无需重新付款。')">强制退回大厅</button>
+            <button class="parcel-danger" :disabled="busy" @tap="confirmAction('cancel', '取消这笔订单？', '因接单人超时未取件，取消后已付金额将立即原路退回，有效跑腿券自动退回。')">取消并退款</button>
+          </view>
+        </view>
+
         <view v-if="isBuyer && order.runnerInfo" class="parcel-card runner-card">
           <view class="runner-card__body">
             <view class="runner-card__avatar"><text>{{ order.runnerInfo.name.slice(0, 1) }}</text></view>
@@ -606,7 +628,8 @@ async function verify() {
             <button v-if="isBuyer || isRunner" class="parcel-chip" @tap="contactService">校区电话</button>
             <button v-if="isBuyer || isRunner" class="parcel-chip parcel-chip--wx" @tap="openCampusWechat">校区微信</button>
             <button v-if="canOrderAgain && order.status !== 'waiting'" class="parcel-secondary" @tap="orderAgain">再下一单</button>
-            <button v-if="has('cancel')" class="parcel-danger" :disabled="busy" @tap="confirmAction('cancel', '取消这笔订单？', order.status === 'accepted' ? '接单 3 分钟内可免费取消，已付金额将立即原路退回，有效跑腿券自动退回。' : '已付金额将立即原路退回，有效跑腿券自动退回。')">{{ order.status === "accepted" ? "取消订单（3分钟内）" : "取消订单" }}</button>
+            <button v-if="has('requeue')" class="parcel-secondary" :disabled="busy" @tap="confirmAction('requeue', '强制退回抢单大厅？', '退回后原接单人将不再履约，本单会重新开放给其他跑腿员抢单，无需重新付款。')">强制退回大厅</button>
+            <button v-if="has('cancel')" class="parcel-danger" :disabled="busy" @tap="confirmAction('cancel', '取消这笔订单？', isPickupOverdueForBuyer ? '因接单人超时未取件，取消后已付金额将立即原路退回，有效跑腿券自动退回。' : order.status === 'accepted' ? '接单 3 分钟内可免费取消，已付金额将立即原路退回，有效跑腿券自动退回。' : '已付金额将立即原路退回，有效跑腿券自动退回。')">{{ isPickupOverdueForBuyer ? "超时取消并退款" : order.status === "accepted" ? "取消订单（3分钟内）" : "取消订单" }}</button>
           </view>
 
           <view v-if="form === 'correct'" class="detail-subform">
@@ -800,4 +823,7 @@ async function verify() {
 .runner-card__sub { font-size: 22rpx; color: $p-sub; line-height: 1.4; }
 .runner-card__call { flex: none; min-height: 68rpx; padding: 0 24rpx; font-size: 25rpx; }
 .parcel-chip--wx { background: #e8f7ee; color: $p-brand-ink; border: 1px solid #c3e4cf; }
+.overdue-card { background: #fff9f2; border: 2rpx solid #f6d3a5; }
+.overdue-card__title { display: block; font-size: 30rpx; font-weight: 800; color: #9a4f0a; }
+.overdue-card__desc { display: block; margin-top: 8rpx; font-size: 24rpx; color: #7c4a15; line-height: 1.5; }
 </style>
