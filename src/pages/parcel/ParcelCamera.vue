@@ -52,6 +52,7 @@ const pickupSlots = computed<SlotSpec[]>(() => [
 const slotLocals = reactive<Record<string, string>>({});
 const slotRemotes = reactive<Record<string, string>>({});
 const slotUploadFailed = ref(false);
+const uploadProgress = reactive({ done: 0, total: 0 });
 
 // 单图状态（delivery 模式）
 const local = ref("");
@@ -105,19 +106,33 @@ async function submitPickupPhotos() {
   if (!allPickupReady.value || busy.value || props.disabled || capturedFor !== identity()) return;
   busy.value = true;
   slotUploadFailed.value = false;
+  const slots = pickupSlots.value;
+  uploadProgress.done = slots.filter((s) => !!slotRemotes[s.key]).length;
+  uploadProgress.total = slots.length;
   try {
-    const result: PickupPhotoItem[] = [];
-    for (const slot of pickupSlots.value) {
-      const localPath = slotLocals[slot.key];
-      if (!localPath) throw new Error(`请先拍摄${slot.title}`);
-      const uploadedId = slotRemotes[slot.key] || (await uploadParcelPhoto(props.orderId, localPath, "pickup"));
-      slotRemotes[slot.key] = uploadedId;
-      result.push({
-        kind: slot.kind,
-        photoId: uploadedId,
-        ...(slot.packageIndex !== undefined ? { packageIndex: slot.packageIndex } : {}),
-      });
-    }
+    const result: PickupPhotoItem[] = new Array(slots.length);
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < slots.length) {
+        const i = cursor++;
+        const slot = slots[i]!;
+        const localPath = slotLocals[slot.key];
+        if (!localPath) throw new Error(`请先拍摄${slot.title}`);
+        let uploadedId = slotRemotes[slot.key];
+        if (!uploadedId) {
+          uploadedId = await uploadParcelPhoto(props.orderId, localPath, "pickup");
+          slotRemotes[slot.key] = uploadedId;
+          uploadProgress.done++;
+        }
+        result[i] = {
+          kind: slot.kind,
+          photoId: uploadedId,
+          ...(slot.packageIndex !== undefined ? { packageIndex: slot.packageIndex } : {}),
+        };
+      }
+    };
+    const concurrency = Math.min(3, slots.length);
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
     if (capturedFor === identity()) emit("readyMulti", result);
   } catch {
     slotUploadFailed.value = true;
@@ -227,7 +242,7 @@ async function usePhoto() {
       >
         {{
           busy
-            ? "正在上传全部取件照…"
+            ? `正在上传取件照（${uploadProgress.done}/${uploadProgress.total || pickupSlots.length}）…`
             : slotUploadFailed
               ? "重新提交取件照"
               : allPickupReady

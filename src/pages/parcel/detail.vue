@@ -22,6 +22,7 @@ const code = ref("");
 const reportShot = ref("");
 const correctionShot = ref("");
 const correction = reactive({ pickupCode: "", pickupName: "", pickupPhone: "", contactName: "", contactPhone: "" });
+const correctionCodes = ref<string[]>([]);
 const shownPhoto = ref("");
 const activePhotoId = ref("");
 const photoLoading = ref(false);
@@ -361,19 +362,43 @@ function openCorrect() {
     contactName: order.value.contactName || "",
     contactPhone: order.value.contactPhone || "",
   });
+  correctionCodes.value = (order.value.packages || []).map((p) => p.code || "");
   correctionShot.value = "";
   form.value = "correct";
 }
 
+function onCorrectionCodeInput(index: number, e: unknown) {
+  const detail = (e as { detail?: { value?: string }; target?: { value?: string } })?.detail;
+  const raw = detail?.value ?? (e as { target?: { value?: string } })?.target?.value ?? "";
+  correctionCodes.value[index] = String(raw).trim();
+}
+
 async function correct() {
-  if (!correction.pickupCode.trim() || !correction.contactName.trim() || !/^1\d{10}$/.test(correction.contactPhone) || (correction.pickupPhone && !/^1\d{10}$/.test(correction.pickupPhone))) {
+  const multi = hasMultiPackages.value;
+  if (multi) {
+    if (correctionCodes.value.some((c) => !c.trim())) {
+      toast("请填写全部包裹的取件码");
+      return;
+    }
+  } else if (!correction.pickupCode.trim()) {
+    toast("请检查取件码、联系人和手机号");
+    return;
+  }
+  if (!correction.contactName.trim() || !/^1\d{10}$/.test(correction.contactPhone) || (correction.pickupPhone && !/^1\d{10}$/.test(correction.pickupPhone))) {
     toast("请检查取件码、联系人和手机号");
     return;
   }
   let uploadedShot: string | undefined;
   await run(async () => {
     const shot = correctionShot.value ? await uploadParcelPhoto(id, correctionShot.value, "screenshot") : undefined;
-    const changes = Object.fromEntries(Object.entries(correction).filter(([k, v]) => v.trim() && v !== order.value?.[k as keyof typeof correction]));
+    const changes: Record<string, unknown> = Object.fromEntries(
+      Object.entries(correction).filter(([k, v]) => (!multi || k !== "pickupCode") && v.trim() && v !== order.value?.[k as keyof typeof correction]),
+    );
+    if (multi && order.value?.packages) {
+      const trimmed = correctionCodes.value.map((c) => c.trim());
+      const changed = trimmed.some((c, i) => c !== (order.value?.packages?.[i]?.code || ""));
+      if (changed) changes.packageCodes = trimmed;
+    }
     if (!Object.keys(changes).length && !shot) { toast("请先修改需要补正的资料"); return; }
     await action("correct", { ...changes, ...(shot ? { pickupScreenshot: shot } : {}) });
     uploadedShot = shot;
@@ -702,7 +727,16 @@ async function verify() {
           </view>
 
           <view v-if="form === 'correct'" class="detail-subform">
-            <label v-for="(label, key) in { pickupCode: '取件码', pickupName: '取件人姓名', pickupPhone: '取件手机号', contactName: '收货人姓名', contactPhone: '收货手机号' }" :key="key" class="parcel-row">
+            <template v-if="hasMultiPackages && order.packages">
+              <label v-for="(pkg, idx) in order.packages" :key="'cc-' + idx" class="parcel-row">
+                <text class="p-label">包裹 #{{ idx + 1 }}（{{ sizeLabels[pkg.size] }}）</text>
+                <input :value="correctionCodes[idx]" maxlength="80" :placeholder="`填写包裹 #${idx + 1} 取件码`" @input="onCorrectionCodeInput(idx, $event)" />
+              </label>
+            </template>
+            <label v-else class="parcel-row">
+              <text class="p-label">取件码</text><input v-model.trim="correction.pickupCode" maxlength="120" />
+            </label>
+            <label v-for="(label, key) in { pickupName: '取件人姓名', pickupPhone: '取件手机号', contactName: '收货人姓名', contactPhone: '收货手机号' }" :key="key" class="parcel-row">
               <text class="p-label">{{ label }}</text><input v-model.trim="correction[key]" maxlength="120" />
             </label>
             <view v-if="correctionShot" class="p-shot-preview" style="margin-top: 16rpx">

@@ -67,8 +67,13 @@ const pickupCodeRequired = computed(() => !!stationFields.value.find((f) => f.ke
 
 function addPackage() {
   if (immutable.value || packageCount.value >= MAX_PACKAGES) return;
+  if (!form.size) form.size = "small";
   const fallbackSize = (extraPackages.value[extraPackages.value.length - 1]?.size || form.size || "small") as ParcelSize;
   extraPackages.value.push({ size: fallbackSize, code: "" });
+}
+function resetToSinglePackage() {
+  if (immutable.value) return;
+  extraPackages.value = [];
 }
 function removePackage(index: number) {
   if (immutable.value || packageCount.value <= 1) return;
@@ -478,7 +483,8 @@ async function submit() {
           </view>
         </view>
         <view v-else class="pkg-summary-note">
-          <text>已添加 {{ packageCount }} 件包裹，可在下方为每件独立选择规格并填写取件码（按件计费）。</text>
+          <text>{{ selection ? `已添加 ${packageCount} 件包裹，可在下方为每件独立选择规格并填写取件码（按件计费）。` : `已添加 ${packageCount} 件包裹，请先选好收货楼栋与送达方式，随后在下方逐件调整规格并填写取件码。` }}</text>
+          <text v-if="!immutable" class="pkg-summary-note__reset" @tap="resetToSinglePackage">切回单件</text>
         </view>
         <text v-if="messageFor('size')" class="field-message" role="alert">{{ messageFor("size") }}</text>
         <text class="parcel-note">重量和最长边按较高档计费；超 5 公斤、到付、需本人验身份及冷链件暂不承接。</text>
@@ -763,7 +769,8 @@ async function submit() {
 .field-message { color: #b53216; font-size: 23rpx; font-weight: 600; display: block; margin: 6rpx 0 12rpx; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
 .add-pkg-link { font-size: 22rpx; font-weight: 700; color: $p-brand; background: #eaf7ef; padding: 6rpx 16rpx; border-radius: 999rpx; margin-top: 20rpx; }
-.pkg-summary-note { padding: 14rpx 18rpx; border-radius: 16rpx; background: #f2f9f4; border: 1px solid #d5ecdc; font-size: 23rpx; color: $p-deep-mid; line-height: 1.45; }
+.pkg-summary-note { padding: 14rpx 18rpx; border-radius: 16rpx; background: #f2f9f4; border: 1px solid #d5ecdc; font-size: 23rpx; color: $p-deep-mid; line-height: 1.45; display: flex; align-items: center; justify-content: space-between; gap: 14rpx; }
+.pkg-summary-note__reset { flex: none; font-size: 22rpx; font-weight: 700; color: $p-brand; padding: 4rpx 14rpx; border-radius: 999rpx; background: #fff; border: 1px solid #b7dec4; }
 .pkg-add-bar { margin: 12rpx 0 6rpx; }
 .pkg-add-btn { width: 100%; min-height: 70rpx; line-height: 70rpx; border-radius: 16rpx; background: #f2f9f4; border: 2rpx dashed #95d3ab; color: $p-brand; font-size: 24rpx; font-weight: 700; padding: 0 20rpx; }
 .pkg-add-btn::after { border: none; }

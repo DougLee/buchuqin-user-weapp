@@ -917,11 +917,16 @@ test("下单页支持最多 10 个取件码独立选规格按件计费，详情�
     { size: "large", code: "2-2-202" },
   ]);
 
-  // 最多添加至 10 件（未提交态）
-  const pCap = page("create", "form,addPackage,packageCount", initial);
+  // 未先选规格直接点「多件同取」时应自动初始化默认小件，不能导致选规格死锁；且最多添加至 10 件
+  const pCap = page("create", "form,addPackage,packageCount,selection", initial);
   pCap.onLoad({});
   await tick();
-  pCap.form.size = "small";
+  assert.equal(pCap.form.size, "");
+  pCap.addPackage();
+  assert.equal(pCap.form.size, "small");
+  pCap.form.buildingId = "b";
+  pCap.form.mode = "downstairs";
+  assert.ok(pCap.selection.value);
   for (let i = 0; i < 15; i++) pCap.addPackage();
   assert.equal(pCap.packageCount.value, 10);
 
