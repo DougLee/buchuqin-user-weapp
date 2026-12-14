@@ -72,11 +72,37 @@ function couponReason(c: ParcelCoupon) {
   return c.reason || "";
 }
 
+const availableCoupons = computed(() => {
+  const price = typeof fullPrice.value === "number" ? fullPrice.value : undefined;
+  return owned.value
+    .filter((c) => !couponReason(c))
+    .slice()
+    .sort((a, b) => {
+      const da = price !== undefined ? Math.min(price, a.amount) : a.amount;
+      const db = price !== undefined ? Math.min(price, b.amount) : b.amount;
+      if (db !== da) return db - da;
+      if (b.amount !== a.amount) return b.amount - a.amount;
+      const ea = a.endsAt ? Date.parse(a.endsAt) : Number.MAX_SAFE_INTEGER;
+      const eb = b.endsAt ? Date.parse(b.endsAt) : Number.MAX_SAFE_INTEGER;
+      return ea - eb;
+    });
+});
 const couponOptions = computed(() => [
   { id: "", name: "不使用优惠券" },
-  ...owned.value.filter((c) => !couponReason(c)).map((c) => ({ id: c.id, name: `${c.name} · 减 ¥${money(c.amount)}` })),
+  ...availableCoupons.value.map((c) => ({ id: c.id, name: `${c.name} · 减 ¥${money(c.amount)}` })),
 ]);
 const unavailableCoupons = computed(() => owned.value.map((c) => ({ id: c.id, name: c.name, reason: couponReason(c) })).filter((c) => c.reason));
+const couponManuallyPicked = ref(false);
+const safePayable = computed(() => (quote.value ? Math.max(0, quote.value.payable) : 0));
+
+function pickBestCoupon() {
+  const best = availableCoupons.value[0];
+  form.couponId = best ? best.id : "";
+}
+function onCouponChange(e: { detail: { value: string | number } }) {
+  couponManuallyPicked.value = true;
+  form.couponId = couponOptions.value[Number(e.detail.value)]?.id ?? "";
+}
 
 async function load() {
   loading.value = true;
@@ -127,9 +153,23 @@ onLoad((q) => { repeatId = q?.repeat ? String(q.repeat) : ""; void load(); });
 watch(() => form.buildingId, () => {
   if (!modes.value.includes(form.mode as ParcelMode)) form.mode = modes.value.length === 1 ? modes.value[0]! : "";
 });
-watch(couponOptions, (opts) => {
-  if (form.couponId && !opts.some((c) => c.id === form.couponId)) { form.couponId = ""; toast("原优惠券不适用于当前选择"); }
-});
+watch(
+  [availableCoupons, fullPrice],
+  () => {
+    if (typeof fullPrice.value !== "number") return;
+    const valid = form.couponId ? availableCoupons.value.some((c) => c.id === form.couponId) : false;
+    if (form.couponId && !valid) {
+      couponManuallyPicked.value = false;
+      pickBestCoupon();
+      if (!form.couponId) toast("原优惠券不适用于当前选择");
+      return;
+    }
+    if (!couponManuallyPicked.value) {
+      pickBestCoupon();
+    }
+  },
+  { immediate: true },
+);
 
 async function refreshQuote() {
   const version = ++quoteVersion;
@@ -355,7 +395,7 @@ async function submit() {
           <view class="coupon-inline">
             <view class="parcel-row coupon-inline__row">
               <text class="p-label">跑腿优惠券</text>
-              <picker :disabled="immutable" :range="couponOptions" range-key="name" @change="form.couponId = couponOptions[Number($event.detail.value)]!.id">
+              <picker :disabled="immutable" :range="couponOptions" range-key="name" @change="onCouponChange">
                 <view class="picker-trigger" :class="{ 'picker-trigger--coupon': !!form.couponId, placeholder: !form.couponId && couponOptions.length <= 1 }">
                   <text>{{ couponOptions.find((c) => c.id === form.couponId)?.name || (couponOptions.length > 1 ? `${couponOptions.length - 1} 张可用` : "暂无可用优惠券") }}</text>
                   <text class="picker-caret">›</text>
@@ -457,21 +497,21 @@ async function submit() {
         <view class="fee-sheet__head"><text class="fee-sheet__title">费用明细</text><text class="fee-sheet__close" @tap="detailOpen = false">收起</text></view>
         <view class="fee-sheet__row"><text class="fee-sheet__label">服务费</text><text class="fee-sheet__val">¥{{ money(quote.fee) }}</text></view>
         <view class="fee-sheet__row"><text class="fee-sheet__label">优惠券</text><text class="fee-sheet__val" :class="{ 'is-discount': quote.discount > 0 }">{{ quote.discount > 0 ? "-¥" + money(quote.discount) : "¥0.00" }}</text></view>
-        <view class="fee-sheet__row fee-sheet__row--total"><text class="fee-sheet__label">应付</text><text class="fee-sheet__total">¥{{ money(quote.payable) }}</text></view>
+        <view class="fee-sheet__row fee-sheet__row--total"><text class="fee-sheet__label">应付</text><text class="fee-sheet__total">¥{{ money(safePayable) }}</text></view>
       </view>
 
       <view class="p-dock">
         <view class="create-dock-price">
           <view v-if="quote" class="create-dock-row">
-            <view class="create-dock-amt"><text class="create-dock-label">应付</text><text class="p-money create-dock-num">¥{{ money(quote.payable) }}</text></view>
+            <view class="create-dock-amt"><text class="create-dock-label">应付</text><text class="p-money create-dock-num">¥{{ money(safePayable) }}</text></view>
             <view class="detail-trigger" @tap="toggleDetail"><text>明细</text><text class="detail-trigger__arrow">{{ detailOpen ? "▾" : "▴" }}</text></view>
           </view>
           <text v-else-if="selection && !quoting" class="parcel-sub create-dock-retry" @tap="refreshQuote">报价失败，点此重试</text>
           <text v-else class="parcel-sub create-dock-placeholder">{{ quoting ? "正在报价…" : "待选规格" }}</text>
-          <text v-if="quote && quote.discount > 0" class="create-dock-saved">已优惠 ¥{{ money(quote.discount) }}</text>
+          <text v-if="quote && quote.discount > 0" class="create-dock-saved">已自动抵扣 ¥{{ money(quote.discount) }}</text>
         </view>
         <button class="primary-btn create-dock-btn" :disabled="busy || quoting" @tap="submit">
-          {{ busy ? "处理中…" : submissionUncertain ? "核对订单" : created ? "继续处理订单" : !selection ? "请先选择服务" : quoting ? "正在报价…" : !quote ? "重新获取报价" : quote.payable === 0 ? "免费发布" : "支付并发布" }}
+          {{ busy ? "处理中…" : submissionUncertain ? "核对订单" : created ? "继续处理订单" : !selection ? "请先选择服务" : quoting ? "正在报价…" : !quote ? "重新获取报价" : safePayable === 0 ? "免费发布" : "支付并发布" }}
         </button>
       </view>
     </template>

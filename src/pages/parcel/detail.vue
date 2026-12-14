@@ -6,6 +6,7 @@ import { useSessionStore } from "../../stores/session";
 import { preloadPayTemplates, requestSubscribeAuth } from "../../utils/payment";
 import { choosePhoto, downloadPhoto, uploadParcelPhoto } from "./media";
 import ParcelCamera from "./ParcelCamera.vue";
+import ServiceSheet from "../../components/ServiceSheet.vue";
 import { ask, modeLabels, money, payWechat, remaining, sizeLabels, statuses, timeText, toast, visit } from "./ui";
 
 const session = useSessionStore();
@@ -25,6 +26,7 @@ const shownPhoto = ref("");
 const activePhotoId = ref("");
 const photoLoading = ref(false);
 const gzhModal = ref(false);
+const wechatModal = ref(false);
 const now = ref(Date.now());
 
 let id = "", justCreated = false, gzhAutoPrompted = false;
@@ -334,7 +336,14 @@ async function correct() {
 }
 
 const call = (phone?: string) => { if (phone) uni.makePhoneCall({ phoneNumber: phone }); };
-const contactService = () => (order.value?.servicePhone ? call(order.value.servicePhone) : uni.switchTab({ url: "/pages/profile/index" }));
+const serviceContact = computed(() => ({
+  phone: order.value?.servicePhone || "",
+  qrcode: order.value?.serviceQrcode || "",
+  kfUrl: order.value?.serviceKfUrl || "",
+  corpId: order.value?.serviceKfCorpId || "",
+}));
+const contactService = () => (order.value?.servicePhone ? call(order.value.servicePhone) : (wechatModal.value = true));
+const openCampusWechat = () => { wechatModal.value = true; };
 
 const refundStates: Record<string, string> = {
   requested: "退款已提交（预计1~3分钟原路退回）",
@@ -523,6 +532,24 @@ async function verify() {
           <text class="gzh-banner__cta">去关注 ›</text>
         </view>
 
+        <view v-if="isBuyer && order.runnerInfo" class="parcel-card runner-card">
+          <view class="runner-card__body">
+            <view class="runner-card__avatar"><text>{{ order.runnerInfo.name.slice(0, 1) }}</text></view>
+            <view class="runner-card__info">
+              <text class="runner-card__label">接单跑腿员</text>
+              <text class="runner-card__name">{{ order.runnerInfo.name }}</text>
+              <text class="runner-card__sub">
+                {{
+                  order.runnerInfo.phone
+                    ? "履约中可随时电话沟通取送进度"
+                    : "订单已完结，跑腿员联系方式已自动保护隐藏"
+                }}
+              </text>
+            </view>
+            <button v-if="order.runnerInfo.phone" class="parcel-secondary runner-card__call" @tap="call(order.runnerInfo.phone)">联系跑腿员</button>
+          </view>
+        </view>
+
         <view class="parcel-card">
           <view class="detail-route">
             <view class="detail-stop">
@@ -576,7 +603,8 @@ async function verify() {
             <button v-if="has('correct')" class="parcel-secondary" @tap="openCorrect">补正取件资料</button>
             <button v-if="has('release')" class="parcel-secondary" :disabled="busy" @tap="confirmAction('release', '退回抢单大厅？', '未取件前可将本单退回大厅给其他同学接单（每日最多主动退单 2 次）。')">退回大厅</button>
             <button v-if="has('report')" class="parcel-chip" @tap="openReport">{{ order.status === "completed" ? "申请售后" : "反馈问题" }}</button>
-            <button v-if="isBuyer || isRunner" class="parcel-chip" @tap="contactService">联系校区客服</button>
+            <button v-if="isBuyer || isRunner" class="parcel-chip" @tap="contactService">校区电话</button>
+            <button v-if="isBuyer || isRunner" class="parcel-chip parcel-chip--wx" @tap="openCampusWechat">校区微信</button>
             <button v-if="canOrderAgain && order.status !== 'waiting'" class="parcel-secondary" @tap="orderAgain">再下一单</button>
             <button v-if="has('cancel')" class="parcel-danger" :disabled="busy" @tap="confirmAction('cancel', '取消这笔订单？', order.status === 'accepted' ? '接单 3 分钟内可免费取消，已付金额将立即原路退回，有效跑腿券自动退回。' : '已付金额将立即原路退回，有效跑腿券自动退回。')">{{ order.status === "accepted" ? "取消订单（3分钟内）" : "取消订单" }}</button>
           </view>
@@ -647,6 +675,7 @@ async function verify() {
           <button class="parcel-secondary gzh-pop__btn gzh-pop__btn--sub" :disabled="gzhSyncing" @tap="gzhModal = false">稍后再说</button>
         </view>
       </view>
+      <ServiceSheet :visible="wechatModal" :contact="serviceContact" @close="wechatModal = false" />
     </view>
   </view>
 </template>
@@ -762,4 +791,13 @@ async function verify() {
 .gzh-pop__qr { width: 380rpx; margin: 26rpx 0 14rpx; border-radius: 18rpx; background: #f5f8f6; }
 .gzh-pop__tip { font-size: 22rpx; color: $p-brand; font-weight: 600; margin-bottom: 24rpx; }
 .gzh-pop__btn { width: 100%; margin: 0; }
+.runner-card { padding: 24rpx 26rpx; background: linear-gradient(135deg, #f5fcf7 0%, #ffffff 65%); border-color: #c8e7d3; }
+.runner-card__body { display: flex; align-items: center; gap: 18rpx; }
+.runner-card__avatar { width: 80rpx; height: 80rpx; border-radius: 50%; flex: none; background: linear-gradient(135deg, $p-brand-bright, $p-brand); color: #fff; font-size: 34rpx; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.runner-card__info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4rpx; }
+.runner-card__label { font-size: 21rpx; font-weight: 700; color: $p-brand; }
+.runner-card__name { font-size: 30rpx; font-weight: 800; color: $p-deep; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runner-card__sub { font-size: 22rpx; color: $p-sub; line-height: 1.4; }
+.runner-card__call { flex: none; min-height: 68rpx; padding: 0 24rpx; font-size: 25rpx; }
+.parcel-chip--wx { background: #e8f7ee; color: $p-brand-ink; border: 1px solid #c3e4cf; }
 </style>

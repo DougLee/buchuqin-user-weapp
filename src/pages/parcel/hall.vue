@@ -260,6 +260,15 @@ async function phone(e: { detail: { code?: string } }) {
 
 async function accept(order: ParcelOrder) {
   if (!entry.value || busy.value) return;
+  if (order.canAccept === false) {
+    const goSet = await ask(
+      "仅同楼栋同学可接",
+      `本单需送至【${order.buildingName}】寝室，仅该楼同学可接单。如你住在该楼，可前往修改默认寝室地址。`,
+      "去修改地址",
+    );
+    if (goSet) openAddress();
+    return;
+  }
   notice.value = "";
   if (!qualified.value) { pending.value = order; return; }
   const revision = viewRevision;
@@ -300,8 +309,13 @@ async function accept(order: ParcelOrder) {
         </view>
         <view class="hall-hero-actions">
           <view class="hall-hero-subbtn" @tap="openMyPublished"><text>我发布的</text></view>
-          <view class="hall-hero-cta" :class="{ 'hall-hero-cta--off': entry && (!entry.enabled || !entry.open) }" @tap="openCreate"><text>+ 下单</text></view>
         </view>
+      </view>
+      <view class="hall-publish-wrap">
+        <button class="primary-btn hall-publish-btn" :class="{ 'hall-publish-btn--off': entry && (!entry.enabled || !entry.open) }" @tap="openCreate">
+          <text class="hall-publish-btn__plus">+</text>
+          <text>发布跑腿代拿</text>
+        </button>
       </view>
     </view>
 
@@ -322,7 +336,7 @@ async function accept(order: ParcelOrder) {
         </view>
 
         <view v-if="userBuildingId === null" class="hall-room-tip" @tap="openAddress">
-          <text class="hall-room-tip__text">送到寝室订单仅同楼栋可见，完善寝室地址可查看本楼寝室单</text>
+          <text class="hall-room-tip__text">送到寝室订单仅同楼栋同学可接，完善寝室地址后即可抢本楼寝室单</text>
           <text class="hall-room-tip__link">去设置 ›</text>
         </view>
 
@@ -337,7 +351,7 @@ async function accept(order: ParcelOrder) {
 
         <view v-if="notice" class="hall-notice"><text>{{ notice }}</text></view>
 
-        <view v-for="o in rows" :key="o.id" class="p-ticket">
+        <view v-for="o in rows" :key="o.id" class="p-ticket" :class="{ 'p-ticket--locked': o.canAccept === false }">
           <view class="p-ticket__main">
             <view class="p-route">
               <view class="p-stop"><view class="p-stop__dot p-stop__dot--pick" /><text class="p-stop__name p-stop__name--origin">{{ o.stationName }}</text></view>
@@ -346,6 +360,7 @@ async function accept(order: ParcelOrder) {
             <view class="p-tags">
               <text class="p-tag p-tag--accent">{{ sizeLabels[o.size] }}</text>
               <text class="p-tag" :class="{ 'p-tag--room': o.mode === 'room' }">{{ modeLabels[o.mode] }}</text>
+              <text v-if="o.canAccept === false" class="p-tag">仅本栋可接</text>
             </view>
             <text class="p-meta">取件截止 {{ timeText(o.pickupBy) }}</text>
           </view>
@@ -353,7 +368,14 @@ async function accept(order: ParcelOrder) {
           <view class="p-ticket__stub">
             <text class="p-ticket__amt-lbl">跑腿收益</text>
             <text class="p-ticket__amt">¥{{ money(o.reward) }}</text>
-            <button class="p-ticket__cta" :class="{ 'is-selected': pending?.id === o.id }" :disabled="busy" @tap="accept(o)">{{ pending?.id === o.id ? "已选" : "抢单" }}</button>
+            <button
+              class="p-ticket__cta"
+              :class="{ 'is-selected': pending?.id === o.id, 'p-ticket__cta--locked': o.canAccept === false }"
+              :disabled="busy"
+              @tap="accept(o)"
+            >
+              {{ o.canAccept === false ? "仅本栋可接" : pending?.id === o.id ? "已选" : "立即抢单" }}
+            </button>
           </view>
         </view>
 
@@ -366,7 +388,10 @@ async function accept(order: ParcelOrder) {
         <view v-else-if="!rows.length" class="parcel-card parcel-empty">
           <view class="parcel-empty__badge">单</view>
           <text class="parcel-empty__title">暂时没有可接的订单</text>
-          <view class="hall-empty-ops"><button class="parcel-secondary" :disabled="more" @tap="list()">刷新</button></view>
+          <view class="hall-empty-ops">
+            <button class="primary-btn" @tap="openCreate">发布跑腿单</button>
+            <button class="parcel-secondary" :disabled="more" @tap="list()">刷新</button>
+          </view>
         </view>
 
         <button v-if="page * PAGE_SIZE < total" class="parcel-secondary hall-more" :disabled="more" @tap="list('append')">{{ more ? "加载中…" : "加载更多订单" }}</button>
@@ -418,11 +443,13 @@ async function accept(order: ParcelOrder) {
 </template>
 <style scoped lang="scss">
 @import "./parcel.scss";
-.hall-hero { padding-top: 24rpx; padding-bottom: 48rpx; }
+.hall-hero { padding-top: 24rpx; padding-bottom: 52rpx; }
 .hall-hero-actions { display: flex; align-items: center; gap: 10rpx; flex-shrink: 0; }
-.hall-hero-subbtn { flex: none; margin: 0; height: 58rpx; line-height: 58rpx; padding: 0 18rpx; border-radius: 999rpx; background: rgba(255, 255, 255, 0.9); border: 1px solid $p-border-strong; font-size: 23rpx; font-weight: 700; color: $p-deep; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; }
-.hall-hero-cta { flex: none; display: inline-flex; align-items: center; justify-content: center; height: 58rpx; padding: 0 22rpx; border-radius: 999rpx; background: $p-brand; color: #fff; font-size: 24rpx; font-weight: 700; white-space: nowrap; box-shadow: 0 8rpx 20rpx rgba(22, 158, 75, 0.24); }
-.hall-hero-cta--off { background: #fff; color: $p-sub; border: 1px solid $p-border; box-shadow: none; }
+.hall-hero-subbtn { flex: none; margin: 0; height: 64rpx; line-height: 64rpx; padding: 0 22rpx; border-radius: 999rpx; background: rgba(255, 255, 255, 0.92); border: 1px solid $p-border-strong; font-size: 24rpx; font-weight: 700; color: $p-deep; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; }
+.hall-publish-wrap { margin-top: 24rpx; }
+.hall-publish-btn { width: 100%; min-height: 92rpx; border-radius: 26rpx; font-size: 32rpx; font-weight: 800; gap: 10rpx; letter-spacing: 1rpx; box-shadow: 0 12rpx 28rpx rgba(22, 158, 75, 0.28); }
+.hall-publish-btn__plus { font-size: 36rpx; line-height: 1; font-weight: 800; }
+.hall-publish-btn--off { background: #fff; color: $p-sub; border: 1px solid $p-border; box-shadow: none; }
 .hall-filter-bar { display: flex; gap: 12rpx; padding: 14rpx; border-radius: 24rpx; background: #fff; border: 1px solid $p-border; box-shadow: 0 10rpx 26rpx rgba(16, 42, 27, 0.06); margin-bottom: 22rpx; }
 .hall-filter-item { flex: 1; min-width: 0; }
 .hall-filter-pill { display: flex; align-items: center; justify-content: space-between; gap: 6rpx; padding: 14rpx 16rpx; border-radius: 16rpx; background: #f3f7f4; border: 1px solid transparent; font-size: 24rpx; font-weight: 600; color: $p-ink; }

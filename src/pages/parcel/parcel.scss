@@ -62,17 +62,19 @@ $p-room-ink: #a64d0a;
 .p-money { color: $p-money; font-weight: 800; font-variant-numeric: tabular-nums; }
 
 .p-ticket { position: relative; display: flex; align-items: stretch; background: $p-paper; border: 1px solid $p-border; border-radius: 30rpx; margin-bottom: 22rpx; box-shadow: 0 4rpx 24rpx rgba(15, 62, 34, 0.045); overflow: hidden; }
+.p-ticket--locked { opacity: 0.86; border-style: dashed; }
 .p-ticket__main { flex: 1; min-width: 0; padding: 26rpx 24rpx 24rpx 28rpx; display: flex; flex-direction: column; gap: 12rpx; }
 .p-ticket__cut { position: relative; width: 2rpx; flex: none; border-left: 3rpx dashed $p-dash; margin: 18rpx 0; }
 .p-ticket__cut::before, .p-ticket__cut::after { content: ""; position: absolute; left: -13rpx; width: 24rpx; height: 24rpx; border-radius: 50%; background: $p-canvas; border: 1px solid $p-border; }
 .p-ticket__cut::before { top: -30rpx; }
 .p-ticket__cut::after { bottom: -30rpx; }
-.p-ticket__stub { flex: none; width: 214rpx; padding: 24rpx 20rpx; background: $p-ticket-tint; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12rpx; }
+.p-ticket__stub { flex: none; width: 236rpx; padding: 24rpx 20rpx; background: $p-ticket-tint; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12rpx; }
 .p-ticket__amt-lbl { font-size: 21rpx; color: $p-sub; }
 .p-ticket__amt { font-size: 46rpx; font-weight: 800; color: $p-money; line-height: 1; letter-spacing: -1rpx; font-variant-numeric: tabular-nums; }
-.p-ticket__cta { width: 100%; height: 68rpx; line-height: 68rpx; border-radius: 18rpx; background: $p-brand; color: #fff; font-size: 27rpx; font-weight: 700; text-align: center; border: none; padding: 0; margin: 4rpx 0 0; }
+.p-ticket__cta { width: 100%; height: 82rpx; line-height: 82rpx; border-radius: 22rpx; background: linear-gradient(135deg, $p-brand-bright 0%, $p-brand 100%); color: #fff; font-size: 30rpx; font-weight: 800; text-align: center; border: none; padding: 0; margin: 6rpx 0 0; box-shadow: 0 8rpx 20rpx rgba(22, 158, 75, 0.24); }
 .p-ticket__cta::after { border: none; }
-.p-ticket__cta.is-selected { background: #e8f1eb; color: #6c8073; }
+.p-ticket__cta.is-selected { background: #e8f1eb; color: #6c8073; box-shadow: none; }
+.p-ticket__cta--locked { background: #eef2ef; color: $p-sub; font-size: 24rpx; font-weight: 700; box-shadow: none; }
 .p-ticket__status { font-size: 22rpx; font-weight: 700; color: $p-brand-ink; background: $p-brand-soft; padding: 8rpx 16rpx; border-radius: 14rpx; }
 
 .p-route { display: flex; flex-direction: column; gap: 10rpx; }

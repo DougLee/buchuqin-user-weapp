@@ -95,12 +95,17 @@ export interface ParcelOrder {
   pickupPhoto?: string;
   deliveryPhoto?: string;
   actions: OrderAction[];
+  canAccept?: boolean;
   requirement?: string;
   payBy?: string;
   cancelBy?: string | null;
   pickedAt?: string;
   deliveredAt?: string;
   servicePhone?: string;
+  serviceQrcode?: string;
+  serviceKfUrl?: string;
+  serviceKfCorpId?: string;
+  runnerInfo?: { name: string; phone?: string };
   gzhBound?: boolean;
   gzhQrcodeUrl?: string;
   issueStatus?: string;
