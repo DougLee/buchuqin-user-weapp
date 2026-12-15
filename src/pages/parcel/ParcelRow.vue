@@ -47,7 +47,7 @@ defineProps<{ order: ParcelOrder; role?: ParcelRole }>();
         </view>
       </view>
       <view class="p-tags">
-        <text class="p-tag p-tag--accent">{{ sizeLabels[order.size] }}</text>
+        <text class="p-tag p-tag--accent">{{ (order.packageCount ?? 1) > 1 ? `共 ${order.packageCount} 件` : sizeLabels[order.size] }}</text>
         <text class="p-tag" :class="{ 'p-tag--room': order.mode === 'room' }">{{ modeLabels[order.mode] }}</text>
       </view>
     </view>

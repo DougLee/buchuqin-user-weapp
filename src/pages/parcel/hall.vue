@@ -242,7 +242,7 @@ async function reloadQualifications(current: () => boolean) {
 async function agree() {
   if (!pending.value) return;
   await withAction(async (current) => {
-    const ok = await ask("跑腿接单规则", "每次只接一个包裹。取出后由你保管，逐单拍照、当面交付，不提前索取收货码；遇异常联系校区运营。", "同意规则");
+    const ok = await ask("跑腿接单规则", "取件后由你妥善保管，按要求拍照取件并当面交付，不提前索取收货码；遇异常联系校区运营。", "同意规则");
     if (!current() || !ok) return;
     await parcelApi.agree();
     await reloadQualifications(current);
@@ -256,6 +256,21 @@ async function phone(e: { detail: { code?: string } }) {
     await session.bindPhoneByCode(e.detail.code!);
     await reloadQualifications(current);
   });
+}
+
+async function openAcceptSheet(order: ParcelOrder) {
+  if (!entry.value || busy.value) return;
+  if (order.canAccept === false) {
+    const goSet = await ask(
+      "仅同楼栋同学可接",
+      `本单需送至【${order.buildingName}】寝室，仅该楼同学可接单。如你住在该楼，可前往修改默认寝室地址。`,
+      "去修改地址",
+    );
+    if (goSet) openAddress();
+    return;
+  }
+  notice.value = "";
+  pending.value = order;
 }
 
 async function accept(order: ParcelOrder) {
@@ -275,12 +290,6 @@ async function accept(order: ParcelOrder) {
   const room = order.mode === "room";
   busy.value = true;
   try {
-    const ok = await ask(
-      "确认接单",
-      room ? `本单需送至【${order.buildingName}】寝室，请确认你能进入该楼并直接交付。` : `请在取件时限内到${order.stationName}取件，并当面交付。`,
-      "确认抢单",
-    );
-    if (revision !== viewRevision || !ok) return;
     const result = await parcelApi.act(order.id, "accept", { canEnter: room });
     if (revision !== viewRevision) return;
     lastAccepted.value = result; pending.value = undefined;
@@ -378,7 +387,7 @@ async function accept(order: ParcelOrder) {
               class="p-ticket__cta"
               :class="{ 'is-selected': pending?.id === o.id, 'p-ticket__cta--locked': o.canAccept === false }"
               :disabled="busy"
-              @tap="accept(o)"
+              @tap="openAcceptSheet(o)"
             >
               {{ o.canAccept === false ? "仅本栋可接" : pending?.id === o.id ? "已选" : "立即抢单" }}
             </button>
@@ -411,9 +420,15 @@ async function accept(order: ParcelOrder) {
     <view v-if="pending && entry" id="parcel-pending" class="pending-sheet">
       <view class="pending-sheet__handle" />
       <view class="pending-sheet__head">
-        <text class="pending-sheet__title">{{ qualified ? "待确认接单" : "首次接单认证" }}</text>
+        <view>
+          <text class="pending-sheet__title">{{ qualified ? "确认接单" : "首次接单认证" }}</text>
+          <text class="pending-sheet__subtitle">{{ qualified ? "核对路线与取件截止时间后立即抢单" : "首次抢单需完成认证后接单" }}</text>
+        </view>
         <view class="pending-sheet__right">
-          <text class="p-money pending-sheet__reward">报酬 ¥{{ money(pending.reward) }}</text>
+          <view class="pending-sheet__reward-pill">
+            <text class="pending-sheet__reward-lbl">跑腿收益</text>
+            <text class="p-money pending-sheet__reward">¥{{ money(pending.reward) }}</text>
+          </view>
           <text class="pending-sheet__close" @tap="!busy && (pending = undefined)">✕</text>
         </view>
       </view>
@@ -423,12 +438,23 @@ async function accept(order: ParcelOrder) {
           <view class="p-stop"><view class="p-stop__dot p-stop__dot--drop" /><text class="p-stop__name">{{ pending.buildingName }}</text></view>
         </view>
         <view class="p-tags" style="margin-top: 14rpx">
-          <text class="p-tag p-tag--accent">{{ sizeLabels[pending.size] }}</text>
+          <text class="p-tag p-tag--accent">{{ (pending.packageCount ?? 1) > 1 ? `共 ${pending.packageCount} 件` : sizeLabels[pending.size] }}</text>
           <text class="p-tag" :class="{ 'p-tag--room': pending.mode === 'room' }">{{ modeLabels[pending.mode] }}</text>
+          <text v-if="pending.pickupBy" class="p-tag">截止 {{ timeText(pending.pickupBy) }}</text>
         </view>
         <text v-if="pending.mode === 'room' && pending.requirement" class="parcel-note">{{ pending.requirement }}</text>
       </view>
-      <text v-if="!qualified" class="pending-sheet__tip">首次抢单需完成以下两项，完成后即可立即接单：</text>
+      <view v-if="qualified" class="pending-sheet__notice">
+        <text class="pending-sheet__notice-dot">●</text>
+        <text class="pending-sheet__notice-text">
+          {{
+            pending.mode === "room"
+              ? `本单需送至【${pending.buildingName}】寝室，请确认你能进入该楼，按要求拍照取件并当面交付。`
+              : `请在取件截止前到【${pending.stationName}】拍照取件，送达楼下交接点后当面核验收货码。`
+          }}
+        </text>
+      </view>
+      <text v-else class="pending-sheet__tip">首次抢单需完成以下两项，完成后即可立即接单：</text>
       <view class="pending-sheet__actions">
         <template v-if="!qualified">
           <!-- #ifdef MP-WEIXIN -->
@@ -441,8 +467,10 @@ async function accept(order: ParcelOrder) {
           <button v-if="!entry.agreed" :class="[entry.verified ? 'primary-btn' : 'parcel-secondary', 'pending-sheet__btn']" :disabled="busy" @tap="agree">2. 查看并同意接单规则</button>
           <view v-else class="pending-step-done"><text>✓ 已同意跑腿接单规则</text></view>
         </template>
-        <button v-if="qualified" class="primary-btn pending-sheet__btn" :disabled="busy" @tap="accept(pending)">确认抢单</button>
-        <button class="pending-sheet__cancel" :disabled="busy" @tap="pending = undefined">暂不接</button>
+        <button v-if="qualified" class="primary-btn pending-sheet__btn" :disabled="busy" @tap="accept(pending)">
+          {{ busy ? "正在抢单…" : `确认抢单 · 赚 ¥${money(pending.reward)}` }}
+        </button>
+        <button class="pending-sheet__cancel" :disabled="busy" @tap="pending = undefined">先看看</button>
       </view>
     </view>
   </view>
@@ -478,15 +506,21 @@ async function accept(order: ParcelOrder) {
 .hall-updates { position: fixed; z-index: 25; bottom: calc(176rpx + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 14rpx 28rpx; border-radius: 999rpx; background: $p-brand; color: #fff; font-size: 24rpx; font-weight: 700; box-shadow: 0 10rpx 26rpx rgba(22, 158, 75, 0.28); border: none; line-height: 1.4; }
 .pending-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; background: #fff; border-radius: 34rpx 34rpx 0 0; padding: 18rpx 30rpx calc(34rpx + env(safe-area-inset-bottom)); box-shadow: 0 -16rpx 48rpx rgba(15, 23, 42, 0.16); }
 .pending-sheet__handle { width: 72rpx; height: 8rpx; border-radius: 999rpx; background: #d7e2db; margin: 0 auto 22rpx; }
-.pending-sheet__head { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
-.pending-sheet__title { font-size: 32rpx; font-weight: 800; color: $p-deep; }
-.pending-sheet__right { display: flex; align-items: center; gap: 18rpx; }
-.pending-sheet__reward { font-size: 34rpx; }
+.pending-sheet__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
+.pending-sheet__title { display: block; font-size: 34rpx; font-weight: 800; color: $p-deep; }
+.pending-sheet__subtitle { display: block; margin-top: 4rpx; font-size: 22rpx; color: $p-sub; }
+.pending-sheet__right { display: flex; align-items: center; gap: 14rpx; flex-shrink: 0; }
+.pending-sheet__reward-pill { display: flex; flex-direction: column; align-items: flex-end; padding: 6rpx 16rpx; border-radius: 16rpx; background: #fff5ec; border: 1px solid #f7d9bd; }
+.pending-sheet__reward-lbl { font-size: 19rpx; font-weight: 700; color: #b45309; line-height: 1.2; }
+.pending-sheet__reward { font-size: 32rpx; line-height: 1.2; }
 .pending-sheet__close { width: 52rpx; height: 52rpx; border-radius: 999rpx; background: #f2f6f3; color: $p-sub; font-size: 26rpx; display: flex; align-items: center; justify-content: center; }
 .pending-sheet__order { margin-top: 22rpx; padding: 22rpx 24rpx; border-radius: 22rpx; background: #f6faf7; border: 1px solid $p-border; }
+.pending-sheet__notice { margin-top: 16rpx; padding: 16rpx 20rpx; border-radius: 18rpx; background: #f3faf5; border: 1px solid #d5ecdc; display: flex; align-items: flex-start; gap: 10rpx; }
+.pending-sheet__notice-dot { font-size: 18rpx; color: $p-brand; margin-top: 6rpx; flex: none; }
+.pending-sheet__notice-text { flex: 1; font-size: 23rpx; color: $p-deep-mid; line-height: 1.5; font-weight: 600; }
 .pending-sheet__tip { display: block; margin-top: 20rpx; font-size: 24rpx; color: $p-sub; line-height: 1.5; }
-.pending-sheet__actions { margin-top: 22rpx; display: flex; flex-direction: column; gap: 16rpx; }
-.pending-sheet__btn { width: 100%; margin: 0; min-height: 88rpx; font-size: 29rpx; font-weight: 700; }
+.pending-sheet__actions { margin-top: 22rpx; display: flex; flex-direction: column; gap: 14rpx; }
+.pending-sheet__btn { width: 100%; margin: 0; min-height: 92rpx; font-size: 30rpx; font-weight: 800; box-shadow: 0 10rpx 24rpx rgba(22, 158, 75, 0.22); }
 .pending-step-done { padding: 18rpx 22rpx; border-radius: 18rpx; background: #edf8f1; color: $p-brand; font-size: 25rpx; font-weight: 700; text-align: center; }
 .pending-sheet__cancel { width: 100%; margin: 4rpx 0 0; height: 76rpx; line-height: 76rpx; border-radius: 999rpx; background: #f2f5f3; color: $p-sub; font-size: 26rpx; font-weight: 600; border: none; }
 </style>

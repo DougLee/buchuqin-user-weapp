@@ -6,7 +6,7 @@ import {
   type ParcelEarningBill,
   type ParcelEarningSummary,
 } from "../../api/parcel";
-import { money, useRefresh, timeText, detail } from "./ui";
+import { money, modeLabels, sizeLabels, useRefresh, timeText, detail } from "./ui";
 import ParcelDock from "./ParcelDock.vue";
 type View = "orders" | "bills";
 const view = ref<View>("orders");
@@ -123,12 +123,22 @@ function billState(b: ParcelEarningBill) {
             <text class="parcel-badge" :class="{ 'parcel-badge--warn': e.status === 'frozen' || e.status === 'held' || e.status === 'unknown' }">
               {{ e.billPeriod ? "已计入周账" : orderStates[e.status] || "待结算" }}
             </text>
-            <text class="p-money earn-amount">¥{{ money(e.amount) }}</text>
+            <text class="p-money earn-amount">+¥{{ money(e.amount) }}</text>
+          </view>
+          <view v-if="e.stationName || e.buildingName" class="earn-route">
+            <text class="earn-route__text">{{ e.stationName || "取件点" }} → {{ e.buildingName || "收货楼栋" }}</text>
+            <view class="p-tags earn-tags">
+              <text v-if="(e.packageCount ?? 1) > 1" class="p-tag p-tag--accent">共 {{ e.packageCount }} 件</text>
+              <text v-else-if="e.size" class="p-tag p-tag--accent">{{ sizeLabels[e.size] || e.size }}</text>
+              <text v-if="e.mode" class="p-tag" :class="{ 'p-tag--room': e.mode === 'room' }">{{ modeLabels[e.mode] || e.mode }}</text>
+            </view>
           </view>
           <view class="earn-meta">
-            <text class="parcel-line" style="margin: 0">订单 {{ e.orderId }}</text>
-            <text v-if="e.billPeriod" class="parcel-sub">账期 {{ e.billPeriod }} 起</text>
-            <text v-else class="parcel-sub">{{ timeText(e.createdAt) }}</text>
+            <text class="parcel-sub">
+              {{ e.billPeriod ? `账期 ${e.billPeriod} 起` : timeText(e.createdAt) }}
+              <template v-if="e.billPeriod && e.createdAt"> · {{ timeText(e.createdAt) }}</template>
+            </text>
+            <text class="earn-link">订单详情 ›</text>
           </view>
         </view>
       </template>
@@ -242,14 +252,37 @@ function billState(b: ParcelEarningBill) {
 .earn-card {
   display: flex;
   flex-direction: column;
-  gap: 14rpx;
+  gap: 12rpx;
 }
 .earn-amount {
   font-size: 36rpx;
 }
-.earn-meta {
+.earn-route {
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
+  gap: 10rpx;
+}
+.earn-route__text {
+  font-size: 29rpx;
+  font-weight: 800;
+  color: $p-deep;
+  line-height: 1.35;
+}
+.earn-tags {
+  margin-top: 0;
+}
+.earn-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  padding-top: 10rpx;
+  border-top: 1px dashed #e3ede6;
+}
+.earn-link {
+  font-size: 23rpx;
+  font-weight: 700;
+  color: $p-brand;
+  flex: none;
 }
 </style>

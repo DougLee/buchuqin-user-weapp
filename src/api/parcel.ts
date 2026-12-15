@@ -159,6 +159,11 @@ export interface ParcelEarning {
   status: string;
   billPeriod?: string | null;
   createdAt?: string;
+  stationName?: string;
+  buildingName?: string;
+  mode?: ParcelMode;
+  size?: ParcelSize;
+  packageCount?: number;
 }
 export interface ParcelEarningBill {
   id: string;
