@@ -44,10 +44,6 @@ const has = (a: OrderAction) => actions.value.includes(a);
 const isBuyer = computed(() => !!order.value?.buyerId && order.value.buyerId === session.user?.id);
 const isRunner = computed(() => !!order.value?.runnerId && order.value.runnerId === session.user?.id);
 const isRunnerActive = computed(() => isRunner.value && ["accepted", "delivering", "delivered"].includes(order.value?.status || ""));
-const runnerStep = computed(() => {
-  const s = order.value?.status;
-  return s === "accepted" ? 1 : s === "delivering" ? 2 : s === "delivered" ? 3 : s === "completed" ? 4 : 0;
-});
 const displayPickupFields = computed(() => {
   const o = order.value;
   if (!o) return [];
@@ -555,8 +551,8 @@ async function verify() {
         <view class="parcel-card flow-card">
           <view class="flow-card__head">
             <text class="flow-card__title">{{ isRunnerActive ? "配送任务步骤" : "订单进度" }}</text>
-            <text class="flow-card__badge" :class="{ 'is-done': order.status === 'completed', 'is-closed': order.status === 'closed' }">
-              {{ isRunnerActive ? `第 ${runnerStep}/3 步 · ${visibleStatus}` : visibleStatus }}
+            <text v-if="!isRunnerActive" class="flow-card__badge" :class="{ 'is-done': order.status === 'completed', 'is-closed': order.status === 'closed' }">
+              {{ visibleStatus }}
             </text>
           </view>
           <view class="flow-steps">
