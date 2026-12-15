@@ -5,6 +5,7 @@ import { api } from "../../api";
 import { parcelApi, type Entry, type ParcelCoupon, type ParcelMode, type ParcelOrder, type ParcelQuote, type ParcelSize, type QuoteInput } from "../../api/parcel";
 import { useSessionStore } from "../../stores/session";
 import { choosePhoto, choosePhotos, ocrPickupPhoto, uploadParcelPhoto } from "./media";
+import PhotoLightbox from "./PhotoLightbox.vue";
 import { modeLabels, money, payWechat, sizeLabels, sizeLimits, toast } from "./ui";
 
 const entry = ref<Entry>();
@@ -27,6 +28,8 @@ const shot = computed({
   },
 });
 const uploadedShotIds = new Map<string, string>();
+const lightboxOpen = ref(false);
+const lightboxIndex = ref(0);
 const ocrBusy = ref(false);
 const ocrNote = ref("");
 const ocrPhoneTail = ref("");
@@ -354,7 +357,9 @@ async function pickShot() {
 
 const previewShot = (currentPath?: string) => {
   if (!shots.value.length) return;
-  uni.previewImage({ urls: shots.value, current: currentPath || shots.value[0] });
+  const idx = currentPath ? shots.value.indexOf(currentPath) : 0;
+  lightboxIndex.value = idx >= 0 ? idx : 0;
+  lightboxOpen.value = true;
 };
 const removeShotAt = (idx: number) => {
   if (immutable.value) return;
@@ -805,6 +810,7 @@ async function submit() {
           {{ busy ? "处理中…" : submissionUncertain ? "核对订单" : created ? "继续处理订单" : !selection ? "请先选择服务" : quoting ? "正在报价…" : !quote ? "重新获取报价" : safePayable === 0 ? "免费发布" : "支付并发布" }}
         </button>
       </view>
+      <PhotoLightbox :visible="lightboxOpen" :urls="shots" :initial-index="lightboxIndex" @close="lightboxOpen = false" />
     </template>
   </view>
 </template>

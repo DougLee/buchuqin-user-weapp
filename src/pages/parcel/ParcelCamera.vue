@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { choosePhoto, uploadParcelPhoto } from "./media";
+import PhotoLightbox from "./PhotoLightbox.vue";
 import { sizeLabels, toast } from "./ui";
 import type { ParcelMode, ParcelPackageItem, PickupPhotoItem } from "../../api/parcel";
 
@@ -69,6 +70,9 @@ const remote = ref("");
 const busy = ref(false);
 const details = ref(false);
 const uploadFailed = ref(false);
+const lightboxOpen = ref(false);
+const lightboxUrls = ref<string[]>([]);
+const lightboxIndex = ref(0);
 
 const prompt = computed(() => {
   if (pickup.value) {
@@ -112,7 +116,11 @@ async function takeSlot(slot: SlotSpec) {
 
 function previewSlot(key: string) {
   const path = slotLocals[key];
-  if (path) uni.previewImage({ urls: [path], current: path });
+  if (!path) return;
+  const urls = pickupSlots.value.map((s) => slotLocals[s.key]).filter((p): p is string => !!p);
+  lightboxUrls.value = urls.length ? urls : [path];
+  lightboxIndex.value = Math.max(0, lightboxUrls.value.indexOf(path));
+  lightboxOpen.value = true;
 }
 
 async function submitPickupPhotos() {
@@ -169,7 +177,9 @@ async function take() {
 }
 function preview() {
   if (!local.value) return;
-  uni.previewImage({ urls: [local.value], current: local.value });
+  lightboxUrls.value = [local.value];
+  lightboxIndex.value = 0;
+  lightboxOpen.value = true;
 }
 async function usePhoto() {
   if (!local.value || busy.value || props.disabled || capturedFor !== identity()) return;
@@ -305,6 +315,7 @@ async function usePhoto() {
           : "拍清包裹与交接位置/寝室门牌，避开无关人脸与寝室内部；请勿摆拍。"
       }}
     </text>
+    <PhotoLightbox :visible="lightboxOpen" :urls="lightboxUrls" :initial-index="lightboxIndex" @close="lightboxOpen = false" />
   </view>
 </template>
 <style scoped lang="scss">

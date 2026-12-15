@@ -6,6 +6,7 @@ import { useSessionStore } from "../../stores/session";
 import { preloadPayTemplates, requestSubscribeAuth } from "../../utils/payment";
 import { choosePhoto, downloadPhoto, uploadParcelPhoto } from "./media";
 import ParcelCamera from "./ParcelCamera.vue";
+import PhotoLightbox from "./PhotoLightbox.vue";
 import ServiceSheet from "../../components/ServiceSheet.vue";
 import { ask, modeLabels, money, payWechat, remaining, sizeLabels, statuses, timeText, toast, visit } from "./ui";
 
@@ -26,6 +27,9 @@ const correctionCodes = ref<string[]>([]);
 const shownPhoto = ref("");
 const activePhotoId = ref("");
 const photoLoading = ref(false);
+const lightboxOpen = ref(false);
+const lightboxUrls = ref<string[]>([]);
+const lightboxIndex = ref(0);
 const gzhModal = ref(false);
 const wechatModal = ref(false);
 const now = ref(Date.now());
@@ -229,7 +233,15 @@ onLoad((q) => {
 });
 
 const invalidateRead = () => { readVersion++; reading = undefined; };
-const clearPhoto = () => { photoVersion++; selectedPhoto = ""; activePhotoId.value = ""; photoLoading.value = false; shownPhoto.value = ""; };
+const clearPhoto = () => {
+  photoVersion++;
+  selectedPhoto = "";
+  activePhotoId.value = "";
+  photoLoading.value = false;
+  shownPhoto.value = "";
+  lightboxOpen.value = false;
+  lightboxUrls.value = [];
+};
 const canReadPhoto = (r: ParcelOrder | undefined, photo: string) =>
   !!photo &&
   !!r &&
@@ -378,7 +390,15 @@ async function showPhoto(photo: string) {
   }
 }
 
-const previewLocal = (path?: string) => { if (path) uni.previewImage({ urls: [path], current: path }); };
+const previewLocal = (path?: string) => {
+  if (!path) return;
+  lightboxUrls.value = [path];
+  lightboxIndex.value = 0;
+  lightboxOpen.value = true;
+};
+const previewQr = (url?: string) => {
+  if (url) uni.previewImage({ urls: [url], current: url });
+};
 
 function openCorrect() {
   if (!order.value) return;
@@ -857,13 +877,14 @@ async function verify() {
         <view class="gzh-pop" @tap.stop>
           <text class="gzh-pop__title">关注服务号，实时接收跑腿进度</text>
           <text class="gzh-pop__sub">订单被接单、拍照取件、送达或异常退款时，都会第一时间向你推送服务号消息</text>
-          <image class="gzh-pop__qr" :src="order.gzhQrcodeUrl" mode="widthFix" show-menu-by-longpress @tap="previewLocal(order.gzhQrcodeUrl)" />
+          <image class="gzh-pop__qr" :src="order.gzhQrcodeUrl" mode="widthFix" show-menu-by-longpress @tap="previewQr(order.gzhQrcodeUrl)" />
           <text class="gzh-pop__tip">长按二维码识别关注（也可点击放大保存），关注后点击下方按钮立即生效</text>
           <button class="primary-btn gzh-pop__btn" :disabled="gzhSyncing" @tap="confirmGzhFollowed">{{ gzhSyncing ? "正在核对关注状态…" : "我已关注，刷新状态" }}</button>
           <button class="parcel-secondary gzh-pop__btn gzh-pop__btn--sub" :disabled="gzhSyncing" @tap="gzhModal = false">稍后再说</button>
         </view>
       </view>
       <ServiceSheet :visible="wechatModal" :contact="serviceContact" @close="wechatModal = false" />
+      <PhotoLightbox :visible="lightboxOpen" :urls="lightboxUrls" :initial-index="lightboxIndex" @close="lightboxOpen = false" />
     </view>
   </view>
 </template>
