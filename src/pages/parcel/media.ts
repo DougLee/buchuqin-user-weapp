@@ -19,6 +19,24 @@ export function choosePhoto(live: boolean): Promise<string> {
     }),
   );
 }
+export function choosePhotos(maxCount = 9): Promise<string[]> {
+  return new Promise((resolve, reject) =>
+    uni.chooseImage({
+      count: Math.max(1, Math.min(9, maxCount)),
+      sourceType: ["album", "camera"],
+      sizeType: ["compressed"],
+      success: (r) =>
+        resolve(
+          Array.isArray(r.tempFilePaths)
+            ? r.tempFilePaths.filter(Boolean)
+            : r.tempFilePaths
+              ? [r.tempFilePaths]
+              : [],
+        ),
+      fail: reject,
+    }),
+  );
+}
 export function uploadParcelPhoto(
   order: string | null,
   path: string,
@@ -59,6 +77,7 @@ export function uploadParcelPhoto(
 export interface PickupOcrResult {
   available: boolean;
   pickupCode: string;
+  pickupCodes?: string[];
   phoneTail: string;
   phone: string;
   message?: string;
@@ -98,9 +117,14 @@ export function ocrPickupPhoto(path: string): Promise<PickupOcrResult> {
             b.code === 0 &&
             b.data
           ) {
+            const codes = Array.isArray(b.data.pickupCodes)
+              ? b.data.pickupCodes.map((c) => String(c || "").trim()).filter(Boolean)
+              : [];
+            const first = String(b.data.pickupCode || codes[0] || "");
             resolve({
               available: Boolean(b.data.available),
-              pickupCode: String(b.data.pickupCode || ""),
+              pickupCode: first,
+              pickupCodes: codes.length ? codes : first ? [first] : [],
               phoneTail: String(b.data.phoneTail || ""),
               phone: String(b.data.phone || ""),
               message: b.data.message,

@@ -4,7 +4,7 @@ import { computed, nextTick, reactive, ref, watch } from "vue";
 import { api } from "../../api";
 import { parcelApi, type Entry, type ParcelCoupon, type ParcelMode, type ParcelOrder, type ParcelQuote, type ParcelSize, type QuoteInput } from "../../api/parcel";
 import { useSessionStore } from "../../stores/session";
-import { choosePhoto, ocrPickupPhoto, uploadParcelPhoto } from "./media";
+import { choosePhoto, choosePhotos, ocrPickupPhoto, uploadParcelPhoto } from "./media";
 import { modeLabels, money, payWechat, sizeLabels, sizeLimits, toast } from "./ui";
 
 const entry = ref<Entry>();
@@ -19,7 +19,14 @@ const form = reactive({
   floor: "", room: "", authorized: false,
 });
 const busy = ref(false);
-const shot = ref("");
+const shots = ref<string[]>([]);
+const shot = computed({
+  get: () => shots.value[0] || "",
+  set: (v: string) => {
+    shots.value = v ? [v] : [];
+  },
+});
+const uploadedShotIds = new Map<string, string>();
 const ocrBusy = ref(false);
 const ocrNote = ref("");
 const ocrPhoneTail = ref("");
@@ -258,46 +265,119 @@ async function refreshQuote() {
 }
 watch(selection, () => { void refreshQuote(); });
 
+function fillRecognizedCode(code: string): boolean {
+  const c = code.trim();
+  if (!c) return false;
+  const existing = new Set(allPackages.value.map((p) => p.code.trim()).filter(Boolean));
+  if (existing.has(c)) return false;
+  if (!form.pickupCode.trim()) {
+    form.pickupCode = c;
+    return true;
+  }
+  const emptyExtra = extraPackages.value.find((p) => !p.code.trim());
+  if (emptyExtra) {
+    emptyExtra.code = c;
+    return true;
+  }
+  if (packageCount.value < MAX_PACKAGES) {
+    if (!form.size) form.size = "small";
+    const fallbackSize = (extraPackages.value[extraPackages.value.length - 1]?.size || form.size || "small") as ParcelSize;
+    extraPackages.value.push({ size: fallbackSize, code: c });
+    return true;
+  }
+  return false;
+}
+
 async function pickShot() {
   if (immutable.value) return;
-  let path = "";
-  try { path = await choosePhoto(false); } catch { return; }
-  if (!path) return;
-  shot.value = path; screenshotId = ""; ocrPhoneTail.value = ""; ocrNote.value = "";
+  const remain = MAX_PACKAGES - shots.value.length;
+  if (remain <= 0) { toast(`最多上传 ${MAX_PACKAGES} 张取件截图`); return; }
+  let picked: string[] = [];
+  try {
+    picked = typeof choosePhotos === "function"
+      ? await choosePhotos(Math.min(9, remain))
+      : [await choosePhoto(false)].filter(Boolean);
+  } catch { return; }
+  picked = picked.filter((p) => !!p && !shots.value.includes(p)).slice(0, remain);
+  if (!picked.length) return;
+  shots.value = [...shots.value, ...picked];
+  screenshotId = "";
   const version = ++shotVersion;
   ocrBusy.value = true;
   try {
-    const res = await ocrPickupPhoto(path);
-    if (version !== shotVersion || shot.value !== path) return;
-    const notes: string[] = [];
-    if (res.pickupCode && hasPickupCodeField.value) {
-      if (!form.pickupCode.trim()) {
-        form.pickupCode = res.pickupCode;
-      } else {
-        const emptyExtra = extraPackages.value.find((p) => !p.code.trim());
-        if (emptyExtra) emptyExtra.code = res.pickupCode;
-        else form.pickupCode = res.pickupCode;
+    const addedCodes: string[] = [];
+    let matchedPhoneTail = "";
+    let anyAvailable = false;
+    let lastMsg = "";
+    for (const path of picked) {
+      const res = await ocrPickupPhoto(path);
+      if (version !== shotVersion) return;
+      if (res.available) anyAvailable = true;
+      if (res.message) lastMsg = res.message;
+      const codes = res.pickupCodes?.length ? res.pickupCodes : res.pickupCode ? [res.pickupCode] : [];
+      if (hasPickupCodeField.value) {
+        for (const c of codes) {
+          if (fillRecognizedCode(c)) addedCodes.push(c);
+        }
       }
-      notes.push(pickupCodeLabel.value + " " + res.pickupCode);
+      if (res.phone) {
+        if (!form.contactPhone) form.contactPhone = res.phone;
+        else if (form.contactPhone !== res.phone) { extraOpen.value = true; form.pickupPhone = res.phone; }
+      }
+      if (res.phoneTail) {
+        ocrPhoneTail.value = res.phoneTail;
+        matchedPhoneTail = res.phoneTail;
+      }
     }
-    if (res.phone) {
-      if (!form.contactPhone) form.contactPhone = res.phone;
-      else if (form.contactPhone !== res.phone) { extraOpen.value = true; form.pickupPhone = res.phone; }
+    const notes: string[] = [];
+    if (addedCodes.length) {
+      notes.push(
+        addedCodes.length > 1
+          ? `共填入 ${addedCodes.length} 个${pickupCodeLabel.value}（${addedCodes.join("、")}）`
+          : `${pickupCodeLabel.value} ${addedCodes[0]}`,
+      );
     }
-    if (res.phoneTail) {
-      ocrPhoneTail.value = res.phoneTail;
+    if (matchedPhoneTail) {
       const activePhone = (extraOpen.value ? form.pickupPhone : "") || form.contactPhone;
-      notes.push(activePhone && activePhone.endsWith(res.phoneTail) ? `尾号 ${res.phoneTail} 已匹配` : `识别到手机尾号 ${res.phoneTail}`);
+      notes.push(activePhone && activePhone.endsWith(matchedPhoneTail) ? `尾号 ${matchedPhoneTail} 已匹配` : `识别到手机尾号 ${matchedPhoneTail}`);
     }
-    if (notes.length) { ocrNote.value = "已自动识别：" + notes.join(" · ") + "，请核对"; toast("已识别截图信息，请核对"); }
-    else ocrNote.value = !res.available ? res.message || "暂无法自动识别，请手动填写取件码" : "未识别到取件码，请手动核对填写";
+    if (notes.length) {
+      ocrNote.value = "已自动识别：" + notes.join(" · ") + "，请核对";
+      toast(addedCodes.length > 1 ? `已自动识别 ${addedCodes.length} 个取件码，请核对` : "已识别截图信息，请核对");
+    } else {
+      ocrNote.value = !anyAvailable ? lastMsg || "暂无法自动识别，请手动填写取件码" : "未识别到新取件码，请手动核对填写";
+    }
   } finally {
     if (version === shotVersion) ocrBusy.value = false;
   }
 }
 
-const previewShot = () => { if (shot.value) uni.previewImage({ urls: [shot.value], current: shot.value }); };
-const removeShot = () => { shotVersion++; shot.value = ""; screenshotId = ""; ocrBusy.value = false; ocrNote.value = ""; ocrPhoneTail.value = ""; };
+const previewShot = (currentPath?: string) => {
+  if (!shots.value.length) return;
+  uni.previewImage({ urls: shots.value, current: currentPath || shots.value[0] });
+};
+const removeShotAt = (idx: number) => {
+  if (immutable.value) return;
+  const removed = shots.value[idx];
+  if (removed) uploadedShotIds.delete(removed);
+  shots.value = shots.value.filter((_, i) => i !== idx);
+  if (!shots.value.length) {
+    shotVersion++;
+    screenshotId = "";
+    ocrBusy.value = false;
+    ocrNote.value = "";
+    ocrPhoneTail.value = "";
+  }
+};
+const removeShot = () => {
+  shotVersion++;
+  shots.value = [];
+  uploadedShotIds.clear();
+  screenshotId = "";
+  ocrBusy.value = false;
+  ocrNote.value = "";
+  ocrPhoneTail.value = "";
+};
 
 const contactFields = [
   { key: "contactName", label: "姓名", type: "text", limit: 50, placeholder: "填写取件及收货人姓名" },
@@ -394,9 +474,22 @@ async function submit() {
   try {
     if (!created.value) {
       requestId ||= `parcel-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
-      if (shot.value && !screenshotId) {
-        try { screenshotId = await uploadParcelPhoto(null, shot.value, "screenshot"); }
-        catch { toast("截图上传失败，请重试"); return; }
+      const shotIds: string[] = [];
+      if (shots.value.length) {
+        try {
+          for (const p of shots.value) {
+            let sid = uploadedShotIds.get(p);
+            if (!sid) {
+              sid = await uploadParcelPhoto(null, p, "screenshot");
+              uploadedShotIds.set(p, sid);
+            }
+            shotIds.push(sid);
+          }
+          screenshotId = shotIds[0] || "";
+        } catch {
+          toast("截图上传失败，请重试");
+          return;
+        }
       }
       const effectivePickupName = (extraOpen.value && form.pickupName.trim()) || form.pickupName.trim() || form.contactName.trim();
       const effectivePickupPhone = (extraOpen.value && form.pickupPhone.trim()) || form.pickupPhone.trim() || form.contactPhone.trim();
@@ -421,7 +514,7 @@ async function submit() {
           pickupFields: pickupFieldsPayload,
           pickupName: effectivePickupName, pickupPhone: effectivePickupPhone,
           floor: form.mode === "room" ? form.floor : "", room: form.mode === "room" ? form.room : "",
-          requestId, quotedFee: quote.value.fee, ...(screenshotId ? { pickupScreenshot: screenshotId } : {}),
+          requestId, quotedFee: quote.value.fee, ...(screenshotId ? { pickupScreenshot: screenshotId } : {}), ...(shotIds.length ? { pickupScreenshots: shotIds } : {}),
         });
         submissionUncertain.value = false;
       } catch (e) {
@@ -523,24 +616,32 @@ async function submit() {
         <view class="parcel-card">
           <text class="parcel-card-title">取件与收货信息</text>
           <view class="shot-box">
-            <view v-if="!shot" class="shot-upload" :class="{ disabled: immutable }" @tap="pickShot">
+            <view v-if="!shots.length" class="shot-upload" :class="{ disabled: immutable }" @tap="pickShot">
               <view class="shot-upload__icon">+</view>
               <view class="shot-upload__copy">
-                <text class="shot-upload__title">{{ hasPickupCodeField ? "上传取件短信 / 菜鸟截图" : "上传取货凭证截图（选填）" }}</text>
-                <text class="shot-upload__sub">{{ hasPickupCodeField ? "自动识别取件码与手机尾号，减少手动输入" : "可上传订单截图，方便跑腿员核对取货" }}</text>
+                <text class="shot-upload__title">{{ hasPickupCodeField ? "上传取件短信 / 菜鸟截图（支持多张）" : "上传取货凭证截图（选填）" }}</text>
+                <text class="shot-upload__sub">{{ hasPickupCodeField ? "支持一次选多张或单图多码自动识别，自动填入取件码" : "可上传订单截图，方便跑腿员核对取货" }}</text>
               </view>
               <text class="shot-upload__cta">去上传</text>
             </view>
-            <view v-else class="p-shot-preview">
-              <view class="p-shot-thumb-wrap" @tap="previewShot"><image class="p-shot-thumb" :src="shot" mode="aspectFill" /><text class="p-shot-zoom">点击放大</text></view>
-              <view class="p-shot-body">
-                <text class="p-shot-title">已上传取件截图</text>
-                <text class="p-shot-status">{{ ocrBusy ? "正在识别取件码与尾号…" : ocrNote || "点击左侧缩略图可放大核对" }}</text>
-                <view class="p-shot-ops">
-                  <button class="p-shot-act" :disabled="immutable" @tap="pickShot">更换截图</button>
-                  <button class="p-shot-act p-shot-act--ghost" :disabled="immutable" @tap="removeShot">移除</button>
-                </view>
+            <view v-else class="shot-multi">
+              <view class="shot-multi__head">
+                <text class="p-shot-title">取件截图（{{ shots.length }}/{{ MAX_PACKAGES }}）</text>
+                <text v-if="!immutable" class="shot-multi__clear" @tap="removeShot">清空</text>
               </view>
+              <scroll-view scroll-x class="shot-strip">
+                <view class="shot-strip__row">
+                  <view v-for="(sPath, sIdx) in shots" :key="sPath" class="shot-tile">
+                    <image class="shot-tile__img" :src="sPath" mode="aspectFill" @tap="previewShot(sPath)" />
+                    <text v-if="!immutable" class="shot-tile__del" @tap.stop="removeShotAt(sIdx)">✕</text>
+                  </view>
+                  <view v-if="!immutable && shots.length < MAX_PACKAGES" class="shot-tile shot-tile--add" @tap="pickShot">
+                    <text class="shot-tile__plus">+</text>
+                    <text class="shot-tile__lbl">加截图</text>
+                  </view>
+                </view>
+              </scroll-view>
+              <text class="p-shot-status">{{ ocrBusy ? "正在识别截图取件码与尾号…" : ocrNote || "点击缩略图可放大核对，支持继续追加多张截图" }}</text>
             </view>
           </view>
 
@@ -737,6 +838,17 @@ async function submit() {
 .shot-upload__title { font-size: 27rpx; font-weight: 800; color: $p-deep; }
 .shot-upload__sub { font-size: 21rpx; color: $p-sub; line-height: 1.4; }
 .shot-upload__cta { flex-shrink: 0; font-size: 23rpx; font-weight: 700; color: $p-brand; background: #fff; padding: 8rpx 18rpx; border-radius: 999rpx; }
+.shot-multi { padding: 18rpx 20rpx; border-radius: 20rpx; background: #f5fbf7; border: 1px solid #d5ecdc; display: flex; flex-direction: column; gap: 12rpx; }
+.shot-multi__head { display: flex; align-items: center; justify-content: space-between; }
+.shot-multi__clear { font-size: 22rpx; font-weight: 700; color: $p-sub; padding: 4rpx 12rpx; }
+.shot-strip { width: 100%; white-space: nowrap; }
+.shot-strip__row { display: inline-flex; align-items: center; gap: 14rpx; padding: 4rpx 0; }
+.shot-tile { position: relative; width: 126rpx; height: 126rpx; border-radius: 16rpx; overflow: hidden; background: #e8f1eb; flex: none; }
+.shot-tile__img { width: 100%; height: 100%; display: block; }
+.shot-tile__del { position: absolute; top: 4rpx; right: 4rpx; width: 34rpx; height: 34rpx; border-radius: 50%; background: rgba(15, 23, 42, 0.65); color: #fff; font-size: 19rpx; display: flex; align-items: center; justify-content: center; }
+.shot-tile--add { border: 2rpx dashed #95d3ab; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4rpx; color: $p-brand; }
+.shot-tile__plus { font-size: 38rpx; line-height: 1; font-weight: 700; }
+.shot-tile__lbl { font-size: 20rpx; font-weight: 700; }
 .shot-warn { display: block; margin-top: 10rpx; padding: 12rpx 16rpx; border-radius: 14rpx; background: #fff7ed; color: #b54708; font-size: 22rpx; line-height: 1.45; }
 .extra-toggle { width: 100%; min-height: 82rpx; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 12rpx 0; margin-top: 6rpx; background: transparent; text-align: left; border: none; }
 .extra-toggle::after { border: none; }

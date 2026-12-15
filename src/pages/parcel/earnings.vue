@@ -131,12 +131,14 @@ function billState(b: ParcelEarningBill) {
               <text v-if="(e.packageCount ?? 1) > 1" class="p-tag p-tag--accent">共 {{ e.packageCount }} 件</text>
               <text v-else-if="e.size" class="p-tag p-tag--accent">{{ sizeLabels[e.size] || e.size }}</text>
               <text v-if="e.mode" class="p-tag" :class="{ 'p-tag--room': e.mode === 'room' }">{{ modeLabels[e.mode] || e.mode }}</text>
+              <text v-if="e.contactMask" class="p-tag">{{ e.contactMask }}</text>
             </view>
           </view>
           <view class="earn-meta">
             <text class="parcel-sub">
               {{ e.billPeriod ? `账期 ${e.billPeriod} 起` : timeText(e.createdAt) }}
               <template v-if="e.billPeriod && e.createdAt"> · {{ timeText(e.createdAt) }}</template>
+              <text v-if="e.shortNo || e.orderId" class="earn-short-no"> · #{{ e.shortNo || e.orderId.slice(-6).toUpperCase() }}</text>
             </text>
             <text class="earn-link">订单详情 ›</text>
           </view>
@@ -278,6 +280,11 @@ function billState(b: ParcelEarningBill) {
   gap: 12rpx;
   padding-top: 10rpx;
   border-top: 1px dashed #e3ede6;
+}
+.earn-short-no {
+  font-size: 21rpx;
+  color: #93a198;
+  font-variant-numeric: tabular-nums;
 }
 .earn-link {
   font-size: 23rpx;

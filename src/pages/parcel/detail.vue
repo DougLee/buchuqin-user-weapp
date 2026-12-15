@@ -93,6 +93,29 @@ function copyReceiptCode() {
   if (!order.value?.receiptCode) return;
   uni.setClipboardData({ data: order.value.receiptCode, success: () => toast("已复制 6 位收货码") });
 }
+function copyOrderId() {
+  if (!order.value?.id) return;
+  uni.setClipboardData({ data: order.value.id, success: () => toast("已复制订单编号") });
+}
+const screenshotProofButtons = computed(() => {
+  const o = order.value;
+  if (!o) return [] as Array<{ id: string; label: string }>;
+  const list = o.pickupScreenshots?.length ? o.pickupScreenshots : o.pickupScreenshot ? [o.pickupScreenshot] : [];
+  return list.map((pid, idx) => ({
+    id: pid,
+    label: list.length > 1 ? `取件截图 #${idx + 1}` : "取件截图",
+  }));
+});
+const settlementText = computed(() => {
+  const o = order.value;
+  if (!o || !isRunner.value) return "";
+  if (o.status === "closed") return "订单已关闭（不结算）";
+  if (o.status !== "completed") return "完成后自动计入待结算";
+  const st = o.settlement;
+  if (!st || st.status === "pending") return "待结算（下期周账统一打款）";
+  if (st.status === "paid") return st.billPeriod ? `已打款（${st.billPeriod} 起周账）` : "已打款到账";
+  return st.billPeriod ? `已计入 ${st.billPeriod} 起周账` : "已计入周账";
+});
 
 type FlowState = "done" | "current" | "todo";
 const flowSteps = computed(() => {
@@ -208,7 +231,11 @@ onLoad((q) => {
 const invalidateRead = () => { readVersion++; reading = undefined; };
 const clearPhoto = () => { photoVersion++; selectedPhoto = ""; activePhotoId.value = ""; photoLoading.value = false; shownPhoto.value = ""; };
 const canReadPhoto = (r: ParcelOrder | undefined, photo: string) =>
-  !!photo && !!r && ([r.pickupScreenshot, r.pickupPhoto, r.deliveryPhoto].includes(photo) || !!r.pickupPhotos?.some((p) => p.photoId === photo));
+  !!photo &&
+  !!r &&
+  ([r.pickupScreenshot, r.pickupPhoto, r.deliveryPhoto].includes(photo) ||
+    !!r.pickupScreenshots?.includes(photo) ||
+    !!r.pickupPhotos?.some((p) => p.photoId === photo));
 
 function reload(showSpinner = false) {
   if (!visible) return Promise.resolve();
@@ -550,8 +577,18 @@ async function verify() {
                 <text class="step-task__code">{{ pf.value }}</text>
               </view>
               <text v-if="order.pickupName || order.pickupPhone" class="step-task__meta">预留：{{ order.pickupName }} {{ order.pickupPhone }}</text>
-              <button v-if="order.pickupScreenshot" class="step-task__mini-btn" @tap="showPhoto(order.pickupScreenshot)">查看取件短信截图</button>
-              <view v-if="shownPhoto && activePhotoId === order.pickupScreenshot" class="proof-box" @tap="previewLocal(shownPhoto)">
+              <view v-if="screenshotProofButtons.length" class="step-task__shots">
+                <button
+                  v-for="sBtn in screenshotProofButtons"
+                  :key="sBtn.id"
+                  class="step-task__mini-btn"
+                  :class="{ 'proof-btn--active': activePhotoId === sBtn.id }"
+                  @tap="showPhoto(sBtn.id)"
+                >
+                  查看{{ sBtn.label }}
+                </button>
+              </view>
+              <view v-if="shownPhoto && screenshotProofButtons.some((b) => b.id === activePhotoId)" class="proof-box" @tap="previewLocal(shownPhoto)">
                 <image class="proof" mode="aspectFit" :src="shownPhoto" />
                 <text class="proof-hint">点击图片可全屏放大查看</text>
               </view>
@@ -584,7 +621,7 @@ async function verify() {
                 <button v-if="order.contactPhone" class="step-task__call" @tap="call(order.contactPhone)">拨打电话</button>
               </view>
             </view>
-            <ParcelCamera v-if="has('deliver')" embedded :order-id="id" stage="delivery" :mode="order.mode" :disabled="busy || !current" @ready="useShot('deliver', $event)" @exception="openReport" />
+            <ParcelCamera v-if="has('deliver')" embedded :order-id="id" stage="delivery" :mode="order.mode" :packages="order.packages" :disabled="busy || !current" @ready="useShot('deliver', $event)" @exception="openReport" />
           </template>
 
           <template v-else-if="order.status === 'delivered'">
@@ -667,13 +704,30 @@ async function verify() {
             </view>
           </view>
           <view class="parcel-row"><text class="p-label">包裹规格</text><text class="p-val">{{ packageSummaryText }}</text></view>
+          <template v-if="order.packageSpecs && order.packageSpecs.length > 1">
+            <view class="parcel-row">
+              <text class="p-label">逐件费用</text>
+              <text class="p-val">{{ order.packageSpecs.map((p, i) => `#${i + 1}${sizeLabels[p.size]}¥${money(p.fee)}`).join(" · ") }}</text>
+            </view>
+          </template>
+          <view v-if="isRunner && !isRunnerActive && order.contactMask" class="parcel-row"><text class="p-label">收货同学</text><text class="p-val">{{ order.contactMask }}（已隐私保护）</text></view>
           <template v-if="isBuyer">
             <view class="parcel-row"><text class="p-label">原服务费</text><text class="p-val">¥{{ money(order.fee) }}</text></view>
             <view v-if="order.discount" class="parcel-row"><text class="p-label">跑腿券抵扣</text><text class="p-money">−¥{{ money(order.discount) }}</text></view>
             <view class="parcel-row"><text class="p-label">{{ order.status === "pending_payment" ? "应付服务费" : "实付服务费" }}</text><text class="p-money" style="font-size: 32rpx">¥{{ money(order.fee - order.discount) }}</text></view>
           </template>
-          <view v-if="isRunner" class="parcel-row"><text class="p-label">订单报酬</text><text class="p-money" style="font-size: 34rpx">¥{{ money(order.reward) }}</text></view>
+          <template v-if="isRunner">
+            <view class="parcel-row"><text class="p-label">订单报酬</text><text class="p-money" style="font-size: 34rpx">¥{{ money(order.reward) }}</text></view>
+            <view v-if="settlementText" class="parcel-row"><text class="p-label">结算状态</text><text class="p-val">{{ settlementText }}</text></view>
+          </template>
           <view v-if="isRunnerActive && order.pickupCode && order.status !== 'accepted'" class="parcel-row"><text class="p-label">原取件码</text><text class="p-val">{{ order.pickupCode }}</text></view>
+          <view v-if="isBuyer || isRunner" class="parcel-row detail-order-id">
+            <text class="p-label">订单编号</text>
+            <view class="detail-order-id__right">
+              <text class="detail-order-id__code">#{{ order.id.slice(-8).toUpperCase() }}</text>
+              <text class="detail-order-id__copy" @tap="copyOrderId">复制单号</text>
+            </view>
+          </view>
         </view>
 
         <view v-if="!isRunnerActive && current && (hasMultiPackages || displayPickupFields.length || order.contactName)" class="parcel-card">
@@ -689,10 +743,18 @@ async function verify() {
           <view v-if="order.contactName || order.contactPhone" class="parcel-row"><text class="p-label">收货联系人</text><text class="p-val">{{ order.contactName }} {{ order.contactPhone }}</text></view>
         </view>
 
-        <view v-if="order.pickupScreenshot || pickupProofButtons.length || order.deliveryPhoto" class="parcel-card">
+        <view v-if="screenshotProofButtons.length || pickupProofButtons.length || order.deliveryPhoto" class="parcel-card">
           <text class="parcel-card-title">本单凭证</text>
           <view class="parcel-actions proof-actions" style="margin-top: 0">
-            <button v-if="order.pickupScreenshot" class="parcel-secondary" :class="{ 'proof-btn--active': activePhotoId === order.pickupScreenshot }" @tap="showPhoto(order.pickupScreenshot)">取件截图</button>
+            <button
+              v-for="sBtn in screenshotProofButtons"
+              :key="sBtn.id"
+              class="parcel-secondary"
+              :class="{ 'proof-btn--active': activePhotoId === sBtn.id }"
+              @tap="showPhoto(sBtn.id)"
+            >
+              {{ sBtn.label }}
+            </button>
             <button
               v-for="btn in pickupProofButtons"
               :key="btn.id"
@@ -930,4 +992,9 @@ async function verify() {
 .overdue-card { background: #fff9f2; border: 2rpx solid #f6d3a5; }
 .overdue-card__title { display: block; font-size: 30rpx; font-weight: 800; color: #9a4f0a; }
 .overdue-card__desc { display: block; margin-top: 8rpx; font-size: 24rpx; color: #7c4a15; line-height: 1.5; }
+.step-task__shots { display: flex; flex-wrap: wrap; gap: 10rpx; margin-top: 10rpx; }
+.step-task__shots .step-task__mini-btn { margin-top: 0; }
+.detail-order-id__right { display: inline-flex; align-items: center; gap: 12rpx; }
+.detail-order-id__code { font-size: 24rpx; font-weight: 700; color: $p-sub; font-variant-numeric: tabular-nums; }
+.detail-order-id__copy { font-size: 22rpx; font-weight: 700; color: $p-brand; background: #eaf7ef; padding: 4rpx 14rpx; border-radius: 999rpx; }
 </style>

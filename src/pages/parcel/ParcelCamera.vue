@@ -22,6 +22,8 @@ interface SlotSpec {
   key: string;
   kind: "overview" | "waybill";
   packageIndex?: number;
+  code?: string;
+  sizeLabel?: string;
   title: string;
   tip: string;
 }
@@ -30,23 +32,30 @@ const pickup = computed(() => props.stage === "pickup");
 const pkgList = computed<ParcelPackageItem[]>(() =>
   props.packages && props.packages.length ? props.packages : [{ code: "", size: "small" }],
 );
+// 方案 A：顺应驿站找件真实动线——先逐件核对取件码拍面单打勾（防漏件），全部找齐后最后合拍 1 张全景图
 const pickupSlots = computed<SlotSpec[]>(() => [
-  {
-    key: "overview",
-    kind: "overview",
-    title: "1. 包裹全景图（必拍）",
-    tip: pkgList.value.length > 1 ? `将全部 ${pkgList.value.length} 件包裹平放同框，拍清整体外箱与件数` : "拍清整个包裹外箱与封口完好状态",
-  },
   ...pkgList.value.map((pkg, idx) => ({
     key: `waybill-${idx}`,
     kind: "waybill" as const,
     packageIndex: idx,
-    title: pkgList.value.length > 1 ? `${idx + 2}. 包裹 #${idx + 1} 面单照（必拍）` : "2. 快递面单照（必拍）",
+    code: pkg.code || "",
+    sizeLabel: sizeLabels[pkg.size] || "",
+    title: pkgList.value.length > 1 ? `${idx + 1}. 包裹 #${idx + 1} 面单照（必拍）` : "1. 快递面单照（必拍）",
     tip: pkg.code
-      ? `${sizeLabels[pkg.size] || ""} · 取件码 ${pkg.code}，对准面单拍清取件码/单号`
+      ? "找到该件后对准面单近拍，拍清取件码/单号即可打勾核对"
       : "对准快递面单，拍清取件码/单号与收件信息",
   })),
+  {
+    key: "overview",
+    kind: "overview",
+    title: pkgList.value.length > 1 ? `${pkgList.value.length + 1}. 全部 ${pkgList.value.length} 件全景图（必拍）` : "2. 包裹全景图（必拍）",
+    tip:
+      pkgList.value.length > 1
+        ? `全部 ${pkgList.value.length} 件找齐后平放同框，拍清件数与外箱完好状态`
+        : "拍清整个包裹外箱与封口完好状态",
+  },
 ]);
+const nextPendingSlotKey = computed(() => pickupSlots.value.find((s) => !slotLocals[s.key])?.key || "");
 
 // 多图槽位状态（pickup 模式）
 const slotLocals = reactive<Record<string, string>>({});
@@ -61,13 +70,17 @@ const busy = ref(false);
 const details = ref(false);
 const uploadFailed = ref(false);
 
-const prompt = computed(() =>
-  pickup.value
-    ? `请按下方固定格式拍摄（共 ${pickupSlots.value.length} 张：1 张全景图 + ${pkgList.value.length} 张面单照）`
-    : props.mode === "room"
-      ? "拍清包裹和寝室门牌，避开人脸与寝室内部"
-      : "拍清包裹和楼下交接点，避开人脸与面单",
-);
+const prompt = computed(() => {
+  if (pickup.value) {
+    return pkgList.value.length > 1
+      ? `先逐件找到包裹拍面单核对（共 ${pkgList.value.length} 件），全部找齐后最后合拍 1 张全景图`
+      : "先拍 1 张面单近照，再拍 1 张包裹全景图（共 2 张）";
+  }
+  const countTip = pkgList.value.length > 1 ? `请确保全部 ${pkgList.value.length} 件包裹同框入镜，` : "";
+  return props.mode === "room"
+    ? `${countTip}拍清包裹和寝室门牌，避开人脸与寝室内部`
+    : `${countTip}拍清包裹和楼下交接点，避开人脸与面单`;
+});
 const capturedCount = computed(() => pickupSlots.value.filter((s) => !!slotLocals[s.key]).length);
 const allPickupReady = computed(() => capturedCount.value === pickupSlots.value.length);
 
@@ -182,15 +195,24 @@ async function usePhoto() {
       <text class="cam-guide__text">{{ prompt }}</text>
     </view>
 
-    <!-- 取件模式：固定槽位（1张全景图 + 每件面单照）+ 示意图 -->
+    <!-- 取件模式：按找件动线（先逐件面单核对 → 最后 1 张全部全景图）+ 示意图 -->
     <template v-if="pickup">
       <view class="slot-list">
-        <view v-for="slot in pickupSlots" :key="slot.key" class="slot-card" :class="{ 'is-done': !!slotLocals[slot.key] }">
+        <view
+          v-for="slot in pickupSlots"
+          :key="slot.key"
+          class="slot-card"
+          :class="{ 'is-done': !!slotLocals[slot.key], 'is-next': !slotLocals[slot.key] && nextPendingSlotKey === slot.key }"
+        >
           <view class="slot-card__head">
             <text class="slot-card__title">{{ slot.title }}</text>
-            <text class="slot-card__status" :class="{ 'is-done': !!slotLocals[slot.key] }">
-              {{ slotLocals[slot.key] ? "✓ 已拍" : "待拍摄" }}
+            <text class="slot-card__status" :class="{ 'is-done': !!slotLocals[slot.key], 'is-next': !slotLocals[slot.key] && nextPendingSlotKey === slot.key }">
+              {{ slotLocals[slot.key] ? "✓ 已核对" : nextPendingSlotKey === slot.key ? "待拍这张" : "待拍摄" }}
             </text>
+          </view>
+          <view v-if="slot.kind === 'waybill' && (slot.code || slot.sizeLabel)" class="slot-pkg-bar">
+            <text v-if="slot.sizeLabel" class="slot-pkg-bar__size">{{ slot.sizeLabel }}</text>
+            <text v-if="slot.code" class="slot-pkg-bar__code">取件码 {{ slot.code }}</text>
           </view>
           <text class="slot-card__tip">{{ slot.tip }}</text>
 
@@ -293,11 +315,16 @@ async function usePhoto() {
 .cam-cta { width: 100%; min-height: 88rpx; font-size: 29rpx; font-weight: 800; }
 .slot-list { display: flex; flex-direction: column; gap: 16rpx; }
 .slot-card { padding: 18rpx 20rpx; border-radius: 20rpx; background: #fff; border: 2rpx solid #dceae0; }
+.slot-card.is-next { border-color: $p-brand; box-shadow: 0 8rpx 20rpx rgba(22, 158, 75, 0.12); }
 .slot-card.is-done { border-color: #9ad8b0; background: #f9fdfb; }
 .slot-card__head { display: flex; align-items: center; justify-content: space-between; gap: 10rpx; }
 .slot-card__title { font-size: 26rpx; font-weight: 800; color: $p-deep; }
 .slot-card__status { font-size: 21rpx; font-weight: 700; color: #b45309; background: #fff4e5; padding: 4rpx 14rpx; border-radius: 999rpx; }
+.slot-card__status.is-next { color: #fff; background: $p-brand; }
 .slot-card__status.is-done { color: $p-brand; background: #e6f7ec; }
+.slot-pkg-bar { margin-top: 10rpx; padding: 10rpx 14rpx; border-radius: 12rpx; background: #f2f9f4; border: 1px dashed #a7d9b8; display: flex; align-items: center; gap: 12rpx; flex-wrap: wrap; }
+.slot-pkg-bar__size { font-size: 21rpx; font-weight: 700; color: $p-brand; background: #fff; padding: 3rpx 12rpx; border-radius: 999rpx; }
+.slot-pkg-bar__code { font-size: 28rpx; font-weight: 800; color: $p-deep; letter-spacing: 2rpx; font-variant-numeric: tabular-nums; }
 .slot-card__tip { display: block; margin-top: 6rpx; font-size: 22rpx; color: $p-sub; line-height: 1.4; }
 .slot-empty { margin-top: 14rpx; display: flex; align-items: center; gap: 16rpx; padding: 16rpx; border-radius: 16rpx; background: #f5f9f6; border: 2rpx dashed #b7d9c3; }
 .cam-diagram { position: relative; flex: 1; min-height: 132rpx; padding: 16rpx 18rpx; border-radius: 14rpx; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8rpx; box-sizing: border-box; }

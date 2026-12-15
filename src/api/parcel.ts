@@ -103,6 +103,10 @@ export interface ParcelOrder {
   point?: string;
   receiptCode?: string;
   pickupScreenshot?: string;
+  pickupScreenshots?: string[];
+  contactMask?: string;
+  packageSpecs?: Array<{ size: ParcelSize; fee: number }>;
+  settlement?: { status: "pending" | "billed" | "paid"; billPeriod: string | null };
   acceptedAt?: string;
   effectiveAt?: string;
   acceptBy?: string;
@@ -155,6 +159,7 @@ export interface ParcelEarningSummary {
 export interface ParcelEarning {
   id?: string;
   orderId: string;
+  shortNo?: string;
   amount: number;
   status: string;
   billPeriod?: string | null;
@@ -164,6 +169,7 @@ export interface ParcelEarning {
   mode?: ParcelMode;
   size?: ParcelSize;
   packageCount?: number;
+  contactMask?: string;
 }
 export interface ParcelEarningBill {
   id: string;
