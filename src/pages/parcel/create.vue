@@ -4,7 +4,8 @@ import { computed, nextTick, reactive, ref, watch } from "vue";
 import { api } from "../../api";
 import { parcelApi, type Entry, type ParcelCoupon, type ParcelMode, type ParcelOrder, type ParcelQuote, type ParcelSize, type QuoteInput } from "../../api/parcel";
 import { useSessionStore } from "../../stores/session";
-import { choosePhoto, choosePhotos, ocrPickupPhoto, uploadParcelPhoto } from "./media";
+import ServiceSheet from "../../components/ServiceSheet.vue";
+import { choosePhoto, ocrPickupPhoto, uploadParcelPhoto } from "./media";
 import PhotoLightbox from "./PhotoLightbox.vue";
 import { modeLabels, money, payWechat, sizeLabels, sizeLimits, toast } from "./ui";
 
@@ -17,20 +18,15 @@ const quote = ref<ParcelQuote>();
 const form = reactive({
   stationId: "", buildingId: "", size: "" as ParcelSize | "", mode: "" as ParcelMode | "",
   couponId: "", pickupCode: "", pickupName: "", pickupPhone: "", contactName: "", contactPhone: "",
-  floor: "", room: "", authorized: false,
+  floor: "", room: "", authorized: false, urgent: false,
 });
 const busy = ref(false);
-const shots = ref<string[]>([]);
-const shot = computed({
-  get: () => shots.value[0] || "",
-  set: (v: string) => {
-    shots.value = v ? [v] : [];
-  },
-});
+const pkg0Shot = ref("");
 const uploadedShotIds = new Map<string, string>();
 const lightboxOpen = ref(false);
 const lightboxIndex = ref(0);
-const ocrBusy = ref(false);
+const serviceOpen = ref(false);
+const ocrBusyIndex = ref<number | null>(null);
 const ocrNote = ref("");
 const ocrPhoneTail = ref("");
 const detailOpen = ref(false);
@@ -63,35 +59,42 @@ function onFieldInput(key: string, e: unknown) {
   const raw = detail?.value ?? (e as { target?: { value?: string } })?.target?.value ?? "";
   setFieldValue(key, String(raw).trim());
 }
+
 const MAX_PACKAGES = 10;
-const extraPackages = ref<Array<{ size: ParcelSize; code: string }>>([]);
+const extraPackages = ref<Array<{ size: ParcelSize; code: string; shot?: string }>>([]);
 const allPackages = computed(() => [
-  { size: form.size, code: form.pickupCode },
+  { size: form.size, code: form.pickupCode, shot: pkg0Shot.value },
   ...extraPackages.value,
 ]);
+const shots = computed(() => allPackages.value.map((p) => p.shot || "").filter(Boolean));
+const shot = computed({
+  get: () => pkg0Shot.value,
+  set: (v: string) => { pkg0Shot.value = v; },
+});
+const ocrBusy = computed(() => ocrBusyIndex.value !== null);
 const packageCount = computed(() => 1 + extraPackages.value.length);
 const isMultiPackage = computed(() => extraPackages.value.length > 0);
 const pickupCodeLabel = computed(() => stationFields.value.find((f) => f.key === "pickupCode")?.label || "取件码");
 const otherStationFields = computed(() => stationFields.value.filter((f) => f.key !== "pickupCode"));
 const pickupCodeRequired = computed(() => !!stationFields.value.find((f) => f.key === "pickupCode")?.required);
+const configuredUrgentFee = computed(() => Math.max(0, Number(entry.value?.service.urgentFee || 0)));
 
 function addPackage() {
   if (immutable.value || packageCount.value >= MAX_PACKAGES) return;
   if (!form.size) form.size = "small";
   const fallbackSize = (extraPackages.value[extraPackages.value.length - 1]?.size || form.size || "small") as ParcelSize;
-  extraPackages.value.push({ size: fallbackSize, code: "" });
-}
-function resetToSinglePackage() {
-  if (immutable.value) return;
-  extraPackages.value = [];
+  extraPackages.value.push({ size: fallbackSize, code: "", shot: "" });
 }
 function removePackage(index: number) {
   if (immutable.value || packageCount.value <= 1) return;
+  const removedShot = allPackages.value[index]?.shot;
+  if (removedShot) uploadedShotIds.delete(removedShot);
   if (index === 0) {
     const next = extraPackages.value.shift();
     if (next) {
       form.size = next.size;
       form.pickupCode = next.code;
+      pkg0Shot.value = next.shot || "";
     }
     return;
   }
@@ -109,6 +112,10 @@ function onPackageCodeInput(index: number, e: unknown) {
   if (index === 0) form.pickupCode = val;
   else if (extraPackages.value[index - 1]) extraPackages.value[index - 1]!.code = val;
 }
+function setPackageShot(index: number, path: string) {
+  if (index === 0) pkg0Shot.value = path;
+  else if (extraPackages.value[index - 1]) extraPackages.value[index - 1]!.shot = path;
+}
 watch(hasPickupCodeField, (ok) => {
   if (!ok && extraPackages.value.length) extraPackages.value = [];
 });
@@ -123,6 +130,7 @@ const selection = computed<QuoteInput | undefined>(() => {
     buildingId: form.buildingId,
     size: form.size,
     mode: form.mode,
+    ...(form.urgent && configuredUrgentFee.value > 0 ? { urgent: true } : {}),
     ...(form.couponId ? { couponId: form.couponId } : {}),
   };
   if (extraPackages.value.length > 0) {
@@ -141,6 +149,24 @@ const fullPrice = computed(() => {
   }
   return total;
 });
+
+function yuanClean(fen: number) {
+  const s = (fen / 100).toFixed(2);
+  return s.replace(/\.00$/, "").replace(/(\.\d)0$/, "$1");
+}
+function priceRangeText(size: ParcelSize) {
+  const row = entry.value?.service.prices?.[size];
+  const vals = [row?.downstairs, row?.room].filter((v): v is number => typeof v === "number" && v >= 0);
+  if (!vals.length) return "详见报价";
+  const lo = Math.min(...vals);
+  const hi = Math.max(...vals);
+  return lo === hi ? `基础代取 ${yuanClean(lo)} 元/件` : `基础代取 ${yuanClean(lo)}–${yuanClean(hi)} 元/件`;
+}
+const guideRows = computed(() => [
+  { key: "small", name: "小件", desc: "文件、小盒子、小袋子、春秋衣物", price: priceRangeText("small"), tone: "blue" },
+  { key: "medium", name: "中件", desc: "鞋盒、牛奶、冬款衣物、大娃娃", price: priceRangeText("medium"), tone: "amber" },
+  { key: "large", name: "大件", desc: "大件行李、电竞椅、床垫、大箱子", price: priceRangeText("large"), tone: "green" },
+]);
 
 function couponReason(c: ParcelCoupon) {
   if (c.status === "locked") return "被其他订单锁定";
@@ -181,6 +207,18 @@ function pickBestCoupon() {
 function onCouponChange(e: { detail: { value: string | number } }) {
   couponManuallyPicked.value = true;
   form.couponId = couponOptions.value[Number(e.detail.value)]?.id ?? "";
+}
+function onUrgentChange(e: unknown) {
+  if (immutable.value) return;
+  form.urgent = Boolean((e as { detail?: { value?: boolean } })?.detail?.value);
+}
+function showUrgentHelp() {
+  uni.showModal({
+    title: "加急配送说明",
+    content: `开启加急每单固定加收 ¥${money(configuredUrgentFee.value)}，100% 归接单跑腿员收益，订单将在抢单大厅置顶优先展示，更快被同学抢单。优惠券仅抵扣基础服务费，不抵扣加急费。`,
+    showCancel: false,
+    confirmText: "知道了",
+  });
 }
 
 async function load() {
@@ -268,11 +306,19 @@ async function refreshQuote() {
 }
 watch(selection, () => { void refreshQuote(); });
 
-function fillRecognizedCode(code: string): boolean {
+function fillRecognizedCode(code: string, targetIndex?: number): boolean {
   const c = code.trim();
   if (!c) return false;
   const existing = new Set(allPackages.value.map((p) => p.code.trim()).filter(Boolean));
   if (existing.has(c)) return false;
+  if (typeof targetIndex === "number") {
+    const target = allPackages.value[targetIndex];
+    if (target && !target.code.trim()) {
+      if (targetIndex === 0) form.pickupCode = c;
+      else if (extraPackages.value[targetIndex - 1]) extraPackages.value[targetIndex - 1]!.code = c;
+      return true;
+    }
+  }
   if (!form.pickupCode.trim()) {
     form.pickupCode = c;
     return true;
@@ -285,52 +331,43 @@ function fillRecognizedCode(code: string): boolean {
   if (packageCount.value < MAX_PACKAGES) {
     if (!form.size) form.size = "small";
     const fallbackSize = (extraPackages.value[extraPackages.value.length - 1]?.size || form.size || "small") as ParcelSize;
-    extraPackages.value.push({ size: fallbackSize, code: c });
+    extraPackages.value.push({ size: fallbackSize, code: c, shot: "" });
     return true;
   }
   return false;
 }
 
-async function pickShot() {
+async function pickPackageShot(index: number) {
   if (immutable.value) return;
-  const remain = MAX_PACKAGES - shots.value.length;
-  if (remain <= 0) { toast(`最多上传 ${MAX_PACKAGES} 张取件截图`); return; }
-  let picked: string[] = [];
+  let path = "";
   try {
-    picked = typeof choosePhotos === "function"
-      ? await choosePhotos(Math.min(9, remain))
-      : [await choosePhoto(false)].filter(Boolean);
+    path = await choosePhoto(false);
   } catch { return; }
-  picked = picked.filter((p) => !!p && !shots.value.includes(p)).slice(0, remain);
-  if (!picked.length) return;
-  shots.value = [...shots.value, ...picked];
+  if (!path) return;
+  const old = allPackages.value[index]?.shot;
+  if (old) uploadedShotIds.delete(old);
+  setPackageShot(index, path);
   screenshotId = "";
   const version = ++shotVersion;
-  ocrBusy.value = true;
+  ocrBusyIndex.value = index;
   try {
+    const res = await ocrPickupPhoto(path);
+    if (version !== shotVersion) return;
     const addedCodes: string[] = [];
+    const codes = res.pickupCodes?.length ? res.pickupCodes : res.pickupCode ? [res.pickupCode] : [];
+    if (hasPickupCodeField.value) {
+      for (let i = 0; i < codes.length; i++) {
+        if (fillRecognizedCode(codes[i]!, i === 0 ? index : undefined)) addedCodes.push(codes[i]!);
+      }
+    }
+    if (res.phone) {
+      if (!form.contactPhone) form.contactPhone = res.phone;
+      else if (form.contactPhone !== res.phone) { extraOpen.value = true; form.pickupPhone = res.phone; }
+    }
     let matchedPhoneTail = "";
-    let anyAvailable = false;
-    let lastMsg = "";
-    for (const path of picked) {
-      const res = await ocrPickupPhoto(path);
-      if (version !== shotVersion) return;
-      if (res.available) anyAvailable = true;
-      if (res.message) lastMsg = res.message;
-      const codes = res.pickupCodes?.length ? res.pickupCodes : res.pickupCode ? [res.pickupCode] : [];
-      if (hasPickupCodeField.value) {
-        for (const c of codes) {
-          if (fillRecognizedCode(c)) addedCodes.push(c);
-        }
-      }
-      if (res.phone) {
-        if (!form.contactPhone) form.contactPhone = res.phone;
-        else if (form.contactPhone !== res.phone) { extraOpen.value = true; form.pickupPhone = res.phone; }
-      }
-      if (res.phoneTail) {
-        ocrPhoneTail.value = res.phoneTail;
-        matchedPhoneTail = res.phoneTail;
-      }
+    if (res.phoneTail) {
+      ocrPhoneTail.value = res.phoneTail;
+      matchedPhoneTail = res.phoneTail;
     }
     const notes: string[] = [];
     if (addedCodes.length) {
@@ -348,11 +385,15 @@ async function pickShot() {
       ocrNote.value = "已自动识别：" + notes.join(" · ") + "，请核对";
       toast(addedCodes.length > 1 ? `已自动识别 ${addedCodes.length} 个取件码，请核对` : "已识别截图信息，请核对");
     } else {
-      ocrNote.value = !anyAvailable ? lastMsg || "暂无法自动识别，请手动填写取件码" : "未识别到新取件码，请手动核对填写";
+      ocrNote.value = !res.available ? res.message || "暂无法自动识别，请手动填写取件码" : "未识别到新取件码，请手动核对填写";
     }
   } finally {
-    if (version === shotVersion) ocrBusy.value = false;
+    if (version === shotVersion) ocrBusyIndex.value = null;
   }
+}
+
+async function pickShot() {
+  await pickPackageShot(0);
 }
 
 const previewShot = (currentPath?: string) => {
@@ -361,27 +402,18 @@ const previewShot = (currentPath?: string) => {
   lightboxIndex.value = idx >= 0 ? idx : 0;
   lightboxOpen.value = true;
 };
-const removeShotAt = (idx: number) => {
+const removePackageShot = (index: number) => {
   if (immutable.value) return;
-  const removed = shots.value[idx];
+  const removed = allPackages.value[index]?.shot;
   if (removed) uploadedShotIds.delete(removed);
-  shots.value = shots.value.filter((_, i) => i !== idx);
+  setPackageShot(index, "");
   if (!shots.value.length) {
     shotVersion++;
     screenshotId = "";
-    ocrBusy.value = false;
+    ocrBusyIndex.value = null;
     ocrNote.value = "";
     ocrPhoneTail.value = "";
   }
-};
-const removeShot = () => {
-  shotVersion++;
-  shots.value = [];
-  uploadedShotIds.clear();
-  screenshotId = "";
-  ocrBusy.value = false;
-  ocrNote.value = "";
-  ocrPhoneTail.value = "";
 };
 
 const contactFields = [
@@ -408,9 +440,9 @@ interface FormProblem { field: Field; message: string; }
 const phonePattern = /^1\d{10}$/;
 const firstProblem = computed<FormProblem | undefined>(() => {
   if (!station.value) return { field: "stationId", message: "请选择取件地点" };
-  if (!form.size) return { field: "size", message: "请选择包裹规格" };
   if (!building.value) return { field: "buildingId", message: "请选择收货楼栋" };
   if (!modes.value.includes(form.mode as ParcelMode)) return { field: "mode", message: "请选择送到楼下或寝室" };
+  if (!form.size) return { field: "size", message: "请选择包裹规格" };
   for (const f of stationFields.value) {
     if (f.key === "pickupCode") {
       if (f.required && !form.pickupCode.trim()) {
@@ -488,7 +520,7 @@ async function submit() {
               sid = await uploadParcelPhoto(null, p, "screenshot");
               uploadedShotIds.set(p, sid);
             }
-            shotIds.push(sid);
+            if (!shotIds.includes(sid)) shotIds.push(sid);
           }
           screenshotId = shotIds[0] || "";
         } catch {
@@ -500,9 +532,17 @@ async function submit() {
       const effectivePickupPhone = (extraOpen.value && form.pickupPhone.trim()) || form.pickupPhone.trim() || form.contactPhone.trim();
       const pickupFieldsPayload: Record<string, string> = {};
       for (const f of stationFields.value) pickupFieldsPayload[f.key] = fieldValue(f.key).trim();
+      const hasPerPkgShot = allPackages.value.some((p) => !!p.shot);
       const itemsPayload =
-        hasPickupCodeField.value && isMultiPackage.value
-          ? allPackages.value.map((p) => ({ size: p.size as ParcelSize, code: p.code.trim() }))
+        hasPickupCodeField.value && (isMultiPackage.value || hasPerPkgShot)
+          ? allPackages.value.map((p) => {
+              const sid = p.shot ? uploadedShotIds.get(p.shot) : undefined;
+              return {
+                size: p.size as ParcelSize,
+                code: p.code.trim(),
+                ...(sid ? { screenshotId: sid } : {}),
+              };
+            })
           : undefined;
       if (itemsPayload) {
         pickupFieldsPayload.pickupCode = itemsPayload.map((p) => p.code).filter(Boolean).join(" / ");
@@ -519,7 +559,11 @@ async function submit() {
           pickupFields: pickupFieldsPayload,
           pickupName: effectivePickupName, pickupPhone: effectivePickupPhone,
           floor: form.mode === "room" ? form.floor : "", room: form.mode === "room" ? form.room : "",
-          requestId, quotedFee: quote.value.fee, ...(screenshotId ? { pickupScreenshot: screenshotId } : {}), ...(shotIds.length ? { pickupScreenshots: shotIds } : {}),
+          requestId,
+          quotedFee: quote.value.fee,
+          ...(quote.value.urgentFee != null ? { quotedUrgentFee: quote.value.urgentFee } : {}),
+          ...(screenshotId ? { pickupScreenshot: screenshotId } : {}),
+          ...(shotIds.length ? { pickupScreenshots: shotIds } : {}),
         });
         submissionUncertain.value = false;
       } catch (e) {
@@ -542,22 +586,28 @@ async function submit() {
 }
 </script>
 <template>
-  <view class="page parcel-page parcel-page--dock">
+  <view class="page parcel-page create-page">
     <view v-if="loading" class="parcel-card parcel-empty"><text class="parcel-sub">正在加载服务…</text></view>
     <view v-else-if="failed" class="parcel-card parcel-empty" @tap="load"><view class="parcel-empty__badge">!</view><text class="parcel-empty__title">加载失败</text><text class="parcel-sub">点击重试</text></view>
     <view v-else-if="!entry?.enabled || !entry.open" class="parcel-card parcel-empty"><view class="parcel-empty__badge">休</view><text class="parcel-empty__title">当前暂未营业</text><text class="parcel-sub">暂不接受新单</text></view>
     <template v-else>
       <view class="create-head">
         <text class="create-head__kicker">校园跑腿服务</text>
-        <text class="create-head__route">{{ station?.name || "选择取件驿站" }} → {{ building?.name || "选择收货楼栋" }}</text>
+        <text class="create-head__route">{{ station?.name || "选择取件地址" }} → {{ building?.name || "选择收货楼栋" }}</text>
       </view>
 
+      <!-- 模块 1、2、3：取件地址、收货楼栋、送到哪里 -->
       <view class="parcel-card">
-        <text class="parcel-card-title">取送服务</text>
+        <view class="card-bar-head">
+          <view class="card-bar-head__left">
+            <view class="card-bar-head__accent" />
+            <text class="card-bar-head__title">取送地址</text>
+          </view>
+        </view>
         <view id="parcel-stationId" class="parcel-row" :class="{ 'field-invalid': messageFor('stationId') }">
-          <text class="p-label">取件驿站</text>
+          <text class="p-label">取件地址</text>
           <picker :disabled="immutable" :range="stations" range-key="name" @change="form.stationId = stations[Number($event.detail.value)]!.id">
-            <view class="picker-trigger" :class="{ placeholder: !station }"><text>{{ station?.name || "请选择驿站" }}</text><text class="picker-caret">›</text></view>
+            <view class="picker-trigger" :class="{ placeholder: !station }"><text>{{ station?.name || "请选择取件驿站" }}</text><text class="picker-caret">›</text></view>
           </picker>
         </view>
         <text v-if="messageFor('stationId')" class="field-message" role="alert">{{ messageFor("stationId") }}</text>
@@ -565,27 +615,10 @@ async function submit() {
         <view id="parcel-buildingId" class="parcel-row" :class="{ 'field-invalid': messageFor('buildingId') }">
           <text class="p-label">收货楼栋</text>
           <picker :disabled="immutable" :range="entry.service.buildings" range-key="name" @change="form.buildingId = entry!.service.buildings[Number($event.detail.value)]!.id">
-            <view class="picker-trigger" :class="{ placeholder: !building }"><text>{{ building?.name || "请选择楼栋" }}</text><text class="picker-caret">›</text></view>
+            <view class="picker-trigger" :class="{ placeholder: !building }"><text>{{ building?.name || "请选择收货楼栋" }}</text><text class="picker-caret">›</text></view>
           </picker>
         </view>
         <text v-if="messageFor('buildingId')" class="field-message" role="alert">{{ messageFor("buildingId") }}</text>
-
-        <view class="section-head">
-          <text id="parcel-size" class="parcel-section" :class="{ 'field-invalid': messageFor('size') }">{{ isMultiPackage ? `包裹规格（共 ${packageCount} 件）` : "包裹规格" }}</text>
-          <text v-if="hasPickupCodeField && packageCount < MAX_PACKAGES" class="add-pkg-link" @tap="addPackage">+ 多件同取（最多 {{ MAX_PACKAGES }} 件）</text>
-        </view>
-        <view v-if="!isMultiPackage" class="size-grid">
-          <view v-for="s in sizes" :key="s" class="size-card" :class="{ active: form.size === s, disabled: immutable }" @tap="!immutable && (form.size = s)">
-            <text class="size-card__name">{{ sizeLabels[s] }}</text>
-            <text class="size-card__limit">{{ sizeLimits[s] }}</text>
-          </view>
-        </view>
-        <view v-else class="pkg-summary-note">
-          <text>{{ selection ? `已添加 ${packageCount} 件包裹，可在下方为每件独立选择规格并填写取件码（按件计费）。` : `已添加 ${packageCount} 件包裹，请先选好收货楼栋与送达方式，随后在下方逐件调整规格并填写取件码。` }}</text>
-          <text v-if="!immutable" class="pkg-summary-note__reset" @tap="resetToSinglePackage">切回单件</text>
-        </view>
-        <text v-if="messageFor('size')" class="field-message" role="alert">{{ messageFor("size") }}</text>
-        <text class="parcel-note">重量和最长边按较高档计费；超 5 公斤、到付、需本人验身份及冷链件暂不承接。</text>
 
         <template v-if="building">
           <text id="parcel-mode" class="parcel-section" :class="{ 'field-invalid': messageFor('mode') }">送到哪里</text>
@@ -595,155 +628,197 @@ async function submit() {
               <text v-if="form.size" class="mode-card__price">
                 ¥{{ money(allPackages.reduce((sum, p) => sum + (p.size ? entry!.service.prices[p.size][m] : 0), 0)) }}
               </text>
-              <text v-else class="mode-card__hint">先选规格看报价</text>
+              <text v-else class="mode-card__hint">¥{{ yuanClean(entry.service.prices.small[m]) }} 起</text>
             </view>
           </view>
           <text v-if="messageFor('mode')" class="field-message" role="alert">{{ messageFor("mode") }}</text>
           <text v-if="form.mode === 'downstairs'" class="parcel-note">楼下交接点 · {{ building.point || "楼下门口" }}</text>
           <text v-if="form.mode === 'room'" class="parcel-note">{{ building.requirement || "由可进入该楼的同学直接送到寝室门口" }}</text>
-
-          <view class="coupon-inline">
-            <view class="parcel-row coupon-inline__row">
-              <text class="p-label">跑腿优惠券</text>
-              <picker :disabled="immutable" :range="couponOptions" range-key="name" @change="onCouponChange">
-                <view class="picker-trigger" :class="{ 'picker-trigger--coupon': !!form.couponId, placeholder: !form.couponId && couponOptions.length <= 1 }">
-                  <text>{{ couponOptions.find((c) => c.id === form.couponId)?.name || (couponOptions.length > 1 ? `${couponOptions.length - 1} 张可用` : "暂无可用优惠券") }}</text>
-                  <text class="picker-caret">›</text>
-                </view>
-              </picker>
-            </view>
-            <text v-for="c in unavailableCoupons" :key="c.id" class="parcel-note">{{ c.name }} · {{ c.reason }}</text>
-          </view>
         </template>
       </view>
 
-      <template v-if="selection">
-        <view class="parcel-card">
-          <text class="parcel-card-title">取件与收货信息</text>
-          <view class="shot-box">
-            <view v-if="!shots.length" class="shot-upload" :class="{ disabled: immutable }" @tap="pickShot">
-              <view class="shot-upload__icon">+</view>
-              <view class="shot-upload__copy">
-                <text class="shot-upload__title">{{ hasPickupCodeField ? "上传取件短信 / 菜鸟截图（支持多张）" : "上传取货凭证截图（选填）" }}</text>
-                <text class="shot-upload__sub">{{ hasPickupCodeField ? "支持一次选多张或单图多码自动识别，自动填入取件码" : "可上传订单截图，方便跑腿员核对取货" }}</text>
-              </view>
-              <text class="shot-upload__cta">去上传</text>
-            </view>
-            <view v-else class="shot-multi">
-              <view class="shot-multi__head">
-                <text class="p-shot-title">取件截图（{{ shots.length }}/{{ MAX_PACKAGES }}）</text>
-                <text v-if="!immutable" class="shot-multi__clear" @tap="removeShot">清空</text>
-              </view>
-              <scroll-view scroll-x class="shot-strip">
-                <view class="shot-strip__row">
-                  <view v-for="(sPath, sIdx) in shots" :key="sPath" class="shot-tile">
-                    <image class="shot-tile__img" :src="sPath" mode="aspectFill" @tap="previewShot(sPath)" />
-                    <text v-if="!immutable" class="shot-tile__del" @tap.stop="removeShotAt(sIdx)">✕</text>
-                  </view>
-                  <view v-if="!immutable && shots.length < MAX_PACKAGES" class="shot-tile shot-tile--add" @tap="pickShot">
-                    <text class="shot-tile__plus">+</text>
-                    <text class="shot-tile__lbl">加截图</text>
-                  </view>
-                </view>
-              </scroll-view>
-              <text class="p-shot-status">{{ ocrBusy ? "正在识别截图取件码与尾号…" : ocrNote || "点击缩略图可放大核对，支持继续追加多张截图" }}</text>
-            </view>
+      <!-- 模块 4：包裹清单（每件含规格、取件码、上传截图；下方「+ 添加新取件单」） -->
+      <view id="parcel-size" class="parcel-card">
+        <view class="card-bar-head">
+          <view class="card-bar-head__left">
+            <view class="card-bar-head__accent" />
+            <text class="card-bar-head__title">包裹清单</text>
           </view>
+          <text class="pkg-counter-text">已选 {{ packageCount }} 件 · 最多 {{ MAX_PACKAGES }} 件</text>
+        </view>
 
-          <!-- 取件码 / 多包裹独立规格列表（最多 10 件，按件计费） -->
-          <template v-if="hasPickupCodeField">
-            <template v-if="!isMultiPackage">
-              <label id="parcel-pickupCode" class="parcel-row" :class="{ 'field-invalid': messageFor('pickupCode') }">
+        <view class="pkg-cards">
+          <view
+            v-for="(pkg, idx) in allPackages"
+            :key="idx"
+            class="pkg-card"
+            :class="{ 'field-invalid': (idx === 0 && !!messageFor('size')) || !!messageFor(idx === 0 ? 'pickupCode' : (`pkg:${idx}` as Field)) }"
+          >
+            <view class="pkg-card__head">
+              <view class="pkg-card__badge"><text>{{ idx + 1 }}</text></view>
+              <view class="pkg-card__title-wrap">
+                <text class="pkg-card__title">{{ pkg.size ? `${sizeLabels[pkg.size]}包裹` : `第 ${idx + 1} 件包裹` }}</text>
+                <text class="pkg-card__meta">
+                  {{
+                    pkg.size
+                      ? `${sizeLimits[pkg.size]}${form.mode ? ` · ¥${yuanClean(entry.service.prices[pkg.size][form.mode])}/件` : ""}`
+                      : "请选择小件 / 中件 / 大件"
+                  }}
+                </text>
+              </view>
+              <view v-if="packageCount > 1 && !immutable" class="pkg-card__del" @tap="removePackage(idx)">
+                <text>×</text>
+              </view>
+            </view>
+
+            <!-- 子模块 1：规格选择 -->
+            <view class="pkg-size-grid">
+              <view
+                v-for="s in sizes"
+                :key="s"
+                class="pkg-size-pill"
+                :class="{ active: pkg.size === s, disabled: immutable }"
+                @tap="setPackageSize(idx, s)"
+              >
+                <text class="pkg-size-pill__name">{{ sizeLabels[s] }}</text>
+                <text class="pkg-size-pill__sub">
+                  {{ form.mode ? `¥${yuanClean(entry.service.prices[s][form.mode])}/件` : sizeLimits[s] }}
+                </text>
+              </view>
+            </view>
+            <text v-if="idx === 0 && messageFor('size')" class="field-message" role="alert">{{ messageFor("size") }}</text>
+
+            <!-- 子模块 2：取件码输入 -->
+            <template v-if="hasPickupCodeField">
+              <label
+                :id="idx === 0 ? 'parcel-pickupCode' : 'parcel-pkg-' + idx"
+                class="parcel-row pkg-card__code-row"
+              >
                 <text class="p-label">{{ pickupCodeLabel }}{{ pickupCodeRequired ? "" : "（选填）" }}</text>
                 <input
-                  :value="form.pickupCode"
+                  :value="pkg.code"
                   :disabled="immutable"
-                  :focus="focusedField === 'pickupCode'"
-                  @input="onPackageCodeInput(0, $event)"
+                  :focus="focusedField === (idx === 0 ? 'pickupCode' : (`pkg:${idx}` as Field))"
+                  @input="onPackageCodeInput(idx, $event)"
                   @blur="focusedField = undefined"
                   maxlength="120"
                   placeholder="上传截图自动识别或手动填写"
                 />
               </label>
-              <text v-if="messageFor('pickupCode')" class="field-message" role="alert">{{ messageFor("pickupCode") }}</text>
-              <view class="pkg-add-bar">
-                <button class="pkg-add-btn" :disabled="immutable" @tap="addPackage">+ 再加一个取件码（同驿站最多 {{ MAX_PACKAGES }} 件，按件计费）</button>
-              </view>
+              <text v-if="messageFor(idx === 0 ? 'pickupCode' : (`pkg:${idx}` as Field))" class="field-message" role="alert">
+                {{ messageFor(idx === 0 ? "pickupCode" : (`pkg:${idx}` as Field)) }}
+              </text>
             </template>
 
-            <view v-else class="pkg-list">
-              <view class="pkg-list__head">
-                <text class="pkg-list__title">多件包裹清单（{{ packageCount }}/{{ MAX_PACKAGES }}）</text>
-                <text class="pkg-list__sub">每件可单独选规格，按件累计服务费</text>
+            <!-- 子模块 3：本件截图上传（带 OCR 自动识别） -->
+            <view class="pkg-shot-bar">
+              <view v-if="!pkg.shot" class="pkg-shot-trigger" :class="{ disabled: immutable }" @tap="pickPackageShot(idx)">
+                <text class="pkg-shot-trigger__plus">+</text>
+                <text class="pkg-shot-trigger__txt">上传本件取件截图（自动识别取件码）</text>
               </view>
-              <view v-for="(pkg, idx) in allPackages" :key="idx" class="pkg-item">
-                <view class="pkg-item__top">
-                  <text class="pkg-item__index">包裹 #{{ idx + 1 }}</text>
-                  <view class="pkg-item__right">
-                    <text v-if="pkg.size && form.mode" class="pkg-item__fee">¥{{ money(entry.service.prices[pkg.size][form.mode]) }}</text>
-                    <text class="pkg-item__del" @tap="removePackage(idx)">删除</text>
+              <view v-else class="pkg-shot-preview">
+                <view class="pkg-shot-thumb-wrap" @tap="previewShot(pkg.shot)">
+                  <image class="pkg-shot-thumb" :src="pkg.shot" mode="aspectFill" />
+                  <text class="pkg-shot-zoom">放大</text>
+                </view>
+                <view class="pkg-shot-info">
+                  <text class="pkg-shot-status">{{ ocrBusyIndex === idx ? "正在识别取件码…" : "已上传本件截图，点击缩略图可放大" }}</text>
+                  <view class="pkg-shot-ops">
+                    <text v-if="!immutable" class="pkg-shot-op" @tap="pickPackageShot(idx)">重传</text>
+                    <text v-if="!immutable" class="pkg-shot-op pkg-shot-op--del" @tap="removePackageShot(idx)">删除</text>
                   </view>
                 </view>
-                <view class="pkg-size-pills">
-                  <view
-                    v-for="s in sizes"
-                    :key="s"
-                    class="pkg-size-pill"
-                    :class="{ active: pkg.size === s, disabled: immutable }"
-                    @tap="setPackageSize(idx, s)"
-                  >
-                    <text>{{ sizeLabels[s] }}</text>
-                    <text v-if="form.mode" class="pkg-size-pill__p">¥{{ money(entry.service.prices[s][form.mode]) }}</text>
-                  </view>
-                </view>
-                <label
-                  :id="idx === 0 ? 'parcel-pickupCode' : 'parcel-pkg-' + idx"
-                  class="parcel-row pkg-item__code-row"
-                  :class="{ 'field-invalid': messageFor(idx === 0 ? 'pickupCode' : (`pkg:${idx}` as Field)) }"
-                >
-                  <text class="p-label">{{ pickupCodeLabel }}</text>
-                  <input
-                    :value="pkg.code"
-                    :disabled="immutable"
-                    :focus="focusedField === (idx === 0 ? 'pickupCode' : (`pkg:${idx}` as Field))"
-                    @input="onPackageCodeInput(idx, $event)"
-                    @blur="focusedField = undefined"
-                    maxlength="120"
-                    :placeholder="`填写第 ${idx + 1} 件${pickupCodeLabel}`"
-                  />
-                </label>
-                <text v-if="messageFor(idx === 0 ? 'pickupCode' : (`pkg:${idx}` as Field))" class="field-message" role="alert">
-                  {{ messageFor(idx === 0 ? "pickupCode" : (`pkg:${idx}` as Field)) }}
-                </text>
               </view>
-              <button v-if="packageCount < MAX_PACKAGES" class="pkg-add-btn" :disabled="immutable" @tap="addPackage">
-                + 再加一件（还可加 {{ MAX_PACKAGES - packageCount }} 件）
-              </button>
             </view>
-          </template>
-
-          <view v-for="f in otherStationFields" :key="f.key">
-            <label
-              :id="'parcel-pf-' + f.key"
-              class="parcel-row"
-              :class="{ 'field-invalid': messageFor(`pf:${f.key}` as Field) }"
-            >
-              <text class="p-label">{{ f.label }}{{ f.required ? "" : "（选填）" }}</text>
-              <input
-                :value="fieldValue(f.key)"
-                :disabled="immutable"
-                :focus="focusedField === (`pf:${f.key}` as Field)"
-                @input="onFieldInput(f.key, $event)"
-                @blur="focusedField = undefined"
-                maxlength="120"
-                :placeholder="`填写${f.label}`"
-              />
-            </label>
-            <text v-if="messageFor(`pf:${f.key}` as Field)" class="field-message" role="alert">
-              {{ messageFor(`pf:${f.key}` as Field) }}
-            </text>
           </view>
+        </view>
 
+        <text v-if="ocrNote" class="ocr-note">{{ ocrNote }}</text>
+
+        <button
+          v-if="hasPickupCodeField && packageCount < MAX_PACKAGES"
+          class="add-pkg-dashed"
+          :disabled="immutable"
+          @tap="addPackage"
+        >
+          <text class="add-pkg-dashed__plus">+</text>
+          <text>添加新取件单</text>
+        </button>
+
+        <view v-for="f in otherStationFields" :key="f.key" style="margin-top: 12rpx">
+          <label
+            :id="'parcel-pf-' + f.key"
+            class="parcel-row"
+            :class="{ 'field-invalid': messageFor(`pf:${f.key}` as Field) }"
+          >
+            <text class="p-label">{{ f.label }}{{ f.required ? "" : "（选填）" }}</text>
+            <input
+              :value="fieldValue(f.key)"
+              :disabled="immutable"
+              :focus="focusedField === (`pf:${f.key}` as Field)"
+              @input="onFieldInput(f.key, $event)"
+              @blur="focusedField = undefined"
+              maxlength="120"
+              :placeholder="`填写${f.label}`"
+            />
+          </label>
+          <text v-if="messageFor(`pf:${f.key}` as Field)" class="field-message" role="alert">
+            {{ messageFor(`pf:${f.key}` as Field) }}
+          </text>
+        </view>
+      </view>
+
+      <!-- 模块 5：是否加急（参考图 2，后台 configuredUrgentFee > 0 时展示） -->
+      <view v-if="configuredUrgentFee > 0" class="parcel-card urgent-card">
+        <view class="urgent-row">
+          <view class="urgent-row__left" @tap="showUrgentHelp">
+            <text class="urgent-row__title">是否加急</text>
+            <view class="urgent-help"><text>?</text></view>
+          </view>
+          <view class="urgent-row__right">
+            <text class="urgent-row__fee" :class="{ active: form.urgent }">
+              {{ form.urgent ? `+${yuanClean(configuredUrgentFee)} 元` : "0 元" }}
+            </text>
+            <switch
+              :checked="form.urgent"
+              :disabled="immutable"
+              color="#07883b"
+              @change="onUrgentChange"
+            />
+          </view>
+        </view>
+        <text class="urgent-card__sub">
+          {{
+            form.urgent
+              ? `已加急：加急费 ¥${money(configuredUrgentFee)} 100% 归跑腿员，订单大厅优先置顶`
+              : `开启加急 +¥${money(configuredUrgentFee)}/单，100% 归跑腿员，更快被抢单`
+          }}
+        </text>
+      </view>
+
+      <!-- 模块 6：跑腿优惠券 -->
+      <view v-if="building" class="parcel-card">
+        <view class="parcel-row coupon-card__row">
+          <text class="p-label">跑腿优惠券</text>
+          <picker :disabled="immutable" :range="couponOptions" range-key="name" @change="onCouponChange">
+            <view class="picker-trigger" :class="{ 'picker-trigger--coupon': !!form.couponId, placeholder: !form.couponId && couponOptions.length <= 1 }">
+              <text>{{ couponOptions.find((c) => c.id === form.couponId)?.name || (couponOptions.length > 1 ? `${couponOptions.length - 1} 张可用` : "暂无可用优惠券") }}</text>
+              <text class="picker-caret">›</text>
+            </view>
+          </picker>
+        </view>
+        <text v-for="c in unavailableCoupons" :key="c.id" class="parcel-note">{{ c.name }} · {{ c.reason }}</text>
+      </view>
+
+      <!-- 模块 7：联系与收货信息 + 授权确认 -->
+      <template v-if="selection">
+        <view class="parcel-card">
+          <view class="card-bar-head">
+            <view class="card-bar-head__left">
+              <view class="card-bar-head__accent" />
+              <text class="card-bar-head__title">收货联系信息</text>
+            </view>
+          </view>
           <view v-for="f in visibleContactFields" :key="f.key">
             <label :id="'parcel-' + f.key" class="parcel-row" :class="{ 'field-invalid': messageFor(f.key) }">
               <text class="p-label">{{ f.label }}</text>
@@ -780,8 +855,40 @@ async function submit() {
         </view>
       </template>
 
+      <!-- 模块 8：校园快递代取价目表（参考图 3） -->
+      <view class="parcel-card guide-card">
+        <view class="guide-card__head">
+          <text class="guide-card__title">校园快递代取价目表</text>
+          <text class="guide-card__sub">不用跑太远，宿舍楼下帮你取</text>
+        </view>
+        <view class="guide-list">
+          <view v-for="g in guideRows" :key="g.key" class="guide-row">
+            <view class="guide-row__icon" :class="`guide-row__icon--${g.tone}`">
+              <view class="guide-bag" />
+            </view>
+            <view class="guide-row__info">
+              <text class="guide-row__name">{{ g.name }}</text>
+              <text class="guide-row__desc">{{ g.desc }}</text>
+            </view>
+            <text class="guide-row__price">{{ g.price }}</text>
+          </view>
+          <view class="guide-row guide-row--service" @tap="serviceOpen = true">
+            <view class="guide-row__icon guide-row__icon--slate">
+              <view class="guide-bag" />
+            </view>
+            <view class="guide-row__info">
+              <text class="guide-row__name">超重超大件</text>
+              <text class="guide-row__desc">哑铃、小型冰箱、小型洗衣机</text>
+            </view>
+            <text class="guide-row__price guide-row__price--link">详询客服 ›</text>
+          </view>
+        </view>
+        <text class="guide-card__note">重量和最长边按较高档计费；超 5 公斤、到付、需本人验身份及冷链件暂不承接。</text>
+      </view>
+
       <text v-if="submissionUncertain" class="parcel-note" style="text-align: center">提交结果待确认，请点击下方按钮重试核对这笔订单。</text>
 
+      <!-- 费用明细弹层 -->
       <view v-if="detailOpen && quote" class="p-mask" style="z-index: 40" @tap="detailOpen = false" />
       <view v-if="detailOpen && quote" class="fee-sheet">
         <view class="fee-sheet__head"><text class="fee-sheet__title">费用明细{{ packageCount > 1 ? `（共 ${packageCount} 件）` : "" }}</text><text class="fee-sheet__close" @tap="detailOpen = false">收起</text></view>
@@ -791,70 +898,112 @@ async function submit() {
             <text class="fee-sheet__val">¥{{ money(p.fee || 0) }}</text>
           </view>
         </template>
-        <view class="fee-sheet__row"><text class="fee-sheet__label">服务费合计</text><text class="fee-sheet__val">¥{{ money(quote.fee) }}</text></view>
-        <view class="fee-sheet__row"><text class="fee-sheet__label">优惠券</text><text class="fee-sheet__val" :class="{ 'is-discount': quote.discount > 0 }">{{ quote.discount > 0 ? "-¥" + money(quote.discount) : "¥0.00" }}</text></view>
-        <view class="fee-sheet__row fee-sheet__row--total"><text class="fee-sheet__label">应付</text><text class="fee-sheet__total">¥{{ money(safePayable) }}</text></view>
+        <view class="fee-sheet__row"><text class="fee-sheet__label">基础服务费</text><text class="fee-sheet__val">¥{{ money(quote.fee) }}</text></view>
+        <view v-if="(quote.urgentFee || 0) > 0" class="fee-sheet__row">
+          <text class="fee-sheet__label">加急配送费（100%归跑腿员）</text>
+          <text class="fee-sheet__val">+¥{{ money(quote.urgentFee || 0) }}</text>
+        </view>
+        <view class="fee-sheet__row"><text class="fee-sheet__label">优惠券（仅抵基础费）</text><text class="fee-sheet__val" :class="{ 'is-discount': quote.discount > 0 }">{{ quote.discount > 0 ? "-¥" + money(quote.discount) : "¥0.00" }}</text></view>
+        <view class="fee-sheet__row fee-sheet__row--total"><text class="fee-sheet__label">合计应付</text><text class="fee-sheet__total">¥{{ money(safePayable) }}</text></view>
       </view>
 
-      <view class="p-dock">
-        <view class="create-dock-price">
-          <view v-if="quote" class="create-dock-row">
-            <view class="create-dock-amt"><text class="create-dock-label">{{ packageCount > 1 ? `共${packageCount}件 应付` : "应付" }}</text><text class="p-money create-dock-num">¥{{ money(safePayable) }}</text></view>
-            <view class="detail-trigger" @tap="toggleDetail"><text>明细</text><text class="detail-trigger__arrow">{{ detailOpen ? "▾" : "▴" }}</text></view>
+      <!-- 模块 9：底部固定双行提交栏（参考图 4） -->
+      <view class="create-dock">
+        <view class="create-dock__top">
+          <view class="create-dock__left">
+            <template v-if="quote">
+              <text class="create-dock__lbl">合计</text>
+              <text class="create-dock__yen">¥</text>
+              <text class="create-dock__num">{{ money(safePayable) }}</text>
+              <view class="detail-trigger" @tap="toggleDetail"><text>明细</text><text class="detail-trigger__arrow">{{ detailOpen ? "▾" : "▴" }}</text></view>
+            </template>
+            <text v-else-if="selection && !quoting" class="create-dock__retry" @tap="refreshQuote">报价失败，点此重试</text>
+            <text v-else class="create-dock__placeholder">{{ quoting ? "正在报价…" : "请选择驿站、楼栋与规格" }}</text>
           </view>
-          <text v-else-if="selection && !quoting" class="parcel-sub create-dock-retry" @tap="refreshQuote">报价失败，点此重试</text>
-          <text v-else class="parcel-sub create-dock-placeholder">{{ quoting ? "正在报价…" : "待选规格" }}</text>
-          <text v-if="quote && quote.discount > 0" class="create-dock-saved">已自动抵扣 ¥{{ money(quote.discount) }}</text>
+          <view class="create-dock__right">
+            <text v-if="quote && quote.discount > 0" class="create-dock__saved">已减 ¥{{ money(quote.discount) }}</text>
+            <text class="create-dock__count">共 {{ packageCount }} 件</text>
+          </view>
         </view>
-        <button class="primary-btn create-dock-btn" :disabled="busy || quoting" @tap="submit">
-          {{ busy ? "处理中…" : submissionUncertain ? "核对订单" : created ? "继续处理订单" : !selection ? "请先选择服务" : quoting ? "正在报价…" : !quote ? "重新获取报价" : safePayable === 0 ? "免费发布" : "支付并发布" }}
+        <button class="primary-btn create-dock__submit" :disabled="busy || quoting" @tap="submit">
+          {{ busy ? "处理中…" : submissionUncertain ? "核对订单" : created ? "继续处理订单" : !selection ? "请先完善取送与包裹信息" : quoting ? "正在报价…" : !quote ? "重新获取报价" : safePayable === 0 ? "确认提交（免费发布）" : "确认提交" }}
         </button>
       </view>
+
       <PhotoLightbox :visible="lightboxOpen" :urls="shots" :initial-index="lightboxIndex" @close="lightboxOpen = false" />
+      <ServiceSheet :visible="serviceOpen" @close="serviceOpen = false" />
     </template>
   </view>
 </template>
 <style scoped lang="scss">
 @import "./parcel.scss";
+.create-page { padding-bottom: calc(256rpx + env(safe-area-inset-bottom)); }
 .create-head { padding: 6rpx 6rpx 22rpx; }
 .create-head__kicker { display: block; font-size: 22rpx; font-weight: 700; color: $p-brand; letter-spacing: 1rpx; }
 .create-head__route { display: block; margin-top: 6rpx; font-size: 36rpx; font-weight: 800; color: $p-deep; }
+.card-bar-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin-bottom: 16rpx; }
+.card-bar-head__left { display: flex; align-items: center; gap: 12rpx; }
+.card-bar-head__accent { width: 8rpx; height: 30rpx; border-radius: 999rpx; background: $p-brand; }
+.card-bar-head__title { font-size: 30rpx; font-weight: 800; color: $p-deep; }
+.pkg-counter-text { font-size: 24rpx; font-weight: 700; color: $p-brand; }
 .picker-trigger { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8rpx; font-size: 28rpx; font-weight: 700; color: $p-ink; }
 .picker-trigger--coupon { color: $p-money; }
 .picker-trigger.placeholder { color: #93a198; font-weight: 500; }
 .picker-caret { font-size: 32rpx; color: #93a198; line-height: 1; }
-.size-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14rpx; }
-.size-card { padding: 20rpx 12rpx; border-radius: 20rpx; background: #f5f8f6; border: 2rpx solid #e4ece6; display: flex; flex-direction: column; align-items: center; gap: 6rpx; text-align: center; }
-.size-card.active, .mode-card.active { background: #eaf7ef; border-color: $p-brand; box-shadow: 0 6rpx 16rpx rgba(7, 136, 59, 0.12); }
-.size-card.disabled, .mode-card.disabled, .shot-upload.disabled { opacity: 0.6; }
-.size-card__name { font-size: 29rpx; font-weight: 800; color: $p-ink; }
-.size-card.active .size-card__name { color: $p-deep; }
-.size-card__limit { font-size: 20rpx; color: $p-sub; }
 .mode-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14rpx; }
 .mode-card { padding: 22rpx 20rpx; border-radius: 20rpx; background: #f5f8f6; border: 2rpx solid #e4ece6; display: flex; align-items: center; justify-content: space-between; gap: 10rpx; }
+.mode-card.active { background: #eaf7ef; border-color: $p-brand; box-shadow: 0 6rpx 16rpx rgba(7, 136, 59, 0.12); }
+.mode-card.disabled { opacity: 0.6; }
 .mode-card__name { font-size: 28rpx; font-weight: 800; color: $p-ink; }
 .mode-card__price { font-size: 30rpx; font-weight: 800; color: $p-money; font-variant-numeric: tabular-nums; }
-.mode-card__hint { font-size: 21rpx; color: $p-sub; }
-.coupon-inline { margin-top: 20rpx; padding-top: 8rpx; border-top: 2rpx solid #edf3ee; }
-.coupon-inline__row { border-bottom: none; }
-.shot-box { margin: 4rpx 0 18rpx; }
-.shot-upload { display: flex; align-items: center; gap: 18rpx; padding: 22rpx; border-radius: 20rpx; background: #f2f9f4; border: 2rpx dashed #95d3ab; }
-.shot-upload__icon { width: 68rpx; height: 68rpx; border-radius: 18rpx; background: #fff; color: $p-brand; font-size: 42rpx; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.shot-upload__copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4rpx; }
-.shot-upload__title { font-size: 27rpx; font-weight: 800; color: $p-deep; }
-.shot-upload__sub { font-size: 21rpx; color: $p-sub; line-height: 1.4; }
-.shot-upload__cta { flex-shrink: 0; font-size: 23rpx; font-weight: 700; color: $p-brand; background: #fff; padding: 8rpx 18rpx; border-radius: 999rpx; }
-.shot-multi { padding: 18rpx 20rpx; border-radius: 20rpx; background: #f5fbf7; border: 1px solid #d5ecdc; display: flex; flex-direction: column; gap: 12rpx; }
-.shot-multi__head { display: flex; align-items: center; justify-content: space-between; }
-.shot-multi__clear { font-size: 22rpx; font-weight: 700; color: $p-sub; padding: 4rpx 12rpx; }
-.shot-strip { width: 100%; white-space: nowrap; }
-.shot-strip__row { display: inline-flex; align-items: center; gap: 14rpx; padding: 4rpx 0; }
-.shot-tile { position: relative; width: 126rpx; height: 126rpx; border-radius: 16rpx; overflow: hidden; background: #e8f1eb; flex: none; }
-.shot-tile__img { width: 100%; height: 100%; display: block; }
-.shot-tile__del { position: absolute; top: 4rpx; right: 4rpx; width: 34rpx; height: 34rpx; border-radius: 50%; background: rgba(15, 23, 42, 0.65); color: #fff; font-size: 19rpx; display: flex; align-items: center; justify-content: center; }
-.shot-tile--add { border: 2rpx dashed #95d3ab; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4rpx; color: $p-brand; }
-.shot-tile__plus { font-size: 38rpx; line-height: 1; font-weight: 700; }
-.shot-tile__lbl { font-size: 20rpx; font-weight: 700; }
+.mode-card__hint { font-size: 23rpx; font-weight: 700; color: $p-sub; }
+
+.pkg-cards { display: flex; flex-direction: column; gap: 18rpx; }
+.pkg-card { padding: 22rpx; border-radius: 22rpx; background: #fbfdfb; border: 2rpx solid #dfe9e2; }
+.pkg-card__head { display: flex; align-items: center; gap: 16rpx; margin-bottom: 16rpx; }
+.pkg-card__badge { width: 52rpx; height: 52rpx; border-radius: 14rpx; background: #e8f6ee; color: $p-brand; font-size: 26rpx; font-weight: 800; display: flex; align-items: center; justify-content: center; flex: none; }
+.pkg-card__title-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4rpx; }
+.pkg-card__title { font-size: 29rpx; font-weight: 800; color: $p-deep; line-height: 1.25; }
+.pkg-card__meta { font-size: 22rpx; color: $p-sub; line-height: 1.3; }
+.pkg-card__del { width: 56rpx; height: 56rpx; border-radius: 16rpx; background: #ffeceb; color: #e5484d; font-size: 34rpx; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none; }
+.pkg-size-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10rpx; margin-bottom: 10rpx; }
+.pkg-size-pill { padding: 14rpx 8rpx; border-radius: 16rpx; background: #fff; border: 2rpx solid #e0e9e3; display: flex; flex-direction: column; align-items: center; gap: 4rpx; }
+.pkg-size-pill.active { background: #eaf7ef; border-color: $p-brand; box-shadow: 0 4rpx 12rpx rgba(7, 136, 59, 0.1); }
+.pkg-size-pill.disabled { opacity: 0.6; }
+.pkg-size-pill__name { font-size: 26rpx; font-weight: 800; color: $p-ink; }
+.pkg-size-pill.active .pkg-size-pill__name { color: $p-deep; }
+.pkg-size-pill__sub { font-size: 20rpx; font-weight: 700; color: $p-money; }
+.pkg-card__code-row { border-bottom: 1px solid #edf3ee; padding: 14rpx 0; }
+.pkg-shot-bar { margin-top: 14rpx; }
+.pkg-shot-trigger { display: flex; align-items: center; justify-content: center; gap: 10rpx; min-height: 76rpx; padding: 0 20rpx; border-radius: 16rpx; background: #f2f9f4; border: 2rpx dashed #95d3ab; color: $p-brand; }
+.pkg-shot-trigger.disabled { opacity: 0.6; }
+.pkg-shot-trigger__plus { font-size: 32rpx; font-weight: 800; line-height: 1; }
+.pkg-shot-trigger__txt { font-size: 23rpx; font-weight: 700; }
+.pkg-shot-preview { display: flex; align-items: center; gap: 16rpx; padding: 12rpx 14rpx; border-radius: 16rpx; background: #f3faf5; border: 1px solid #d5ecdc; }
+.pkg-shot-thumb-wrap { position: relative; width: 108rpx; height: 108rpx; border-radius: 14rpx; overflow: hidden; flex: none; background: #e6f0ea; }
+.pkg-shot-thumb { width: 100%; height: 100%; display: block; }
+.pkg-shot-zoom { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-size: 18rpx; font-weight: 700; color: #fff; background: rgba(15, 23, 42, 0.58); padding: 2rpx 0; }
+.pkg-shot-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10rpx; }
+.pkg-shot-status { font-size: 22rpx; color: $p-deep-mid; line-height: 1.4; }
+.pkg-shot-ops { display: flex; align-items: center; gap: 18rpx; }
+.pkg-shot-op { font-size: 22rpx; font-weight: 700; color: $p-brand; }
+.pkg-shot-op--del { color: #b53216; }
+.ocr-note { display: block; margin-top: 14rpx; padding: 12rpx 16rpx; border-radius: 14rpx; background: #edf8f1; color: $p-deep-mid; font-size: 22rpx; font-weight: 600; line-height: 1.45; }
+.add-pkg-dashed { width: 100%; margin-top: 18rpx; min-height: 86rpx; border-radius: 20rpx; background: #f5fbf7; border: 2rpx dashed $p-brand; color: $p-brand; font-size: 28rpx; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 8rpx; }
+.add-pkg-dashed::after { border: none; }
+.add-pkg-dashed__plus { font-size: 34rpx; line-height: 1; }
+
+.urgent-card { padding: 24rpx 26rpx; }
+.urgent-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
+.urgent-row__left { display: flex; align-items: center; gap: 10rpx; }
+.urgent-row__title { font-size: 30rpx; font-weight: 800; color: $p-deep; }
+.urgent-help { width: 34rpx; height: 34rpx; border-radius: 50%; background: #e8eef0; color: $p-sub; font-size: 22rpx; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.urgent-row__right { display: flex; align-items: center; gap: 16rpx; }
+.urgent-row__fee { font-size: 28rpx; font-weight: 700; color: $p-sub; font-variant-numeric: tabular-nums; }
+.urgent-row__fee.active { color: $p-money; font-weight: 800; }
+.urgent-card__sub { display: block; margin-top: 10rpx; font-size: 22rpx; color: $p-sub; line-height: 1.45; }
+
+.coupon-card__row { border-bottom: none; padding: 6rpx 0; }
 .shot-warn { display: block; margin-top: 10rpx; padding: 12rpx 16rpx; border-radius: 14rpx; background: #fff7ed; color: #b54708; font-size: 22rpx; line-height: 1.45; }
 .extra-toggle { width: 100%; min-height: 82rpx; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 12rpx 0; margin-top: 6rpx; background: transparent; text-align: left; border: none; }
 .extra-toggle::after { border: none; }
@@ -862,7 +1011,28 @@ async function submit() {
 .auth-card { padding: 22rpx 26rpx; }
 .auth-label { display: flex; align-items: flex-start; gap: 12rpx; }
 .auth-text { font-size: 25rpx; color: $p-ink; line-height: 1.5; }
-.fee-sheet { position: fixed; left: 20rpx; right: 20rpx; bottom: calc(146rpx + env(safe-area-inset-bottom)); background: #fff; border-radius: 26rpx; padding: 26rpx 28rpx 22rpx; box-shadow: 0 18rpx 44rpx rgba(15, 23, 42, 0.16); z-index: 45; }
+
+.guide-card { padding: 28rpx 24rpx 24rpx; }
+.guide-card__head { text-align: center; margin-bottom: 22rpx; }
+.guide-card__title { display: block; font-size: 32rpx; font-weight: 800; color: #0c6b3d; }
+.guide-card__sub { display: block; margin-top: 6rpx; font-size: 23rpx; color: $p-sub; }
+.guide-list { display: flex; flex-direction: column; gap: 14rpx; }
+.guide-row { display: flex; align-items: center; gap: 18rpx; padding: 20rpx 22rpx; border-radius: 22rpx; background: linear-gradient(90deg, #dffdf1 0%, #effef8 100%); }
+.guide-row__icon { width: 72rpx; height: 72rpx; border-radius: 18rpx; background: #fff; display: flex; align-items: center; justify-content: center; flex: none; box-shadow: 0 4rpx 12rpx rgba(12, 107, 61, 0.08); }
+.guide-bag { width: 32rpx; height: 32rpx; border-radius: 8rpx; border: 4rpx solid currentColor; position: relative; box-sizing: border-box; }
+.guide-bag::before { content: ""; position: absolute; top: -10rpx; left: 50%; transform: translateX(-50%); width: 16rpx; height: 10rpx; border: 4rpx solid currentColor; border-bottom: none; border-radius: 8rpx 8rpx 0 0; box-sizing: border-box; }
+.guide-row__icon--blue { color: #2563eb; }
+.guide-row__icon--amber { color: #d97706; }
+.guide-row__icon--green { color: #0f766e; }
+.guide-row__icon--slate { color: #64748b; }
+.guide-row__info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4rpx; }
+.guide-row__name { font-size: 28rpx; font-weight: 800; color: $p-deep; }
+.guide-row__desc { font-size: 22rpx; color: $p-sub; line-height: 1.4; }
+.guide-row__price { flex: none; font-size: 25rpx; font-weight: 800; color: #0c6b3d; white-space: nowrap; }
+.guide-row__price--link { color: $p-brand; }
+.guide-card__note { display: block; margin-top: 16rpx; font-size: 21rpx; color: $p-sub; line-height: 1.5; text-align: center; }
+
+.fee-sheet { position: fixed; left: 20rpx; right: 20rpx; bottom: calc(210rpx + env(safe-area-inset-bottom)); background: #fff; border-radius: 26rpx; padding: 26rpx 28rpx 22rpx; box-shadow: 0 18rpx 44rpx rgba(15, 23, 42, 0.16); z-index: 45; }
 .fee-sheet__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16rpx; }
 .fee-sheet__title { font-size: 28rpx; font-weight: 800; color: $p-deep; }
 .fee-sheet__close { font-size: 24rpx; font-weight: 700; color: $p-sub; padding: 4rpx 8rpx; }
@@ -872,39 +1042,21 @@ async function submit() {
 .fee-sheet__val { font-size: 27rpx; font-weight: 700; color: $p-ink; font-variant-numeric: tabular-nums; }
 .fee-sheet__val.is-discount { color: $p-money; }
 .fee-sheet__total { font-size: 34rpx; font-weight: 800; color: $p-money; font-variant-numeric: tabular-nums; }
-.create-dock-price { display: flex; flex-direction: column; justify-content: center; gap: 4rpx; min-width: 240rpx; }
-.create-dock-row { display: flex; align-items: baseline; gap: 12rpx; }
-.create-dock-amt { display: flex; align-items: baseline; gap: 6rpx; }
-.create-dock-label { font-size: 22rpx; color: $p-sub; font-weight: 600; }
-.create-dock-num { font-size: 40rpx; line-height: 1.05; }
-.detail-trigger { display: inline-flex; align-items: center; gap: 4rpx; padding: 4rpx 12rpx; border-radius: 999rpx; background: #edf5ef; font-size: 22rpx; font-weight: 700; color: $p-deep; }
+
+.create-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 35; background: rgba(255, 255, 255, 0.98); backdrop-filter: blur(12px); border-top: 1px solid #e4ece6; padding: 16rpx 28rpx calc(20rpx + env(safe-area-inset-bottom)); box-shadow: 0 -10rpx 30rpx rgba(15, 23, 42, 0.08); display: flex; flex-direction: column; gap: 14rpx; }
+.create-dock__top { display: flex; align-items: baseline; justify-content: space-between; gap: 12rpx; }
+.create-dock__left { display: flex; align-items: baseline; gap: 6rpx; min-width: 0; }
+.create-dock__lbl { font-size: 26rpx; font-weight: 700; color: $p-ink; margin-right: 4rpx; }
+.create-dock__yen { font-size: 28rpx; font-weight: 800; color: #e53935; }
+.create-dock__num { font-size: 46rpx; font-weight: 800; color: #e53935; line-height: 1; font-variant-numeric: tabular-nums; }
+.detail-trigger { display: inline-flex; align-items: center; gap: 4rpx; margin-left: 10rpx; padding: 4rpx 14rpx; border-radius: 999rpx; background: #edf5ef; font-size: 22rpx; font-weight: 700; color: $p-deep; }
 .detail-trigger__arrow { font-size: 20rpx; color: $p-brand; }
-.create-dock-saved { font-size: 21rpx; color: $p-money; font-weight: 600; }
-.create-dock-placeholder { font-size: 26rpx; font-weight: 700; }
-.create-dock-retry { font-size: 24rpx; font-weight: 700; color: $p-brand; }
-.create-dock-btn { flex: 1; margin: 0; min-height: 88rpx; font-size: 29rpx; }
+.create-dock__right { display: flex; align-items: baseline; gap: 12rpx; flex: none; }
+.create-dock__saved { font-size: 22rpx; font-weight: 700; color: $p-money; }
+.create-dock__count { font-size: 25rpx; font-weight: 700; color: $p-sub; }
+.create-dock__placeholder { font-size: 25rpx; font-weight: 700; color: $p-sub; }
+.create-dock__retry { font-size: 25rpx; font-weight: 700; color: $p-brand; }
+.create-dock__submit { width: 100%; margin: 0; min-height: 92rpx; border-radius: 999rpx; font-size: 31rpx; font-weight: 800; letter-spacing: 1rpx; box-shadow: 0 10rpx 24rpx rgba(7, 136, 59, 0.24); }
 .field-invalid { background: #fff6ef; box-shadow: inset 6rpx 0 $p-money; padding-left: 14rpx; border-radius: 12rpx; }
 .field-message { color: #b53216; font-size: 23rpx; font-weight: 600; display: block; margin: 6rpx 0 12rpx; }
-.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
-.add-pkg-link { font-size: 22rpx; font-weight: 700; color: $p-brand; background: #eaf7ef; padding: 6rpx 16rpx; border-radius: 999rpx; margin-top: 20rpx; }
-.pkg-summary-note { padding: 14rpx 18rpx; border-radius: 16rpx; background: #f2f9f4; border: 1px solid #d5ecdc; font-size: 23rpx; color: $p-deep-mid; line-height: 1.45; display: flex; align-items: center; justify-content: space-between; gap: 14rpx; }
-.pkg-summary-note__reset { flex: none; font-size: 22rpx; font-weight: 700; color: $p-brand; padding: 4rpx 14rpx; border-radius: 999rpx; background: #fff; border: 1px solid #b7dec4; }
-.pkg-add-bar { margin: 12rpx 0 6rpx; }
-.pkg-add-btn { width: 100%; min-height: 70rpx; line-height: 70rpx; border-radius: 16rpx; background: #f2f9f4; border: 2rpx dashed #95d3ab; color: $p-brand; font-size: 24rpx; font-weight: 700; padding: 0 20rpx; }
-.pkg-add-btn::after { border: none; }
-.pkg-list { display: flex; flex-direction: column; gap: 14rpx; margin: 6rpx 0 16rpx; }
-.pkg-list__head { display: flex; align-items: baseline; justify-content: space-between; gap: 10rpx; }
-.pkg-list__title { font-size: 26rpx; font-weight: 800; color: $p-deep; }
-.pkg-list__sub { font-size: 21rpx; color: $p-sub; }
-.pkg-item { padding: 16rpx 18rpx 8rpx; border-radius: 18rpx; background: #f8fbf9; border: 1px solid #dfeae2; }
-.pkg-item__top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12rpx; }
-.pkg-item__index { font-size: 25rpx; font-weight: 800; color: $p-deep; }
-.pkg-item__right { display: flex; align-items: center; gap: 16rpx; }
-.pkg-item__fee { font-size: 25rpx; font-weight: 800; color: $p-money; font-variant-numeric: tabular-nums; }
-.pkg-item__del { font-size: 23rpx; font-weight: 700; color: #b53216; padding: 4rpx 12rpx; border-radius: 999rpx; background: #fff0ed; }
-.pkg-size-pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10rpx; margin-bottom: 8rpx; }
-.pkg-size-pill { padding: 12rpx 8rpx; border-radius: 14rpx; background: #fff; border: 2rpx solid #e0e9e3; display: flex; flex-direction: column; align-items: center; gap: 2rpx; font-size: 24rpx; font-weight: 700; color: $p-ink; }
-.pkg-size-pill.active { background: #eaf7ef; border-color: $p-brand; color: $p-deep; }
-.pkg-size-pill__p { font-size: 20rpx; font-weight: 700; color: $p-money; }
-.pkg-item__code-row { border-bottom: none; padding: 10rpx 0; }
 </style>

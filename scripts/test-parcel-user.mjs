@@ -280,10 +280,10 @@ test("按显示顺序定位第一个漏项，折叠区有错会展开，楼下�
     assert.ok(p.messageFor(field));
   }
   await check("stationId");
-  await check("size", { stationId: "s" });
-  await check("buildingId", { size: "small" });
+  await check("buildingId", { stationId: "s" });
   await check("mode", { buildingId: "b" });
-  await check("pickupCode", { mode: "room" });
+  await check("size", { mode: "room" });
+  await check("pickupCode", { size: "small" });
   await check("contactName", { pickupCode: "A" });
   await check("contactPhone", { contactName: "收货人" });
   await check("floor", { contactPhone: "13000000000" });
@@ -953,4 +953,75 @@ test("下单页支持最多 10 个取件码独立选规格按件计费，详情�
     JSON.parse(JSON.stringify(d.pickupProofButtons.value.map((b) => b.label))),
     ["取件全景图", "面单 #1", "面单 #2"],
   );
+});
+
+test("加急开关透传报价与下单、每件可独立传截图，大厅支持全部/待接单/已接单三态切换", async () => {
+  const quotes = [];
+  const created = [];
+  const p = page(
+    "create",
+    "form,onUrgentChange,addPackage,setPackageSize,onPackageCodeInput,pickPackageShot,submit",
+    {
+      ...initial,
+      entry: async () => ({
+        ...entry,
+        service: { ...entry.service, urgentFee: 200 },
+      }),
+      quote: async (q) => {
+        quotes.push(JSON.parse(JSON.stringify(q)));
+        return { fee: 600, urgent: !!q.urgent, urgentFee: q.urgent ? 200 : 0, discount: 0, payable: q.urgent ? 800 : 600 };
+      },
+      create: async (payload) => {
+        created.push(JSON.parse(JSON.stringify(payload)));
+        return { id: "u-1", status: "waiting" };
+      },
+    },
+    {
+      "./media": {
+        choosePhoto: async () => "/tmp/pkg1.jpg",
+        uploadParcelPhoto: async (_oid, path) => `id:${path}`,
+        ocrPickupPhoto: async () => ({ available: true, pickupCode: "8-2-901", pickupCodes: ["8-2-901"], phoneTail: "", phone: "" }),
+      },
+    },
+  );
+  p.onLoad({});
+  await tick();
+  Object.assign(p.form, {
+    buildingId: "b",
+    mode: "downstairs",
+    size: "small",
+    contactName: "陈同学",
+    contactPhone: "13900139002",
+    authorized: true,
+  });
+  p.onUrgentChange({ detail: { value: true } });
+  await p.pickPackageShot(0);
+  await nextTick();
+  await tick();
+  assert.equal(p.form.pickupCode, "8-2-901");
+  assert.equal(quotes.at(-1).urgent, true);
+  await p.submit();
+  assert.equal(created.length, 1);
+  assert.equal(created[0].urgent, true);
+  assert.equal(created[0].quotedUrgentFee, 200);
+  assert.equal(created[0].items[0].screenshotId, "id:/tmp/pkg1.jpg");
+
+  // 大厅三态切换：默认 all，切到 waiting / accepted 透传 tab 参数
+  const hallCalls = [];
+  const h = page("hall", "refresh,changeTab,statusTab,waitingCount,acceptedCount", {
+    entry: async () => entry,
+    hall: async (_page, filter) => {
+      hallCalls.push({ ...filter });
+      return { list: [], total: 0, waitingCount: 3, acceptedCount: 5 };
+    },
+  });
+  await h.refresh();
+  assert.equal(h.statusTab.value, "all");
+  assert.equal(hallCalls.at(-1).tab, "all");
+  assert.equal(h.waitingCount.value, 3);
+  assert.equal(h.acceptedCount.value, 5);
+  await h.changeTab("waiting");
+  assert.equal(hallCalls.at(-1).tab, "waiting");
+  await h.changeTab("accepted");
+  assert.equal(hallCalls.at(-1).tab, "accepted");
 });

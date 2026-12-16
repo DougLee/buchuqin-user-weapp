@@ -106,6 +106,18 @@ const screenshotProofButtons = computed(() => {
     label: list.length > 1 ? `取件截图 #${idx + 1}` : "取件截图",
   }));
 });
+const topScreenshotProofButtons = computed(() => {
+  const o = order.value;
+  if (!o) return [] as Array<{ id: string; label: string }>;
+  if (!hasMultiPackages.value) return screenshotProofButtons.value;
+  const bound = new Set((o.packages || []).map((p) => p.screenshotId).filter((x): x is string => !!x));
+  return screenshotProofButtons.value.filter((b) => !bound.has(b.id));
+});
+const buyerPayable = computed(() => {
+  const o = order.value;
+  if (!o) return 0;
+  return Math.max(0, o.fee - o.discount) + (o.tip || 0);
+});
 const settlementText = computed(() => {
   const o = order.value;
   if (!o || !isRunner.value) return "";
@@ -243,6 +255,7 @@ const canReadPhoto = (r: ParcelOrder | undefined, photo: string) =>
   !!r &&
   ([r.pickupScreenshot, r.pickupPhoto, r.deliveryPhoto].includes(photo) ||
     !!r.pickupScreenshots?.includes(photo) ||
+    !!r.packages?.some((p) => p.screenshotId === photo) ||
     !!r.pickupPhotos?.some((p) => p.photoId === photo));
 
 function reload(showSpinner = false) {
@@ -348,11 +361,43 @@ async function pay() {
   });
 }
 
-onShareAppMessage(() => ({
-  title: "校园跑腿服务",
-  imageUrl: "/static/logo.png",
-  path: order.value?.status === "waiting" ? "/pages/parcel/detail?id=" + encodeURIComponent(id) : "/pages/parcel/hall",
-}));
+async function openPackageScreenshot(photoId: string) {
+  if (!visible || !current.value || !canReadPhoto(order.value, photoId)) return;
+  try {
+    const path = await downloadPhoto(id, photoId);
+    if (visible && current.value) previewLocal(path);
+  } catch {
+    if (visible) toast("截图当前不可查看");
+  }
+}
+
+onShareAppMessage(() => {
+  const o = order.value;
+  const campusId = session.user?.campusId;
+  const qs = campusId ? `&campus=${encodeURIComponent(campusId)}` : "";
+  if (o) {
+    const route = `${o.stationName} → ${o.buildingName}`;
+    const urgentTag = o.urgent || (o.tip || 0) > 0 ? "【加急】" : "";
+    const countTag = (o.packageCount ?? 1) > 1 ? `共${o.packageCount}件` : sizeLabels[o.size];
+    const title =
+      o.status === "waiting"
+        ? `${urgentTag}跑腿代拿：${route}（${countTag}）· 接单收益 ¥${money(o.reward)}`
+        : `校园跑腿订单：${route}（${countTag}）`;
+    return {
+      title,
+      imageUrl: "/static/logo.png",
+      path:
+        o.status === "waiting"
+          ? `/pages/parcel/detail?id=${encodeURIComponent(id)}${qs}`
+          : `/pages/parcel/hall${campusId ? `?campus=${encodeURIComponent(campusId)}` : ""}`,
+    };
+  }
+  return {
+    title: "校园跑腿服务 · 顺手带一件，轻松赚零花",
+    imageUrl: "/static/logo.png",
+    path: "/pages/parcel/hall",
+  };
+});
 
 async function useShot(stage: "pickup" | "deliver", photo: string) {
   if (!has(stage) || busy.value) return;
@@ -516,7 +561,15 @@ async function verify() {
   <view class="page parcel-page parcel-page--hero">
     <view v-if="loading && !current" class="parcel-body" style="padding-top: 40rpx"><view class="parcel-card parcel-empty"><text class="parcel-sub">正在核对订单…</text></view></view>
     <view v-if="failed" class="parcel-body" style="padding-top: 40rpx">
-      <view class="parcel-card parcel-empty" @tap="reload(true)"><view class="parcel-empty__badge">!</view><text class="parcel-empty__title">无法取得最新订单</text><text class="parcel-sub">点击重试</text></view>
+      <view class="parcel-card parcel-empty">
+        <view class="parcel-empty__badge">!</view>
+        <text class="parcel-empty__title">该跑腿订单暂不可查看</text>
+        <text class="parcel-sub">可能已被其他同学抢走、已关闭或网络异常</text>
+        <view class="parcel-actions" style="margin-top: 20rpx; width: 100%">
+          <button class="parcel-secondary" @tap="reload(true)">点击重试</button>
+          <button class="primary-btn" @tap="visit('hall')">去抢单大厅</button>
+        </view>
+      </view>
     </view>
 
     <view v-if="order" v-show="current && !failed">
@@ -582,20 +635,15 @@ async function verify() {
             <view class="step-task__box">
               <text class="step-task__sub">取件地点</text>
               <text class="step-task__place">{{ order.stationName }}</text>
-              <template v-if="hasMultiPackages">
-                <view v-for="(pkg, idx) in order.packages" :key="idx" class="step-task__code-row">
-                  <text class="step-task__code-label">包裹 #{{ idx + 1 }} · {{ sizeLabels[pkg.size] }}</text>
-                  <text class="step-task__code">{{ pkg.code || "见截图" }}</text>
-                </view>
-              </template>
+              <text v-if="hasMultiPackages" class="step-task__meta">共 {{ order.packages?.length }} 件包裹，请按下方逐件核对取件码并拍照</text>
               <view v-else v-for="pf in displayPickupFields" :key="pf.key" class="step-task__code-row">
                 <text class="step-task__code-label">{{ pf.label }}</text>
                 <text class="step-task__code">{{ pf.value }}</text>
               </view>
               <text v-if="order.pickupName || order.pickupPhone" class="step-task__meta">预留：{{ order.pickupName }} {{ order.pickupPhone }}</text>
-              <view v-if="screenshotProofButtons.length" class="step-task__shots">
+              <view v-if="topScreenshotProofButtons.length" class="step-task__shots">
                 <button
-                  v-for="sBtn in screenshotProofButtons"
+                  v-for="sBtn in topScreenshotProofButtons"
                   :key="sBtn.id"
                   class="step-task__mini-btn"
                   :class="{ 'proof-btn--active': activePhotoId === sBtn.id }"
@@ -604,7 +652,7 @@ async function verify() {
                   查看{{ sBtn.label }}
                 </button>
               </view>
-              <view v-if="shownPhoto && screenshotProofButtons.some((b) => b.id === activePhotoId)" class="proof-box" @tap="previewLocal(shownPhoto)">
+              <view v-if="shownPhoto && topScreenshotProofButtons.some((b) => b.id === activePhotoId)" class="proof-box" @tap="previewLocal(shownPhoto)">
                 <image class="proof" mode="aspectFit" :src="shownPhoto" />
                 <text class="proof-hint">点击图片可全屏放大查看</text>
               </view>
@@ -619,6 +667,7 @@ async function verify() {
               :disabled="busy || !current"
               @ready="useShot('pickup', $event)"
               @ready-multi="usePickupPhotos($event)"
+              @view-screenshot="openPackageScreenshot($event)"
               @exception="openReport"
             />
           </template>
@@ -728,12 +777,16 @@ async function verify() {
           </template>
           <view v-if="isRunner && !isRunnerActive && order.contactMask" class="parcel-row"><text class="p-label">收货同学</text><text class="p-val">{{ order.contactMask }}（已隐私保护）</text></view>
           <template v-if="isBuyer">
-            <view class="parcel-row"><text class="p-label">原服务费</text><text class="p-val">¥{{ money(order.fee) }}</text></view>
+            <view class="parcel-row"><text class="p-label">基础服务费</text><text class="p-val">¥{{ money(order.fee) }}</text></view>
+            <view v-if="(order.tip || 0) > 0" class="parcel-row"><text class="p-label">加急配送费</text><text class="p-val">+¥{{ money(order.tip) }}</text></view>
             <view v-if="order.discount" class="parcel-row"><text class="p-label">跑腿券抵扣</text><text class="p-money">−¥{{ money(order.discount) }}</text></view>
-            <view class="parcel-row"><text class="p-label">{{ order.status === "pending_payment" ? "应付服务费" : "实付服务费" }}</text><text class="p-money" style="font-size: 32rpx">¥{{ money(order.fee - order.discount) }}</text></view>
+            <view class="parcel-row"><text class="p-label">{{ order.status === "pending_payment" ? "应付金额" : "实付金额" }}</text><text class="p-money" style="font-size: 32rpx">¥{{ money(buyerPayable) }}</text></view>
           </template>
           <template v-if="isRunner">
-            <view class="parcel-row"><text class="p-label">订单报酬</text><text class="p-money" style="font-size: 34rpx">¥{{ money(order.reward) }}</text></view>
+            <view class="parcel-row">
+              <text class="p-label">本单接单收益</text>
+              <text class="p-money" style="font-size: 34rpx">¥{{ money(order.reward) }}{{ (order.tip || 0) > 0 ? `（含加急 ¥${money(order.tip)}）` : "" }}</text>
+            </view>
             <view v-if="settlementText" class="parcel-row"><text class="p-label">结算状态</text><text class="p-val">{{ settlementText }}</text></view>
           </template>
           <view v-if="isRunnerActive && order.pickupCode && order.status !== 'accepted'" class="parcel-row"><text class="p-label">原取件码</text><text class="p-val">{{ order.pickupCode }}</text></view>
@@ -799,6 +852,7 @@ async function verify() {
             <button v-if="has('report')" class="parcel-chip" @tap="openReport">{{ order.status === "completed" ? "申请售后" : "反馈问题" }}</button>
             <button v-if="isBuyer || isRunner" class="parcel-chip" @tap="contactService">校区电话</button>
             <button v-if="isBuyer || isRunner" class="parcel-chip parcel-chip--wx" @tap="openCampusWechat">校区微信</button>
+            <button class="parcel-chip parcel-chip--wx" open-type="share">分享订单</button>
             <button v-if="canOrderAgain && order.status !== 'waiting'" class="parcel-secondary" @tap="orderAgain">再下一单</button>
             <button v-if="has('requeue')" class="parcel-secondary" :disabled="busy" @tap="confirmAction('requeue', '强制退回抢单大厅？', '退回后原接单人将不再履约，本单会重新开放给其他跑腿员抢单，无需重新付款。')">强制退回大厅</button>
             <button v-if="has('cancel')" class="parcel-danger" :disabled="busy" @tap="confirmAction('cancel', '取消这笔订单？', isPickupOverdueForBuyer ? '因接单人超时未取件，取消后已付金额将立即原路退回，有效跑腿券自动退回。' : order.status === 'accepted' ? '接单 3 分钟内可免费取消，已付金额将立即原路退回，有效跑腿券自动退回。' : '已付金额将立即原路退回，有效跑腿券自动退回。')">{{ isPickupOverdueForBuyer ? "超时取消并退款" : order.status === "accepted" ? "取消订单（3分钟内）" : "取消订单" }}</button>

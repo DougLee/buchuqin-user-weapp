@@ -44,6 +44,9 @@ function switchRole(nextRole: ParcelRole) {
   });
   void refresh();
 }
+function openEarnings() {
+  uni.redirectTo({ url: "/pages/parcel/earnings" });
+}
 async function next() {
   if (more.value) return;
   const n = ++serial;
@@ -79,7 +82,13 @@ async function next() {
         :class="{ active: role === 'buyer' }"
         @tap="switchRole('buyer')"
       >
-        我发布的单
+        我发布的
+      </button>
+      <button
+        class="p-segment__item"
+        @tap="openEarnings"
+      >
+        我的收益
       </button>
     </view>
     <view v-if="failed" class="parcel-card parcel-empty" @tap="refresh">
@@ -116,7 +125,7 @@ async function next() {
       </button>
     </template>
     <ParcelDock
-      active="tasks"
+      active="mine"
       :badge="role === 'runner' ? items.filter(activeOrder).length : undefined"
     />
   </view>

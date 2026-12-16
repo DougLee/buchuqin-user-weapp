@@ -2,16 +2,36 @@
 import OrderSupportGroup from "../../components/OrderSupportGroup.vue";
 import { businessDate, businessTime } from "../../utils/businessDisplay";
 import { computed, onUnmounted, ref } from "vue";
-import { onLoad, onShow } from "@dcloudio/uni-app";
+import { onLoad, onShareAppMessage, onShow } from "@dcloudio/uni-app";
 import { api } from "../../api";
 import { useCartStore } from "../../stores/cart";
+import { useSessionStore } from "../../stores/session";
 import { isRetryable } from "../../api/request";
 import { fenToYuan } from "../../utils/money";
 import { preloadPayTemplates, startPayFlow } from "../../utils/payment";
 import ServiceSheet from "../../components/ServiceSheet.vue";
 import type { Order } from "../../types";
-import { setupDefaultShare } from "../../utils/share";
-setupDefaultShare();
+const session = useSessionStore();
+onShareAppMessage(() => {
+  const o = order.value;
+  const campusId = session.user?.campusId || "";
+  const qs = campusId ? `&campus=${encodeURIComponent(campusId)}` : "";
+  if (o) {
+    const first = o.items?.[0]?.product?.name || "精选零食";
+    const qty = o.items?.reduce((s, it) => s + (it.quantity || 1), 0) || 1;
+    const img = o.items?.[0]?.product?.image ? api.toAbsoluteUrl(o.items[0].product.image) : "/static/logo.png";
+    return {
+      title: `我在零食超市点了 ${first}${qty > 1 ? `等 ${qty} 件` : ""}，一起来拼单！`,
+      imageUrl: img,
+      path: `/pages/orders/shared?type=day&id=${encodeURIComponent(o.id)}${qs}`,
+    };
+  }
+  return {
+    title: "零食超市订单分享",
+    imageUrl: "/static/logo.png",
+    path: "/pages/index/index",
+  };
+});
 /** IKRSJ3 #115：delivered 态显示 48h 自动确认倒计时（分钟粒度，30s 刷新） */
 const nowTick = ref(Date.now());
 const autoTimer = setInterval(() => (nowTick.value = Date.now()), 30_000);
@@ -405,6 +425,8 @@ function backHome() {
           ><view class="svc-icon svc-icon--shield" /><text>申请售后</text></button
         ><button class="svc-btn" @tap="serviceOpen = true"
           ><view class="svc-icon svc-icon--chat" /><text>联系客服</text></button
+        ><button class="svc-btn" open-type="share"
+          ><text>分享订单</text></button
         ></view
       ></view
     ></view

@@ -16,6 +16,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: "ready", id: string): void;
   (e: "readyMulti", photos: PickupPhotoItem[]): void;
+  (e: "viewScreenshot", photoId: string): void;
   (e: "exception"): void;
 }>();
 
@@ -25,6 +26,7 @@ interface SlotSpec {
   packageIndex?: number;
   code?: string;
   sizeLabel?: string;
+  screenshotId?: string;
   title: string;
   tip: string;
 }
@@ -41,6 +43,7 @@ const pickupSlots = computed<SlotSpec[]>(() => [
     packageIndex: idx,
     code: pkg.code || "",
     sizeLabel: sizeLabels[pkg.size] || "",
+    screenshotId: pkg.screenshotId || "",
     title: pkgList.value.length > 1 ? `${idx + 1}. 包裹 #${idx + 1} 面单照（必拍）` : "1. 快递面单照（必拍）",
     tip: pkg.code
       ? "找到该件后对准面单近拍，拍清取件码/单号即可打勾核对"
@@ -220,9 +223,10 @@ async function usePhoto() {
               {{ slotLocals[slot.key] ? "✓ 已核对" : nextPendingSlotKey === slot.key ? "待拍这张" : "待拍摄" }}
             </text>
           </view>
-          <view v-if="slot.kind === 'waybill' && (slot.code || slot.sizeLabel)" class="slot-pkg-bar">
+          <view v-if="slot.kind === 'waybill' && (slot.code || slot.sizeLabel || slot.screenshotId)" class="slot-pkg-bar">
             <text v-if="slot.sizeLabel" class="slot-pkg-bar__size">{{ slot.sizeLabel }}</text>
             <text v-if="slot.code" class="slot-pkg-bar__code">取件码 {{ slot.code }}</text>
+            <text v-if="slot.screenshotId" class="slot-pkg-bar__shot" @tap.stop="emit('viewScreenshot', slot.screenshotId)">查看本件截图</text>
           </view>
           <text class="slot-card__tip">{{ slot.tip }}</text>
 
@@ -335,7 +339,8 @@ async function usePhoto() {
 .slot-card__status.is-done { color: $p-brand; background: #e6f7ec; }
 .slot-pkg-bar { margin-top: 10rpx; padding: 10rpx 14rpx; border-radius: 12rpx; background: #f2f9f4; border: 1px dashed #a7d9b8; display: flex; align-items: center; gap: 12rpx; flex-wrap: wrap; }
 .slot-pkg-bar__size { font-size: 21rpx; font-weight: 700; color: $p-brand; background: #fff; padding: 3rpx 12rpx; border-radius: 999rpx; }
-.slot-pkg-bar__code { font-size: 28rpx; font-weight: 800; color: $p-deep; letter-spacing: 2rpx; font-variant-numeric: tabular-nums; }
+.slot-pkg-bar__code { font-size: 28rpx; font-weight: 800; color: $p-deep; letter-spacing: 2rpx; font-variant-numeric: tabular-nums; flex: 1; }
+.slot-pkg-bar__shot { font-size: 21rpx; font-weight: 700; color: $p-brand; background: #fff; border: 1px solid #b8e0c7; padding: 4rpx 14rpx; border-radius: 999rpx; }
 .slot-card__tip { display: block; margin-top: 6rpx; font-size: 22rpx; color: $p-sub; line-height: 1.4; }
 .slot-empty { margin-top: 14rpx; display: flex; align-items: center; gap: 16rpx; padding: 16rpx; border-radius: 16rpx; background: #f5f9f6; border: 2rpx dashed #b7d9c3; }
 .cam-diagram { position: relative; flex: 1; min-height: 132rpx; padding: 16rpx 18rpx; border-radius: 14rpx; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8rpx; box-sizing: border-box; }

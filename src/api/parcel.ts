@@ -46,12 +46,14 @@ export interface Entry {
     stations: ParcelStation[];
     buildings: ParcelBuilding[];
     prices: Record<ParcelSize, Record<ParcelMode, number>>;
+    urgentFee?: number;
   };
 }
 export interface ParcelPackageItem {
   code: string;
   size: ParcelSize;
   fee?: number;
+  screenshotId?: string;
 }
 export interface PickupPhotoItem {
   kind: "waybill" | "overview";
@@ -64,11 +66,14 @@ export interface QuoteInput {
   buildingId: string;
   size: ParcelSize;
   mode: ParcelMode;
-  items?: Array<{ size: ParcelSize; code?: string }>;
+  urgent?: boolean;
+  items?: Array<{ size: ParcelSize; code?: string; screenshotId?: string }>;
   couponId?: string;
 }
 export interface ParcelQuote {
   fee: number;
+  urgent?: boolean;
+  urgentFee?: number;
   discount: number;
   payable: number;
   packageCount?: number;
@@ -88,6 +93,9 @@ export interface ParcelOrder {
   fee: number;
   discount: number;
   tip: number;
+  urgent?: boolean;
+  urgentFee?: number;
+  taken?: boolean;
   reward: number;
   pickupCode?: string;
   pickupFields?: Array<{ key: string; label: string; value: string }>;
@@ -188,6 +196,8 @@ export interface ParcelEarningBill {
 export interface Page<T> {
   list: T[];
   total: number;
+  waitingCount?: number;
+  acceptedCount?: number;
   userBuildingId?: string | null;
   userBuildingName?: string;
 }

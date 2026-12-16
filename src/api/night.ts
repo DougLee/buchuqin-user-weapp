@@ -49,6 +49,23 @@ export const nightApi = {
     request<{ items: NightOrder[]; total: number; page: number; pageSize: number }>(`/night/orders?status=${encodeURIComponent(status)}&page=${page}&pageSize=20`),
   /** 夜宵订单详情 */
   order: (id: string) => request<NightOrder>(`/night/orders/${id}`),
+  /** 夜宵订单脱敏分享卡片详情 */
+  sharedOrder: (id: string) =>
+    request<{
+      type: "day" | "night";
+      id: string;
+      orderNo: string;
+      campusId: string;
+      campusName: string;
+      storeId?: string;
+      storeName: string;
+      status: string;
+      statusText: string;
+      totalQuantity: number;
+      payableAmount: number;
+      createdAt: string;
+      items: Array<{ productId: string; name: string; image: string; subtitle?: string; price: number; quantity: number }>;
+    }>(`/night/orders/${encodeURIComponent(id)}/share`),
   /** 取消订单（未接单；已支付走原路退款） */
   cancelOrder: (id: string, reason?: string) =>
     request<NightOrder>(`/night/orders/${id}/cancel`, {

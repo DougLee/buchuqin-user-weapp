@@ -14,6 +14,9 @@ const pending = ref<ParcelOrder>();
 const station = ref("");
 const building = ref("");
 const mode = ref("");
+const statusTab = ref<"all" | "waiting" | "accepted">("all");
+const waitingCount = ref(0);
+const acceptedCount = ref(0);
 const page = ref(1);
 const total = ref(0);
 const busy = ref(false);
@@ -62,7 +65,7 @@ async function list(kind: "refresh" | "poll" | "append" = "refresh") {
   if (!visible || (kind !== "refresh" && more.value)) return;
   const ticket = ++listRevision;
   const current = () => visible && ticket === listRevision;
-  const filters = { stationId: station.value, buildingId: building.value, mode: mode.value };
+  const filters = { stationId: station.value, buildingId: building.value, mode: mode.value, tab: statusTab.value };
   const read = (n: number, pageSize: number) => parcelApi.hall(n, filters, { pageSize, silent: kind === "poll" });
   more.value = true;
   try {
@@ -98,6 +101,12 @@ async function list(kind: "refresh" | "poll" | "append" = "refresh") {
     if (kind === "poll" && scrollTop > TOP_THRESHOLD) { updatesAvailable.value = true; return; }
     rows.value = unique(items.slice(0, wanted));
     total.value = result.total;
+    if (typeof result.waitingCount === "number") waitingCount.value = result.waitingCount;
+    else if (statusTab.value === "waiting") waitingCount.value = result.total;
+    else waitingCount.value = rows.value.filter((o) => !o.taken).length;
+    if (typeof result.acceptedCount === "number") acceptedCount.value = result.acceptedCount;
+    else if (statusTab.value === "accepted") acceptedCount.value = result.total;
+    else acceptedCount.value = rows.value.filter((o) => !!o.taken).length;
     if ("userBuildingId" in result) userBuildingId.value = result.userBuildingId ?? null;
     page.value = Math.max(1, Math.min(page.value, Math.ceil(result.total / PAGE_SIZE)));
     updatesAvailable.value = false;
@@ -171,12 +180,15 @@ onPageScroll((e) => { scrollTop = e.scrollTop; });
 onPullDownRefresh(async () => { try { await refresh(); } finally { uni.stopPullDownRefresh(); } });
 
 const openAddress = () => uni.navigateTo({ url: "/pages/address/index" });
-const openMyPublished = () => visit("orders", "role=buyer");
 const seeUpdates = () => { uni.pageScrollTo({ scrollTop: 0, duration: 0 }); scrollTop = 0; void list(); };
-const openCreate = () => {
-  if (!entry.value?.enabled || !entry.value?.open) { toast("当前暂未开放新单"); return; }
-  visit("create");
-};
+const takenStatusText = (status: ParcelOrder["status"]) =>
+  status === "completed" ? "已完成" : status === "delivered" ? "已送达" : status === "delivering" ? "配送中" : "已被抢";
+async function changeTab(nextTab: "all" | "waiting" | "accepted") {
+  if (statusTab.value === nextTab) return;
+  statusTab.value = nextTab;
+  page.value = 1; total.value = 0; rows.value = []; hasList.value = updatesAvailable.value = failed.value = false;
+  await list();
+}
 
 onShareAppMessage(() => {
   const campusId = session.user?.campusId;
@@ -203,6 +215,7 @@ watch(
     entry.value = pending.value = lastAccepted.value = undefined;
     userBuildingId.value = undefined;
     station.value = building.value = mode.value = focusId = notice.value = "";
+    statusTab.value = "all"; waitingCount.value = acceptedCount.value = 0;
     rows.value = []; page.value = 1; total.value = scrollTop = 0; loading.value = true;
     if (visible) { uni.pageScrollTo({ scrollTop: 0, duration: 0 }); if (owner) void refresh(); }
   },
@@ -260,6 +273,10 @@ async function phone(e: { detail: { code?: string } }) {
 
 async function openAcceptSheet(order: ParcelOrder) {
   if (!entry.value || busy.value) return;
+  if (order.taken) {
+    toast("该订单已被其他同学接单啦");
+    return;
+  }
   if (order.canAccept === false) {
     const goSet = await ask(
       "仅同楼栋同学可接",
@@ -313,25 +330,38 @@ async function accept(order: ParcelOrder) {
       <view class="p-hero__glow" />
       <view class="p-hero__top">
         <view>
-          <text class="p-hero__title">{{ total > 0 ? `${total} 单待抢` : "抢单大厅" }}</text>
-          <text class="p-hero__sub">{{ entry && (!entry.enabled || !entry.open) ? "已接订单可继续完成交付与核验" : "回寝室顺手带一件，同学互助赚零花" }}</text>
+          <text class="p-hero__title">抢单大厅</text>
+          <text class="p-hero__sub">
+            {{
+              entry && (!entry.enabled || !entry.open)
+                ? "已接订单可继续完成交付与核验"
+                : waitingCount > 0
+                  ? `当前 ${waitingCount} 单待抢 · 回寝室顺手带一件，同学互助赚零花`
+                  : "回寝室顺手带一件，同学互助赚零花"
+            }}
+          </text>
         </view>
-        <view class="hall-hero-actions">
-          <view class="hall-hero-subbtn" @tap="openMyPublished"><text>我发布的</text></view>
-        </view>
-      </view>
-      <view class="hall-publish-wrap">
-        <button class="primary-btn hall-publish-btn" :class="{ 'hall-publish-btn--off': entry && (!entry.enabled || !entry.open) }" @tap="openCreate">
-          <text class="hall-publish-btn__plus">+</text>
-          <text>发布跑腿代拿</text>
-        </button>
       </view>
     </view>
 
     <view class="parcel-body p-hero-overlap">
       <view v-if="failed && !hasList" class="parcel-card parcel-empty" @tap="refresh()"><view class="parcel-empty__badge">!</view><text class="parcel-empty__title">大厅暂时无法加载</text><text class="parcel-sub">请检查网络后点击重试</text></view>
-      <view v-else-if="loading" class="parcel-card parcel-empty"><text class="parcel-sub">正在加载可接订单…</text></view>
+      <view v-else-if="loading" class="parcel-card parcel-empty"><text class="parcel-sub">正在加载订单…</text></view>
       <template v-else-if="entry">
+        <view class="hall-status-tabs">
+          <view class="hall-status-tab" :class="{ active: statusTab === 'all' }" @tap="changeTab('all')">
+            <text>全部订单</text>
+          </view>
+          <view class="hall-status-tab" :class="{ active: statusTab === 'waiting' }" @tap="changeTab('waiting')">
+            <text>待接单</text>
+            <text v-if="waitingCount > 0" class="hall-status-tab__num">{{ waitingCount }}</text>
+          </view>
+          <view class="hall-status-tab" :class="{ active: statusTab === 'accepted' }" @tap="changeTab('accepted')">
+            <text>已接单</text>
+            <text v-if="acceptedCount > 0" class="hall-status-tab__num hall-status-tab__num--muted">{{ acceptedCount }}</text>
+          </view>
+        </view>
+
         <view class="hall-filter-bar">
           <picker class="hall-filter-item" :range="allStations" :value="stationIndex" range-key="name" @change="changeFilter('station', allStations[Number($event.detail.value)]!.id)">
             <view class="hall-filter-pill" :class="{ active: !!station }"><text class="hall-filter-text">{{ selected(allStations, station) }}</text><text class="hall-filter-caret">▾</text></view>
@@ -360,13 +390,14 @@ async function accept(order: ParcelOrder) {
 
         <view v-if="notice" class="hall-notice"><text>{{ notice }}</text></view>
 
-        <view v-for="o in rows" :key="o.id" class="p-ticket" :class="{ 'p-ticket--locked': o.canAccept === false }">
+        <view v-for="o in rows" :key="o.id" class="p-ticket" :class="{ 'p-ticket--locked': o.canAccept === false && !o.taken, 'p-ticket--taken': !!o.taken }">
           <view class="p-ticket__main">
             <view class="p-route">
               <view class="p-stop"><view class="p-stop__dot p-stop__dot--pick" /><text class="p-stop__name p-stop__name--origin">{{ o.stationName }}</text></view>
               <view class="p-stop"><view class="p-stop__dot p-stop__dot--drop" /><text class="p-stop__name">{{ o.buildingName }}</text></view>
             </view>
             <view class="p-tags">
+              <text v-if="o.urgent || o.tip > 0" class="p-tag p-tag--urgent">加急</text>
               <text class="p-tag p-tag--accent">
                 {{
                   (o.packageCount ?? 1) > 1
@@ -375,21 +406,25 @@ async function accept(order: ParcelOrder) {
                 }}
               </text>
               <text class="p-tag" :class="{ 'p-tag--room': o.mode === 'room' }">{{ modeLabels[o.mode] }}</text>
-              <text v-if="o.canAccept === false" class="p-tag">仅本栋可接</text>
+              <text v-if="o.taken" class="p-tag p-tag--taken">{{ takenStatusText(o.status) }}</text>
+              <text v-else-if="o.canAccept === false" class="p-tag">仅本栋可接</text>
             </view>
-            <text class="p-meta">取件截止 {{ timeText(o.pickupBy) }}</text>
+            <text class="p-meta">
+              {{ o.taken ? (o.acceptedAt ? `接单于 ${timeText(o.acceptedAt)}` : "已有同学接单") : `取件截止 ${timeText(o.pickupBy)}` }}
+            </text>
           </view>
           <view class="p-ticket__cut" />
           <view class="p-ticket__stub">
-            <text class="p-ticket__amt-lbl">跑腿收益</text>
-            <text class="p-ticket__amt">¥{{ money(o.reward) }}</text>
+            <text class="p-ticket__amt-lbl">本单接单收益</text>
+            <text class="p-ticket__amt" :class="{ 'p-ticket__amt--taken': !!o.taken }">¥{{ money(o.reward) }}</text>
+            <text v-if="(o.tip || 0) > 0 && !o.taken" class="p-ticket__urgent-tip">含加急 ¥{{ money(o.tip) }}</text>
             <button
               class="p-ticket__cta"
-              :class="{ 'is-selected': pending?.id === o.id, 'p-ticket__cta--locked': o.canAccept === false }"
-              :disabled="busy"
+              :class="{ 'is-selected': pending?.id === o.id, 'p-ticket__cta--locked': o.canAccept === false || !!o.taken }"
+              :disabled="busy || !!o.taken"
               @tap="openAcceptSheet(o)"
             >
-              {{ o.canAccept === false ? "仅本栋可接" : pending?.id === o.id ? "已选" : "立即抢单" }}
+              {{ o.taken ? "已被抢" : o.canAccept === false ? "仅本栋可接" : pending?.id === o.id ? "已选" : "立即抢单" }}
             </button>
           </view>
         </view>
@@ -402,9 +437,9 @@ async function accept(order: ParcelOrder) {
         </view>
         <view v-else-if="!rows.length" class="parcel-card parcel-empty">
           <view class="parcel-empty__badge">单</view>
-          <text class="parcel-empty__title">暂时没有可接的订单</text>
+          <text class="parcel-empty__title">{{ statusTab === "accepted" ? "暂无近期已接订单" : "暂时没有可接的订单" }}</text>
+          <text class="parcel-sub">点击下方「发布跑腿」即可发布新单</text>
           <view class="hall-empty-ops">
-            <button class="primary-btn" @tap="openCreate">发布跑腿单</button>
             <button class="parcel-secondary" :disabled="more" @tap="list()">刷新</button>
           </view>
         </view>
@@ -414,7 +449,7 @@ async function accept(order: ParcelOrder) {
     </view>
 
     <button v-if="updatesAvailable" class="hall-updates" @tap="seeUpdates">↑ 有新订单更新，回顶部查看</button>
-    <ParcelDock v-if="entry" active="hall" />
+    <ParcelDock v-if="entry" active="hall" :can-publish="entry.enabled && entry.open" />
 
     <view v-if="pending && entry" class="p-mask" @tap="!busy && (pending = undefined)" />
     <view v-if="pending && entry" id="parcel-pending" class="pending-sheet">
@@ -426,7 +461,7 @@ async function accept(order: ParcelOrder) {
         </view>
         <view class="pending-sheet__right">
           <view class="pending-sheet__reward-pill">
-            <text class="pending-sheet__reward-lbl">跑腿收益</text>
+            <text class="pending-sheet__reward-lbl">本单接单收益</text>
             <text class="p-money pending-sheet__reward">¥{{ money(pending.reward) }}</text>
           </view>
           <text class="pending-sheet__close" @tap="!busy && (pending = undefined)">✕</text>
@@ -438,6 +473,7 @@ async function accept(order: ParcelOrder) {
           <view class="p-stop"><view class="p-stop__dot p-stop__dot--drop" /><text class="p-stop__name">{{ pending.buildingName }}</text></view>
         </view>
         <view class="p-tags" style="margin-top: 14rpx">
+          <text v-if="pending.urgent || pending.tip > 0" class="p-tag p-tag--urgent">加急 +¥{{ money(pending.tip) }}</text>
           <text class="p-tag p-tag--accent">{{ (pending.packageCount ?? 1) > 1 ? `共 ${pending.packageCount} 件` : sizeLabels[pending.size] }}</text>
           <text class="p-tag" :class="{ 'p-tag--room': pending.mode === 'room' }">{{ modeLabels[pending.mode] }}</text>
           <text v-if="pending.pickupBy" class="p-tag">截止 {{ timeText(pending.pickupBy) }}</text>
@@ -477,13 +513,17 @@ async function accept(order: ParcelOrder) {
 </template>
 <style scoped lang="scss">
 @import "./parcel.scss";
-.hall-hero { padding-top: 24rpx; padding-bottom: 52rpx; }
-.hall-hero-actions { display: flex; align-items: center; gap: 10rpx; flex-shrink: 0; }
-.hall-hero-subbtn { flex: none; margin: 0; height: 64rpx; line-height: 64rpx; padding: 0 22rpx; border-radius: 999rpx; background: rgba(255, 255, 255, 0.92); border: 1px solid $p-border-strong; font-size: 24rpx; font-weight: 700; color: $p-deep; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; }
-.hall-publish-wrap { margin-top: 24rpx; }
-.hall-publish-btn { width: 100%; min-height: 92rpx; border-radius: 26rpx; font-size: 32rpx; font-weight: 800; gap: 10rpx; letter-spacing: 1rpx; box-shadow: 0 12rpx 28rpx rgba(22, 158, 75, 0.28); }
-.hall-publish-btn__plus { font-size: 36rpx; line-height: 1; font-weight: 800; }
-.hall-publish-btn--off { background: #fff; color: $p-sub; border: 1px solid $p-border; box-shadow: none; }
+.hall-hero { padding-top: 24rpx; padding-bottom: 48rpx; }
+.hall-status-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8rpx; padding: 8rpx; margin-bottom: 16rpx; border-radius: 22rpx; background: #fff; border: 1px solid $p-border; box-shadow: 0 8rpx 22rpx rgba(16, 42, 27, 0.05); }
+.hall-status-tab { min-height: 68rpx; border-radius: 16rpx; display: flex; align-items: center; justify-content: center; gap: 6rpx; font-size: 25rpx; font-weight: 700; color: $p-sub; }
+.hall-status-tab.active { background: #e8f7ee; color: $p-brand; }
+.hall-status-tab__num { padding: 2rpx 10rpx; border-radius: 999rpx; background: $p-brand; color: #fff; font-size: 20rpx; font-weight: 800; line-height: 1.25; }
+.hall-status-tab__num--muted { background: #e6eee9; color: $p-sub; }
+.p-ticket--taken { opacity: 0.72; background: #fafcfb; }
+.p-ticket__amt--taken { color: #8c9c92; }
+.p-ticket__urgent-tip { font-size: 19rpx; font-weight: 700; color: #d9461e; margin-top: 2rpx; }
+.p-tag--urgent { background: #fff0eb; color: #d9461e; border: 1px solid #f9c8b8; font-weight: 800; }
+.p-tag--taken { background: #eef2f0; color: #6c7c73; }
 .hall-filter-bar { display: flex; gap: 12rpx; padding: 14rpx; border-radius: 24rpx; background: #fff; border: 1px solid $p-border; box-shadow: 0 10rpx 26rpx rgba(16, 42, 27, 0.06); margin-bottom: 22rpx; }
 .hall-filter-item { flex: 1; min-width: 0; }
 .hall-filter-pill { display: flex; align-items: center; justify-content: space-between; gap: 6rpx; padding: 14rpx 16rpx; border-radius: 16rpx; background: #f3f7f4; border: 1px solid transparent; font-size: 24rpx; font-weight: 600; color: $p-ink; }

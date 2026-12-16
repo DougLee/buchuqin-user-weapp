@@ -2,37 +2,45 @@
 import { computed, ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 import { parcelApi } from "../../api/parcel";
-import { activeOrder } from "./ui";
+import { activeOrder, toast, visit } from "./ui";
 
 const props = defineProps<{
-  active: "hall" | "tasks" | "earnings";
+  active: "hall" | "mine" | "tasks" | "earnings";
   badge?: number;
+  canPublish?: boolean;
 }>();
 
 const fetchedBadge = ref(0);
 const badgeCount = computed(() =>
   typeof props.badge === "number" ? props.badge : fetchedBadge.value,
 );
+const isMineActive = computed(() =>
+  props.active === "mine" || props.active === "tasks" || props.active === "earnings",
+);
 
 onShow(async () => {
   if (typeof props.badge === "number") return;
   try {
-    const running = await parcelApi.orders("runner", 1, true);
+    const running = await parcelApi.orders("runner", 1, true, true);
     fetchedBadge.value = running.list.filter(activeOrder).length;
   } catch {
     /* Badge lookup is best-effort and never blocks the page. */
   }
 });
 
-function switchTab(target: "hall" | "tasks" | "earnings") {
-  if (target === props.active) return;
-  const url =
-    target === "hall"
-      ? "/pages/parcel/hall"
-      : target === "tasks"
-        ? "/pages/parcel/orders?role=runner"
-        : "/pages/parcel/earnings";
+function switchTab(target: "hall" | "mine") {
+  if (target === "hall" && props.active === "hall") return;
+  if (target === "mine" && isMineActive.value) return;
+  const url = target === "hall" ? "/pages/parcel/hall" : "/pages/parcel/orders?role=runner";
   uni.redirectTo({ url });
+}
+
+function publishOrder() {
+  if (props.canPublish === false) {
+    toast("当前暂未开放新单");
+    return;
+  }
+  visit("create");
 }
 </script>
 <template>
@@ -55,34 +63,33 @@ function switchTab(target: "hall" | "tasks" | "earnings") {
       </view>
 
       <view
+        class="dock-publish"
+        :class="{ 'is-disabled': canPublish === false }"
+        role="button"
+        @tap="publishOrder"
+      >
+        <view class="dock-publish__btn">
+          <text class="dock-publish__plus">+</text>
+          <text class="dock-publish__text">发布跑腿</text>
+        </view>
+      </view>
+
+      <view
         class="dock-tab"
-        :class="{ active: active === 'tasks' }"
+        :class="{ active: isMineActive }"
         role="tab"
-        @tap="switchTab('tasks')"
+        @tap="switchTab('mine')"
       >
         <view class="dock-tab__icon-box">
-          <view class="ico-list">
-            <view class="ico-list__line" />
-            <view class="ico-list__line" />
-            <view class="ico-list__line ico-list__line--short" />
+          <view class="ico-mine">
+            <view class="ico-mine__head" />
+            <view class="ico-mine__body" />
           </view>
           <text v-if="badgeCount > 0" class="dock-badge">
             {{ badgeCount > 99 ? "99+" : badgeCount }}
           </text>
         </view>
-        <text class="dock-tab__text">我的接单</text>
-      </view>
-
-      <view
-        class="dock-tab"
-        :class="{ active: active === 'earnings' }"
-        role="tab"
-        @tap="switchTab('earnings')"
-      >
-        <view class="ico-wallet">
-          <text class="ico-wallet__yen">¥</text>
-        </view>
-        <text class="dock-tab__text">我的收益</text>
+        <text class="dock-tab__text">我的</text>
       </view>
     </view>
   </view>
@@ -98,12 +105,12 @@ function switchTab(target: "hall" | "tasks" | "earnings") {
 
 .dock-capsule {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: 1fr 1.35fr 1fr;
   align-items: center;
-  gap: 8rpx;
+  gap: 10rpx;
   padding: 12rpx 14rpx;
-  border-radius: 44rpx;
-  background: rgba(255, 255, 255, 0.96);
+  border-radius: 46rpx;
+  background: rgba(255, 255, 255, 0.97);
   backdrop-filter: blur(16px);
   border: 1px solid #d8eadf;
   box-shadow: 0 20rpx 56rpx rgba(12, 24, 18, 0.14);
@@ -111,7 +118,7 @@ function switchTab(target: "hall" | "tasks" | "earnings") {
 
 .dock-tab {
   min-height: 86rpx;
-  border-radius: 32rpx;
+  border-radius: 34rpx;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -143,6 +150,45 @@ function switchTab(target: "hall" | "tasks" | "earnings") {
   font-weight: 700;
 }
 
+.dock-publish {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dock-publish__btn {
+  width: 100%;
+  min-height: 88rpx;
+  padding: 0 22rpx;
+  border-radius: 999rpx;
+  background: linear-gradient(135deg, #10a34a 0%, #0a7d37 100%);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  box-shadow: 0 10rpx 24rpx rgba(16, 163, 74, 0.32);
+}
+
+.dock-publish.is-disabled .dock-publish__btn {
+  background: #cbd8d0;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.dock-publish__plus {
+  font-size: 36rpx;
+  font-weight: 800;
+  line-height: 1;
+  margin-top: -2rpx;
+}
+
+.dock-publish__text {
+  font-size: 27rpx;
+  font-weight: 800;
+  letter-spacing: 1rpx;
+}
+
 .dock-badge {
   position: absolute;
   top: -10rpx;
@@ -161,18 +207,17 @@ function switchTab(target: "hall" | "tasks" | "earnings") {
   font-variant-numeric: tabular-nums;
 }
 
-/* Crisp CSS vector icons matching C1 */
 .ico-hall {
-  width: 38rpx;
-  height: 36rpx;
+  width: 36rpx;
+  height: 34rpx;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
 }
 
 .ico-hall__top {
-  width: 38rpx;
-  height: 11rpx;
+  width: 36rpx;
+  height: 10rpx;
   border: 3rpx solid currentColor;
   border-radius: 5rpx;
   box-sizing: border-box;
@@ -185,8 +230,8 @@ function switchTab(target: "hall" | "tasks" | "earnings") {
 }
 
 .ico-hall__card {
-  width: 22rpx;
-  height: 18rpx;
+  width: 21rpx;
+  height: 17rpx;
   border: 3rpx solid currentColor;
   border-radius: 5rpx;
   box-sizing: border-box;
@@ -194,8 +239,8 @@ function switchTab(target: "hall" | "tasks" | "earnings") {
 
 .ico-hall__plus {
   position: relative;
-  width: 12rpx;
-  height: 12rpx;
+  width: 11rpx;
+  height: 11rpx;
 
   &::before,
   &::after {
@@ -222,43 +267,29 @@ function switchTab(target: "hall" | "tasks" | "earnings") {
   }
 }
 
-.ico-list {
-  width: 34rpx;
-  height: 36rpx;
-  border: 3rpx solid currentColor;
-  border-radius: 8rpx;
-  padding: 7rpx 6rpx;
-  box-sizing: border-box;
+.ico-mine {
+  width: 36rpx;
+  height: 34rpx;
   display: flex;
   flex-direction: column;
+  align-items: center;
   justify-content: space-between;
 }
 
-.ico-list__line {
-  height: 3rpx;
-  width: 100%;
-  background: currentColor;
-  border-radius: 2rpx;
-}
-
-.ico-list__line--short {
-  width: 65%;
-}
-
-.ico-wallet {
-  width: 36rpx;
-  height: 36rpx;
+.ico-mine__head {
+  width: 15rpx;
+  height: 15rpx;
+  border-radius: 50%;
   border: 3rpx solid currentColor;
-  border-radius: 10rpx;
   box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
-.ico-wallet__yen {
-  font-size: 22rpx;
-  font-weight: 800;
-  line-height: 1;
+.ico-mine__body {
+  width: 30rpx;
+  height: 14rpx;
+  border: 3rpx solid currentColor;
+  border-bottom: none;
+  border-radius: 14rpx 14rpx 0 0;
+  box-sizing: border-box;
 }
 </style>

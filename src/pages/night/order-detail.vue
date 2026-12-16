@@ -2,12 +2,12 @@
 import { preloadPayTemplates } from "../../utils/payment";
 import OrderSupportGroup from "../../components/OrderSupportGroup.vue";
 import { onUnmounted, ref } from "vue";
-import { onLoad, onShow } from "@dcloudio/uni-app";
+import { onLoad, onShareAppMessage, onShow } from "@dcloudio/uni-app";
 import { ApiError } from "../../api/request";
 import { nightApi } from "../../api/night";
+import { useSessionStore } from "../../stores/session";
 import { fenToYuan } from "../../utils/money";
 import { startNightPayFlow } from "../../utils/nightPayment";
-import { setupDefaultShare } from "../../utils/share";
 import type { NightOrder } from "../../types/night";
 import { nightDate } from '../../utils/nightDate';
 import ServiceSheet from '../../components/ServiceSheet.vue';
@@ -20,7 +20,26 @@ import ServiceSheet from '../../components/ServiceSheet.vue';
  * - 已送达/已完成：售后申请（一期轻量：类型+文字描述，退款服务端处理）；
  * - 售后处理中（afterSaleStatus=requested）：徽标提示 + 隐藏重复入口。
  */
-setupDefaultShare();
+const session = useSessionStore();
+onShareAppMessage(() => {
+  const o = order.value;
+  const campusId = session.user?.campusId || "";
+  const qs = campusId ? `&campus=${encodeURIComponent(campusId)}` : "";
+  if (o) {
+    const first = o.items?.[0]?.name || "夜宵好物";
+    const qty = o.items?.reduce((s, it) => s + (it.quantity || 1), 0) || 1;
+    return {
+      title: `🌙 我在夜宵店点了 ${first}${qty > 1 ? `等 ${qty} 件` : ""}，宿舍夜宵走起！`,
+      imageUrl: "/static/logo.png",
+      path: `/pages/orders/shared?type=night&id=${encodeURIComponent(o.id)}${qs}`,
+    };
+  }
+  return {
+    title: "🌙 夜宵店订单分享",
+    imageUrl: "/static/logo.png",
+    path: "/pages/index/index",
+  };
+});
 const orderId = ref("");
 const order = ref<NightOrder>();
 const paying = ref(false);
@@ -276,10 +295,12 @@ const canAfterSale = () =>
         >
           {{ confirming ? "正在确认…" : "确认收货" }}</button
         ></view
-      ><!-- 售后入口（送达/完成且无进行中售后；requested 期间状态头已出徽标） -->
-      <view v-if="canAfterSale()" class="action-bar__svc"
-        ><button class="svc-btn" @tap="openAfterSale"
+      ><!-- 售后 / 分享入口 -->
+      <view class="action-bar__svc"
+        ><button v-if="canAfterSale()" class="svc-btn" @tap="openAfterSale"
           ><view class="svc-icon" /><text>申请售后（缺货／破损等）</text></button
+        ><button class="svc-btn" open-type="share"
+          ><text>分享订单</text></button
         ></view
       ></view
     >

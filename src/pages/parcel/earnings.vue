@@ -64,6 +64,9 @@ async function next() {
   }
 }
 
+function openOrders(role: "runner" | "buyer") {
+  uni.redirectTo({ url: `/pages/parcel/orders?role=${role}` });
+}
 const orderStates: Record<string, string> = {
   estimated: "预计收益",
   pending: "待结算",
@@ -79,6 +82,12 @@ function billState(b: ParcelEarningBill) {
 </script>
 <template>
   <view class="page parcel-page parcel-page--dock">
+    <view class="p-segment">
+      <button class="p-segment__item" @tap="openOrders('runner')">我的接单</button>
+      <button class="p-segment__item" @tap="openOrders('buyer')">我发布的</button>
+      <button class="p-segment__item active">我的收益</button>
+    </view>
+
     <view class="earn-hero">
       <view class="earn-hero__top">
         <view>
@@ -174,7 +183,7 @@ function billState(b: ParcelEarningBill) {
         {{ more ? "加载中…" : "加载更多" }}
       </button>
     </template>
-    <ParcelDock active="earnings" />
+    <ParcelDock active="mine" />
   </view>
 </template>
 <style scoped lang="scss">

@@ -246,6 +246,22 @@ export const api = {
       `/orders?status=${status}&page=${page}&pageSize=${pageSize}`,
     ),
   order: (id: string) => request<Order>(`/orders/${id}`),
+  sharedOrder: (id: string) =>
+    request<{
+      type: "day" | "night";
+      id: string;
+      orderNo: string;
+      campusId: string;
+      campusName: string;
+      storeId?: string;
+      storeName: string;
+      status: string;
+      statusText: string;
+      totalQuantity: number;
+      payableAmount: number;
+      createdAt: string;
+      items: Array<{ productId: string; name: string; image: string; subtitle?: string; price: number; quantity: number }>;
+    }>(`/orders/${encodeURIComponent(id)}/share`),
   cancelOrder: (id: string) =>
     request<Order>(`/orders/${id}/cancel`, { method: "POST" }),
   /** 确认收货：仅 delivered（已送达待确认）状态可调 */

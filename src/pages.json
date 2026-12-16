@@ -47,6 +47,10 @@
       "style": { "navigationBarTitleText": "订单进度" }
     },
     {
+      "path": "pages/orders/shared",
+      "style": { "navigationBarTitleText": "订单分享" }
+    },
+    {
       "path": "pages/address/index",
       "style": { "navigationBarTitleText": "寝室地址" }
     },
