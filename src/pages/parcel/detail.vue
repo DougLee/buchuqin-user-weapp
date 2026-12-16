@@ -8,7 +8,7 @@ import { choosePhoto, downloadPhoto, uploadParcelPhoto } from "./media";
 import ParcelCamera from "./ParcelCamera.vue";
 import PhotoLightbox from "./PhotoLightbox.vue";
 import ServiceSheet from "../../components/ServiceSheet.vue";
-import { ask, modeLabels, money, payWechat, remaining, sizeLabels, statuses, timeText, toast, visit } from "./ui";
+import { ask, modeLabels, money, payWechat, pickParcelShareImage, remaining, sizeLabels, statuses, timeText, toast, visit } from "./ui";
 
 const session = useSessionStore();
 const order = ref<ParcelOrder>();
@@ -385,7 +385,7 @@ onShareAppMessage(() => {
         : `校园跑腿订单：${route}（${countTag}）`;
     return {
       title,
-      imageUrl: "/static/logo.png",
+      imageUrl: pickParcelShareImage(),
       path:
         o.status === "waiting"
           ? `/pages/parcel/detail?id=${encodeURIComponent(id)}${qs}`
@@ -394,7 +394,7 @@ onShareAppMessage(() => {
   }
   return {
     title: "校园跑腿服务 · 顺手带一件，轻松赚零花",
-    imageUrl: "/static/logo.png",
+    imageUrl: pickParcelShareImage(),
     path: "/pages/parcel/hall",
   };
 });

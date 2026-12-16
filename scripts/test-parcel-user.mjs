@@ -50,6 +50,7 @@ function page(name, exposed, api, extra = {}, globals = {}) {
     "../../stores/session": { useSessionStore: () => ({}) },
     "./ui": {
       money: (n) => (n / 100).toFixed(2),
+      pickParcelShareImage: () => "https://example.com/share.webp",
       toast: () => {},
       ask: async () => true,
       visit: () => {},

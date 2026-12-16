@@ -4,7 +4,7 @@ import { onHide, onLoad, onPageScroll, onPullDownRefresh, onShareAppMessage, onS
 import { parcelApi, type Entry, type ParcelOrder } from "../../api/parcel";
 import { useSessionStore } from "../../stores/session";
 import ParcelDock from "./ParcelDock.vue";
-import { ask, detail, modeLabels, money, sizeLabels, timeText, toast, visit } from "./ui";
+import { ask, detail, modeLabels, money, pickParcelShareImage, sizeLabels, timeText, toast, visit } from "./ui";
 
 const session = useSessionStore();
 const entry = ref<Entry>();
@@ -193,14 +193,16 @@ async function changeTab(nextTab: "all" | "waiting" | "accepted") {
 onShareAppMessage(() => {
   const campusId = session.user?.campusId;
   return {
-    title: total.value > 0 ? `校园跑腿抢单大厅 · ${total.value} 单待抢，顺手赚零花` : "校园跑腿抢单大厅 · 顺手带一件，轻松赚零花",
+    title: waitingCount.value > 0 ? `校园跑腿抢单大厅 · ${waitingCount.value} 单待抢，顺手赚零花` : "校园跑腿抢单大厅 · 顺手带一件，轻松赚零花",
+    imageUrl: pickParcelShareImage(),
     path: campusId ? `/pages/parcel/hall?campus=${encodeURIComponent(campusId)}` : "/pages/parcel/hall",
   };
 });
 onShareTimeline(() => {
   const campusId = session.user?.campusId;
   return {
-    title: total.value > 0 ? `校园跑腿抢单大厅 · ${total.value} 单待抢` : "校园跑腿抢单大厅 · 顺手带一件，轻松赚零花",
+    title: waitingCount.value > 0 ? `校园跑腿抢单大厅 · ${waitingCount.value} 单待抢` : "校园跑腿抢单大厅 · 顺手带一件，轻松赚零花",
+    imageUrl: pickParcelShareImage(),
     query: campusId ? `campus=${encodeURIComponent(campusId)}` : "",
   };
 });

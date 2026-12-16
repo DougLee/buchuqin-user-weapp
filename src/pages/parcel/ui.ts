@@ -19,6 +19,13 @@ export const statuses: Record<ParcelStatus, string> = {
   completed: "已完成",
   closed: "已关闭",
 };
+export const PARCEL_SHARE_IMAGES = [
+  "https://buchuqin-1462767498.cos.ap-guangzhou.myqcloud.com/app/share/parcel-share-1.webp",
+  "https://buchuqin-1462767498.cos.ap-guangzhou.myqcloud.com/app/share/parcel-share-2.webp",
+  "https://buchuqin-1462767498.cos.ap-guangzhou.myqcloud.com/app/share/parcel-share-3.webp",
+] as const;
+export const pickParcelShareImage = () =>
+  PARCEL_SHARE_IMAGES[Math.floor(Math.random() * PARCEL_SHARE_IMAGES.length)]!;
 export const money = fenToYuan;
 export const activeOrder = (o: ParcelOrder) =>
   !["completed", "closed"].includes(o.status);
