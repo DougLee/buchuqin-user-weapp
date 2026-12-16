@@ -4,7 +4,7 @@ import { onHide, onLoad, onPageScroll, onPullDownRefresh, onShareAppMessage, onS
 import { parcelApi, type Entry, type ParcelOrder } from "../../api/parcel";
 import { useSessionStore } from "../../stores/session";
 import ParcelDock from "./ParcelDock.vue";
-import { ask, detail, modeLabels, money, pickParcelShareImage, sizeLabels, timeText, toast, visit } from "./ui";
+import { ask, detail, modeLabels, money, pickParcelShareImage, sizeLabels, statuses, timeText, toast, visit } from "./ui";
 
 const session = useSessionStore();
 const entry = ref<Entry>();
@@ -17,6 +17,18 @@ const mode = ref("");
 const statusTab = ref<"all" | "waiting" | "accepted">("all");
 const waitingCount = ref(0);
 const acceptedCount = ref(0);
+const runnerActiveCount = ref(0);
+const runnerMaxLimit = ref(5);
+const latestActiveOrder = ref<{
+  id: string;
+  stationName: string;
+  buildingName: string;
+  status: ParcelOrder["status"];
+  pickupBy?: string | null;
+} | null>(null);
+const activeBannerOrder = computed(() => lastAccepted.value || latestActiveOrder.value);
+const displayActiveCount = computed(() => Math.max(runnerActiveCount.value, lastAccepted.value ? 1 : 0));
+const openRunnerOrders = () => uni.redirectTo({ url: "/pages/parcel/orders?role=runner" });
 const page = ref(1);
 const total = ref(0);
 const busy = ref(false);
@@ -107,6 +119,9 @@ async function list(kind: "refresh" | "poll" | "append" = "refresh") {
     if (typeof result.acceptedCount === "number") acceptedCount.value = result.acceptedCount;
     else if (statusTab.value === "accepted") acceptedCount.value = result.total;
     else acceptedCount.value = rows.value.filter((o) => !!o.taken).length;
+    if (typeof result.runnerActiveCount === "number") runnerActiveCount.value = result.runnerActiveCount;
+    if (typeof result.runnerMaxLimit === "number") runnerMaxLimit.value = result.runnerMaxLimit;
+    if ("latestActiveOrder" in result) latestActiveOrder.value = result.latestActiveOrder ?? null;
     if ("userBuildingId" in result) userBuildingId.value = result.userBuildingId ?? null;
     page.value = Math.max(1, Math.min(page.value, Math.ceil(result.total / PAGE_SIZE)));
     updatesAvailable.value = false;
@@ -218,6 +233,7 @@ watch(
     userBuildingId.value = undefined;
     station.value = building.value = mode.value = focusId = notice.value = "";
     statusTab.value = "all"; waitingCount.value = acceptedCount.value = 0;
+    runnerActiveCount.value = 0; runnerMaxLimit.value = 5; latestActiveOrder.value = null;
     rows.value = []; page.value = 1; total.value = scrollTop = 0; loading.value = true;
     if (visible) { uni.pageScrollTo({ scrollTop: 0, duration: 0 }); if (owner) void refresh(); }
   },
@@ -312,6 +328,14 @@ async function accept(order: ParcelOrder) {
     const result = await parcelApi.act(order.id, "accept", { canEnter: room });
     if (revision !== viewRevision) return;
     lastAccepted.value = result; pending.value = undefined;
+    latestActiveOrder.value = {
+      id: result.id,
+      stationName: result.stationName,
+      buildingName: result.buildingName,
+      status: result.status,
+      pickupBy: result.pickupBy,
+    };
+    runnerActiveCount.value = Math.max(runnerActiveCount.value + 1, 1);
     rows.value = rows.value.filter((o) => o.id !== order.id);
     toast("接单成功");
     await list();
@@ -381,13 +405,23 @@ async function accept(order: ParcelOrder) {
           <text class="hall-room-tip__link">去设置 ›</text>
         </view>
 
-        <view v-if="lastAccepted" class="hall-accepted">
-          <view class="hall-accepted__info">
-            <text class="hall-accepted__tag">已抢单成功</text>
-            <text class="hall-accepted__title">{{ lastAccepted.stationName }} → {{ lastAccepted.buildingName }}</text>
-            <text class="hall-accepted__sub">取件截止 {{ timeText(lastAccepted.pickupBy) }}</text>
+        <!-- 配送端顶部：正在配送 X 单 / 最大接单数 + 最近一单直达 -->
+        <view v-if="displayActiveCount > 0" class="hall-active-banner">
+          <view class="hall-active-banner__top" @tap="openRunnerOrders">
+            <view class="hall-active-banner__left">
+              <view class="hall-active-banner__dot" />
+              <text class="hall-active-banner__count">您当前正在配送 {{ displayActiveCount }} 单 / {{ runnerMaxLimit }} 单</text>
+            </view>
+            <text class="hall-active-banner__all">查看全部 ›</text>
           </view>
-          <button class="hall-accepted__btn" @tap="detail(lastAccepted.id)">去取件 ›</button>
+          <view v-if="activeBannerOrder" class="hall-active-banner__last" @tap="detail(activeBannerOrder.id)">
+            <view class="hall-active-banner__info">
+              <text class="hall-active-banner__tag">{{ statuses[activeBannerOrder.status] || "进行中" }}</text>
+              <text class="hall-active-banner__route">{{ activeBannerOrder.stationName }} → {{ activeBannerOrder.buildingName }}</text>
+              <text v-if="activeBannerOrder.pickupBy && activeBannerOrder.status === 'accepted'" class="hall-active-banner__sub">取件截止 {{ timeText(activeBannerOrder.pickupBy) }}</text>
+            </view>
+            <view class="hall-active-banner__go"><text>{{ activeBannerOrder.status === "accepted" ? "去取件 ›" : "去处理 ›" }}</text></view>
+          </view>
         </view>
 
         <view v-if="notice" class="hall-notice"><text>{{ notice }}</text></view>
@@ -535,13 +569,19 @@ async function accept(order: ParcelOrder) {
 .hall-room-tip { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; margin-bottom: 18rpx; padding: 16rpx 22rpx; border-radius: 20rpx; background: #f2f9f4; border: 1px solid $p-border; }
 .hall-room-tip__text { flex: 1; font-size: 23rpx; color: $p-sub; line-height: 1.4; }
 .hall-room-tip__link { flex: none; font-size: 23rpx; font-weight: 700; color: $p-brand; white-space: nowrap; }
-.hall-accepted { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 24rpx 26rpx; border-radius: 24rpx; margin-bottom: 20rpx; background: linear-gradient(135deg, #e7f8ed 0%, #f4fbf6 100%); border: 1px solid #bce4c9; }
-.hall-accepted__info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6rpx; }
-.hall-accepted__tag { align-self: flex-start; font-size: 21rpx; font-weight: 700; color: $p-brand; background: #fff; padding: 4rpx 14rpx; border-radius: 999rpx; }
-.hall-accepted__title { font-size: 29rpx; font-weight: 800; color: $p-ink; }
-.hall-accepted__sub { font-size: 23rpx; color: $p-sub; }
-.hall-accepted__btn { flex: none; margin: 0; padding: 0 26rpx; min-height: 70rpx; border-radius: 999rpx; background: $p-brand; color: #fff; font-size: 25rpx; font-weight: 700; display: inline-flex; align-items: center; }
-.hall-accepted__btn::after, .hall-updates::after, .pending-sheet__cancel::after { border: none; }
+.hall-active-banner { margin-bottom: 20rpx; border-radius: 24rpx; overflow: hidden; background: linear-gradient(135deg, #0d6e35 0%, #159449 100%); box-shadow: 0 12rpx 28rpx rgba(13, 110, 53, 0.22); }
+.hall-active-banner__top { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 18rpx 24rpx; color: #fff; }
+.hall-active-banner__left { display: flex; align-items: center; gap: 10rpx; }
+.hall-active-banner__dot { width: 14rpx; height: 14rpx; border-radius: 50%; background: #86efac; box-shadow: 0 0 0 6rpx rgba(134, 239, 172, 0.25); }
+.hall-active-banner__count { font-size: 26rpx; font-weight: 800; color: #fff; }
+.hall-active-banner__all { font-size: 24rpx; font-weight: 700; color: #dcfce7; white-space: nowrap; }
+.hall-active-banner__last { margin: 0 14rpx 14rpx; padding: 18rpx 20rpx; border-radius: 18rpx; background: rgba(255, 255, 255, 0.96); display: flex; align-items: center; justify-content: space-between; gap: 14rpx; }
+.hall-active-banner__info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6rpx; }
+.hall-active-banner__tag { align-self: flex-start; font-size: 20rpx; font-weight: 800; color: #ea580c; background: #fff0e6; padding: 3rpx 12rpx; border-radius: 999rpx; }
+.hall-active-banner__route { font-size: 27rpx; font-weight: 800; color: $p-deep; }
+.hall-active-banner__sub { font-size: 21rpx; color: $p-sub; }
+.hall-active-banner__go { flex: none; padding: 12rpx 22rpx; border-radius: 999rpx; background: #ea580c; color: #fff; font-size: 24rpx; font-weight: 800; }
+.hall-updates::after, .pending-sheet__cancel::after { border: none; }
 .hall-notice { padding: 18rpx 24rpx; margin-bottom: 18rpx; border-radius: 18rpx; background: #fff6e8; border: 1px solid #f7dec0; color: #9a4f0a; font-size: 25rpx; font-weight: 600; }
 .hall-empty-ops { display: flex; gap: 16rpx; margin-top: 12rpx; }
 .hall-more { width: 100%; margin-top: 6rpx; }

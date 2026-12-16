@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onLoad } from "@dcloudio/uni-app";
+import { onLoad, onUnload } from "@dcloudio/uni-app";
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import { api } from "../../api";
 import { parcelApi, type Entry, type ParcelCoupon, type ParcelMode, type ParcelOrder, type ParcelQuote, type ParcelSize, type QuoteInput } from "../../api/parcel";
@@ -26,6 +26,22 @@ const uploadedShotIds = new Map<string, string>();
 const lightboxOpen = ref(false);
 const lightboxIndex = ref(0);
 const serviceOpen = ref(false);
+const alertBanner = ref("");
+let alertTimer: ReturnType<typeof setTimeout> | undefined;
+function showAlertBanner(msg: string) {
+  alertBanner.value = msg;
+  if (alertTimer) clearTimeout(alertTimer);
+  alertTimer = setTimeout(() => {
+    alertBanner.value = "";
+  }, 5000);
+}
+function hideAlertBanner() {
+  if (alertTimer) clearTimeout(alertTimer);
+  alertBanner.value = "";
+}
+onUnload(() => {
+  if (alertTimer) clearTimeout(alertTimer);
+});
 const ocrBusyIndex = ref<number | null>(null);
 const ocrNote = ref("");
 const ocrPhoneTail = ref("");
@@ -196,7 +212,12 @@ const couponOptions = computed(() => [
   { id: "", name: "不使用优惠券" },
   ...availableCoupons.value.map((c) => ({ id: c.id, name: `${c.name} · 减 ¥${money(c.amount)}` })),
 ]);
-const unavailableCoupons = computed(() => owned.value.map((c) => ({ id: c.id, name: c.name, reason: couponReason(c) })).filter((c) => c.reason));
+const unavailableCoupons = computed(() =>
+  owned.value
+    .filter((c) => c.status !== "used")
+    .map((c) => ({ id: c.id, name: c.name, reason: couponReason(c) }))
+    .filter((c) => c.reason),
+);
 const couponManuallyPicked = ref(false);
 const safePayable = computed(() => (quote.value ? Math.max(0, quote.value.payable) : 0));
 
@@ -435,7 +456,7 @@ const phoneTailWarning = computed(() => {
   return activePhone.endsWith(ocrPhoneTail.value) ? "" : `截图尾号 ${ocrPhoneTail.value} 与当前手机号不一致，如代他人取件可展开下方填写`;
 });
 
-type Field = keyof typeof form | `pf:${string}` | `pkg:${number}`;
+type Field = keyof typeof form | `pf:${string}` | `pkg:${number}` | "shot" | `shot:${number}`;
 interface FormProblem { field: Field; message: string; }
 const phonePattern = /^1\d{10}$/;
 const firstProblem = computed<FormProblem | undefined>(() => {
@@ -467,12 +488,25 @@ const firstProblem = computed<FormProblem | undefined>(() => {
       };
     }
   }
+  if (hasPickupCodeField.value) {
+    if (!pkg0Shot.value) {
+      return {
+        field: "shot",
+        message: isMultiPackage.value ? "请上传包裹 #1 的取件截图" : "请上传取件截图（必传）",
+      };
+    }
+    for (let i = 0; i < extraPackages.value.length; i++) {
+      if (!extraPackages.value[i]!.shot) {
+        return { field: `shot:${i + 1}`, message: `请上传包裹 #${i + 2} 的取件截图` };
+      }
+    }
+  }
   if (!form.contactName.trim()) return { field: "contactName", message: "请填写联系人姓名" };
   if (!phonePattern.test(form.contactPhone)) return { field: "contactPhone", message: "请填写有效的手机号" };
   if (form.mode === "room" && !form.floor.trim()) return { field: "floor", message: "请填写收货楼层" };
   if (form.mode === "room" && !form.room.trim()) return { field: "room", message: "请填写寝室号" };
   if (form.pickupPhone && !phonePattern.test(form.pickupPhone)) return { field: "pickupPhone", message: "请填写有效的取件手机号" };
-  if (!form.authorized) return { field: "authorized", message: "请先确认授权跑腿员取件" };
+  if (!form.authorized) return { field: "authorized", message: "请先勾选同意授权跑腿员取件" };
 });
 
 const markedField = ref<Field>();
@@ -482,7 +516,7 @@ const messageFor = (field: Field) => (shownProblem.value?.field === field ? show
 watch(firstProblem, (problem) => { if (problem?.field !== markedField.value) markedField.value = undefined; });
 
 async function mark(problem: FormProblem) {
-  toast(problem.message);
+  showAlertBanner(problem.message);
   markedField.value = problem.field;
   focusedField.value = undefined;
   if (problem.field === "pickupPhone" || problem.field === "pickupName") extraOpen.value = true;
@@ -491,9 +525,13 @@ async function mark(problem: FormProblem) {
     ? "parcel-pf-" + problem.field.slice(3)
     : problem.field.startsWith("pkg:")
       ? "parcel-pkg-" + problem.field.slice(4)
-      : "parcel-" + problem.field;
-  uni.pageScrollTo({ selector: "#" + domId, offsetTop: -16, duration: 180 });
-  if (!["stationId", "size", "buildingId", "mode", "authorized"].includes(problem.field)) focusedField.value = problem.field;
+      : problem.field.startsWith("shot:")
+        ? "parcel-shot-" + problem.field.slice(5)
+        : "parcel-" + problem.field;
+  uni.pageScrollTo({ selector: "#" + domId, offsetTop: -96, duration: 180 });
+  if (!["stationId", "size", "buildingId", "mode", "authorized", "shot"].includes(problem.field) && !problem.field.startsWith("shot:")) {
+    focusedField.value = problem.field;
+  }
 }
 
 const toggleDetail = () => { if (quote.value) detailOpen.value = !detailOpen.value; };
@@ -587,6 +625,15 @@ async function submit() {
 </script>
 <template>
   <view class="page parcel-page create-page">
+    <view v-if="alertBanner" class="alert-banner" role="alert" @tap="hideAlertBanner">
+      <view class="alert-banner__icon"><text>!</text></view>
+      <view class="alert-banner__body">
+        <text class="alert-banner__title">请完善以下信息后再提交</text>
+        <text class="alert-banner__msg">{{ alertBanner }}</text>
+      </view>
+      <text class="alert-banner__close">✕</text>
+    </view>
+
     <view v-if="loading" class="parcel-card parcel-empty"><text class="parcel-sub">正在加载服务…</text></view>
     <view v-else-if="failed" class="parcel-card parcel-empty" @tap="load"><view class="parcel-empty__badge">!</view><text class="parcel-empty__title">加载失败</text><text class="parcel-sub">点击重试</text></view>
     <view v-else-if="!entry?.enabled || !entry.open" class="parcel-card parcel-empty"><view class="parcel-empty__badge">休</view><text class="parcel-empty__title">当前暂未营业</text><text class="parcel-sub">暂不接受新单</text></view>
@@ -710,11 +757,26 @@ async function submit() {
               </text>
             </template>
 
-            <!-- 子模块 3：本件截图上传（带 OCR 自动识别） -->
-            <view class="pkg-shot-bar">
-              <view v-if="!pkg.shot" class="pkg-shot-trigger" :class="{ disabled: immutable }" @tap="pickPackageShot(idx)">
-                <text class="pkg-shot-trigger__plus">+</text>
-                <text class="pkg-shot-trigger__txt">上传本件取件截图（自动识别取件码）</text>
+            <!-- 子模块 3：本件截图上传（必传，带 OCR 自动识别） -->
+            <view
+              :id="idx === 0 ? 'parcel-shot' : 'parcel-shot-' + idx"
+              class="pkg-shot-bar"
+              :class="{ 'field-invalid': !!messageFor(idx === 0 ? 'shot' : (`shot:${idx}` as Field)) }"
+            >
+              <view
+                v-if="!pkg.shot"
+                class="pkg-shot-trigger"
+                :class="{ disabled: immutable }"
+                hover-class="pkg-shot-trigger--hover"
+                @tap="pickPackageShot(idx)"
+              >
+                <view class="pkg-shot-trigger__left">
+                  <view class="pkg-shot-trigger__icon">
+                    <view class="pkg-shot-trigger__cam" />
+                  </view>
+                  <text class="pkg-shot-trigger__txt">上传本件取件截图</text>
+                </view>
+                <text class="pkg-shot-trigger__req">必传 · 自动识别</text>
               </view>
               <view v-else class="pkg-shot-preview">
                 <view class="pkg-shot-thumb-wrap" @tap="previewShot(pkg.shot)">
@@ -729,6 +791,9 @@ async function submit() {
                   </view>
                 </view>
               </view>
+              <text v-if="messageFor(idx === 0 ? 'shot' : (`shot:${idx}` as Field))" class="field-message" role="alert">
+                {{ messageFor(idx === 0 ? "shot" : (`shot:${idx}` as Field)) }}
+              </text>
             </view>
           </view>
         </view>
@@ -737,12 +802,13 @@ async function submit() {
 
         <button
           v-if="hasPickupCodeField && packageCount < MAX_PACKAGES"
-          class="add-pkg-dashed"
+          class="add-pkg-btn"
+          hover-class="add-pkg-btn--hover"
           :disabled="immutable"
           @tap="addPackage"
         >
-          <text class="add-pkg-dashed__plus">+</text>
-          <text>添加新取件单</text>
+          <view class="add-pkg-btn__icon" />
+          <text class="add-pkg-btn__txt">添加新取件单</text>
         </button>
 
         <view v-for="f in otherStationFields" :key="f.key" style="margin-top: 12rpx">
@@ -938,6 +1004,12 @@ async function submit() {
 <style scoped lang="scss">
 @import "./parcel.scss";
 .create-page { padding-bottom: calc(256rpx + env(safe-area-inset-bottom)); }
+.alert-banner { position: fixed; top: 20rpx; left: 22rpx; right: 22rpx; z-index: 90; padding: 26rpx 28rpx; border-radius: 26rpx; background: linear-gradient(135deg, #d92d20 0%, #ea580c 100%); color: #fff; box-shadow: 0 20rpx 48rpx rgba(217, 45, 32, 0.42); display: flex; align-items: center; gap: 18rpx; }
+.alert-banner__icon { width: 56rpx; height: 56rpx; border-radius: 50%; background: rgba(255, 255, 255, 0.24); font-size: 34rpx; font-weight: 900; display: flex; align-items: center; justify-content: center; flex: none; }
+.alert-banner__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6rpx; }
+.alert-banner__title { font-size: 22rpx; font-weight: 700; color: rgba(255, 255, 255, 0.9); }
+.alert-banner__msg { font-size: 30rpx; font-weight: 800; color: #fff; line-height: 1.35; }
+.alert-banner__close { font-size: 30rpx; font-weight: 700; opacity: 0.9; padding: 8rpx; flex: none; }
 .create-head { padding: 6rpx 6rpx 22rpx; }
 .create-head__kicker { display: block; font-size: 22rpx; font-weight: 700; color: $p-brand; letter-spacing: 1rpx; }
 .create-head__route { display: block; margin-top: 6rpx; font-size: 36rpx; font-weight: 800; color: $p-deep; }
@@ -975,10 +1047,16 @@ async function submit() {
 .pkg-size-pill__sub { font-size: 20rpx; font-weight: 700; color: $p-money; }
 .pkg-card__code-row { border-bottom: 1px solid #edf3ee; padding: 14rpx 0; }
 .pkg-shot-bar { margin-top: 14rpx; }
-.pkg-shot-trigger { display: flex; align-items: center; justify-content: center; gap: 10rpx; min-height: 76rpx; padding: 0 20rpx; border-radius: 16rpx; background: #f2f9f4; border: 2rpx dashed #95d3ab; color: $p-brand; }
-.pkg-shot-trigger.disabled { opacity: 0.6; }
-.pkg-shot-trigger__plus { font-size: 32rpx; font-weight: 800; line-height: 1; }
-.pkg-shot-trigger__txt { font-size: 23rpx; font-weight: 700; }
+.pkg-shot-trigger { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; min-height: 82rpx; padding: 12rpx 18rpx; border-radius: 16rpx; background: #f3f7ff; border: 2rpx dashed #93b8f5; box-sizing: border-box; transition: background-color 0.15s ease; }
+.pkg-shot-trigger--hover, .pkg-shot-trigger:active { background: #e7f0ff; }
+.pkg-shot-trigger.disabled { opacity: 0.55; }
+.pkg-shot-trigger__left { display: flex; align-items: center; gap: 14rpx; min-width: 0; }
+.pkg-shot-trigger__icon { width: 48rpx; height: 48rpx; border-radius: 12rpx; background: #dceaff; display: flex; align-items: center; justify-content: center; flex: none; }
+.pkg-shot-trigger__cam { position: relative; width: 28rpx; height: 20rpx; border: 3rpx solid #2563eb; border-radius: 5rpx; box-sizing: border-box; margin-top: 3rpx; }
+.pkg-shot-trigger__cam::before { content: ""; position: absolute; top: -6rpx; left: 50%; transform: translateX(-50%); width: 12rpx; height: 4rpx; border-radius: 3rpx 3rpx 0 0; background: #2563eb; }
+.pkg-shot-trigger__cam::after { content: ""; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 8rpx; height: 8rpx; border-radius: 50%; background: #2563eb; }
+.pkg-shot-trigger__txt { font-size: 25rpx; font-weight: 700; color: #1d4ed8; }
+.pkg-shot-trigger__req { flex: none; font-size: 20rpx; font-weight: 800; color: #fff; background: #ea580c; padding: 6rpx 14rpx; border-radius: 999rpx; white-space: nowrap; }
 .pkg-shot-preview { display: flex; align-items: center; gap: 16rpx; padding: 12rpx 14rpx; border-radius: 16rpx; background: #f3faf5; border: 1px solid #d5ecdc; }
 .pkg-shot-thumb-wrap { position: relative; width: 108rpx; height: 108rpx; border-radius: 14rpx; overflow: hidden; flex: none; background: #e6f0ea; }
 .pkg-shot-thumb { width: 100%; height: 100%; display: block; }
@@ -989,9 +1067,15 @@ async function submit() {
 .pkg-shot-op { font-size: 22rpx; font-weight: 700; color: $p-brand; }
 .pkg-shot-op--del { color: #b53216; }
 .ocr-note { display: block; margin-top: 14rpx; padding: 12rpx 16rpx; border-radius: 14rpx; background: #edf8f1; color: $p-deep-mid; font-size: 22rpx; font-weight: 600; line-height: 1.45; }
-.add-pkg-dashed { width: 100%; margin-top: 18rpx; min-height: 86rpx; border-radius: 20rpx; background: #f5fbf7; border: 2rpx dashed $p-brand; color: $p-brand; font-size: 28rpx; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 8rpx; }
-.add-pkg-dashed::after { border: none; }
-.add-pkg-dashed__plus { font-size: 34rpx; line-height: 1; }
+.add-pkg-btn { width: 100%; margin: 20rpx 0 0; min-height: 88rpx; padding: 0 24rpx; border-radius: 999rpx; background: linear-gradient(180deg, #effbf3 0%, #e1f5e8 100%); border: 2rpx solid $p-brand; color: $p-brand-ink; font-size: 28rpx; font-weight: 800; line-height: 1; display: flex; align-items: center; justify-content: center; gap: 12rpx; box-shadow: 0 6rpx 16rpx rgba(22, 158, 75, 0.12); box-sizing: border-box; }
+.add-pkg-btn::after { border: none; }
+.add-pkg-btn--hover, .add-pkg-btn:active { background: #d6f1e0; box-shadow: none; }
+.add-pkg-btn[disabled] { opacity: 0.55; box-shadow: none; background: #edf5ef; color: $p-brand-ink; border-color: $p-border-strong; }
+.add-pkg-btn__icon { position: relative; width: 38rpx; height: 38rpx; border-radius: 50%; background: $p-brand; flex: none; }
+.add-pkg-btn__icon::before, .add-pkg-btn__icon::after { content: ""; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #fff; border-radius: 999rpx; }
+.add-pkg-btn__icon::before { width: 18rpx; height: 4rpx; }
+.add-pkg-btn__icon::after { width: 4rpx; height: 18rpx; }
+.add-pkg-btn__txt { font-size: 28rpx; font-weight: 800; color: $p-brand-ink; line-height: 1; }
 
 .urgent-card { padding: 24rpx 26rpx; }
 .urgent-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
@@ -1008,9 +1092,9 @@ async function submit() {
 .extra-toggle { width: 100%; min-height: 82rpx; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 12rpx 0; margin-top: 6rpx; background: transparent; text-align: left; border: none; }
 .extra-toggle::after { border: none; }
 .extra-toggle__pill { font-size: 23rpx; font-weight: 700; color: $p-brand; background: #eaf7ef; padding: 6rpx 16rpx; border-radius: 999rpx; }
-.auth-card { padding: 22rpx 26rpx; }
-.auth-label { display: flex; align-items: flex-start; gap: 12rpx; }
-.auth-text { font-size: 25rpx; color: $p-ink; line-height: 1.5; }
+.auth-card { padding: 26rpx 28rpx; background: #d4f0df; border: 2rpx solid #3ca668; box-shadow: 0 8rpx 22rpx rgba(7, 136, 59, 0.14); }
+.auth-label { display: flex; align-items: flex-start; gap: 14rpx; }
+.auth-text { font-size: 26rpx; font-weight: 800; color: #0a361d; line-height: 1.5; }
 
 .guide-card { padding: 28rpx 24rpx 24rpx; }
 .guide-card__head { text-align: center; margin-bottom: 22rpx; }

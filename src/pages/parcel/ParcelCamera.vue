@@ -23,51 +23,58 @@ const emit = defineEmits<{
 interface SlotSpec {
   key: string;
   kind: "overview" | "waybill";
-  packageIndex?: number;
-  code?: string;
-  sizeLabel?: string;
-  screenshotId?: string;
+  packageIndex: number;
   title: string;
-  tip: string;
+  caption: string;
+}
+
+interface PackageGroup {
+  index: number;
+  code: string;
+  sizeLabel: string;
+  screenshotId: string;
+  waybill: SlotSpec;
+  overview: SlotSpec;
 }
 
 const pickup = computed(() => props.stage === "pickup");
 const pkgList = computed<ParcelPackageItem[]>(() =>
   props.packages && props.packages.length ? props.packages : [{ code: "", size: "small" }],
 );
-// 方案 A：顺应驿站找件真实动线——先逐件核对取件码拍面单打勾（防漏件），全部找齐后最后合拍 1 张全景图
-const pickupSlots = computed<SlotSpec[]>(() => [
-  ...pkgList.value.map((pkg, idx) => ({
-    key: `waybill-${idx}`,
-    kind: "waybill" as const,
-    packageIndex: idx,
+
+// 每件包裹独立拍摄 1 张面单照 + 1 张全景照（不再要求全部快递合拍一张）
+const packageGroups = computed<PackageGroup[]>(() =>
+  pkgList.value.map((pkg, idx) => ({
+    index: idx,
     code: pkg.code || "",
     sizeLabel: sizeLabels[pkg.size] || "",
     screenshotId: pkg.screenshotId || "",
-    title: pkgList.value.length > 1 ? `${idx + 1}. 包裹 #${idx + 1} 面单照（必拍）` : "1. 快递面单照（必拍）",
-    tip: pkg.code
-      ? "找到该件后对准面单近拍，拍清取件码/单号即可打勾核对"
-      : "对准快递面单，拍清取件码/单号与收件信息",
+    waybill: {
+      key: `waybill-${idx}`,
+      kind: "waybill",
+      packageIndex: idx,
+      title: "面单照（必拍）",
+      caption: "近拍面单单号清晰",
+    },
+    overview: {
+      key: `overview-${idx}`,
+      kind: "overview",
+      packageIndex: idx,
+      title: "全景照（必拍）",
+      caption: "拍清该件外箱完好",
+    },
   })),
-  {
-    key: "overview",
-    kind: "overview",
-    title: pkgList.value.length > 1 ? `${pkgList.value.length + 1}. 全部 ${pkgList.value.length} 件全景图（必拍）` : "2. 包裹全景图（必拍）",
-    tip:
-      pkgList.value.length > 1
-        ? `全部 ${pkgList.value.length} 件找齐后平放同框，拍清件数与外箱完好状态`
-        : "拍清整个包裹外箱与封口完好状态",
-  },
-]);
-const nextPendingSlotKey = computed(() => pickupSlots.value.find((s) => !slotLocals[s.key])?.key || "");
+);
 
-// 多图槽位状态（pickup 模式）
+const pickupSlots = computed<SlotSpec[]>(() =>
+  packageGroups.value.flatMap((g) => [g.waybill, g.overview]),
+);
+
 const slotLocals = reactive<Record<string, string>>({});
 const slotRemotes = reactive<Record<string, string>>({});
 const slotUploadFailed = ref(false);
 const uploadProgress = reactive({ done: 0, total: 0 });
 
-// 单图状态（delivery 模式）
 const local = ref("");
 const remote = ref("");
 const busy = ref(false);
@@ -80,10 +87,10 @@ const lightboxIndex = ref(0);
 const prompt = computed(() => {
   if (pickup.value) {
     return pkgList.value.length > 1
-      ? `先逐件找到包裹拍面单核对（共 ${pkgList.value.length} 件），全部找齐后最后合拍 1 张全景图`
-      : "先拍 1 张面单近照，再拍 1 张包裹全景图（共 2 张）";
+      ? `共 ${pkgList.value.length} 件包裹：每件各拍 1 张面单照 + 1 张全景照（总计 ${pkgList.value.length * 2} 张）`
+      : "请为本件快递拍摄 1 张面单近照 + 1 张包裹全景照（共 2 张）";
   }
-  const countTip = pkgList.value.length > 1 ? `请确保全部 ${pkgList.value.length} 件包裹同框入镜，` : "";
+  const countTip = pkgList.value.length > 1 ? `请确保全部 ${pkgList.value.length} 件包裹入镜，` : "";
   return props.mode === "room"
     ? `${countTip}拍清包裹和寝室门牌，避开人脸与寝室内部`
     : `${countTip}拍清包裹和楼下交接点，避开人脸与面单`;
@@ -151,7 +158,7 @@ async function submitPickupPhotos() {
         result[i] = {
           kind: slot.kind,
           photoId: uploadedId,
-          ...(slot.packageIndex !== undefined ? { packageIndex: slot.packageIndex } : {}),
+          packageIndex: slot.packageIndex,
         };
       }
     };
@@ -208,62 +215,65 @@ async function usePhoto() {
       <text class="cam-guide__text">{{ prompt }}</text>
     </view>
 
-    <!-- 取件模式：按找件动线（先逐件面单核对 → 最后 1 张全部全景图）+ 示意图 -->
+    <!-- 取件模式：每件包裹独立拍 1 张面单照 + 1 张全景照 -->
     <template v-if="pickup">
-      <view class="slot-list">
+      <view class="pkg-group-list">
         <view
-          v-for="slot in pickupSlots"
-          :key="slot.key"
-          class="slot-card"
-          :class="{ 'is-done': !!slotLocals[slot.key], 'is-next': !slotLocals[slot.key] && nextPendingSlotKey === slot.key }"
+          v-for="group in packageGroups"
+          :key="group.index"
+          class="pkg-group"
+          :class="{ 'is-done': !!slotLocals[group.waybill.key] && !!slotLocals[group.overview.key] }"
         >
-          <view class="slot-card__head">
-            <text class="slot-card__title">{{ slot.title }}</text>
-            <text class="slot-card__status" :class="{ 'is-done': !!slotLocals[slot.key], 'is-next': !slotLocals[slot.key] && nextPendingSlotKey === slot.key }">
-              {{ slotLocals[slot.key] ? "✓ 已核对" : nextPendingSlotKey === slot.key ? "待拍这张" : "待拍摄" }}
+          <view class="pkg-group__head">
+            <view class="pkg-group__left">
+              <view class="pkg-group__idx"><text>{{ group.index + 1 }}</text></view>
+              <text class="pkg-group__title">{{ packageGroups.length > 1 ? `包裹 #${group.index + 1}` : "本单包裹" }}</text>
+              <text v-if="group.sizeLabel" class="pkg-group__size">{{ group.sizeLabel }}</text>
+            </view>
+            <text
+              class="pkg-group__badge"
+              :class="{ 'is-done': !!slotLocals[group.waybill.key] && !!slotLocals[group.overview.key] }"
+            >
+              {{ (slotLocals[group.waybill.key] ? 1 : 0) + (slotLocals[group.overview.key] ? 1 : 0) }}/2 张
             </text>
           </view>
-          <view v-if="slot.kind === 'waybill' && (slot.code || slot.sizeLabel || slot.screenshotId)" class="slot-pkg-bar">
-            <text v-if="slot.sizeLabel" class="slot-pkg-bar__size">{{ slot.sizeLabel }}</text>
-            <text v-if="slot.code" class="slot-pkg-bar__code">取件码 {{ slot.code }}</text>
-            <text v-if="slot.screenshotId" class="slot-pkg-bar__shot" @tap.stop="emit('viewScreenshot', slot.screenshotId)">查看本件截图</text>
-          </view>
-          <text class="slot-card__tip">{{ slot.tip }}</text>
 
-          <view v-if="!slotLocals[slot.key]" class="slot-empty" @tap="takeSlot(slot)">
-            <!-- 示意图（纯 CSS 矢量框图，零外链、离线秒显） -->
-            <view class="cam-diagram" :class="`cam-diagram--${slot.kind}`">
-              <view class="cam-corner cam-corner--tl" />
-              <view class="cam-corner cam-corner--tr" />
-              <view class="cam-corner cam-corner--bl" />
-              <view class="cam-corner cam-corner--br" />
-              <template v-if="slot.kind === 'overview'">
-                <view class="dia-boxes">
-                  <view class="dia-box dia-box--lg"><view class="dia-tape" /></view>
-                  <view class="dia-box dia-box--sm"><view class="dia-tape" /></view>
-                </view>
-                <text class="dia-caption">示意：全部包裹完整入镜</text>
-              </template>
-              <template v-else>
-                <view class="dia-label">
-                  <view class="dia-bars"><view /><view /><view /><view /><view /></view>
-                  <view class="dia-code-line">取件码 / 单号清晰</view>
-                  <view class="dia-meta-line" />
-                </view>
-                <text class="dia-caption">示意：近拍快递面单文字</text>
-              </template>
-            </view>
-            <view class="slot-shoot-btn"><text>点击拍照</text></view>
+          <view v-if="group.code || group.screenshotId" class="slot-pkg-bar">
+            <text v-if="group.code" class="slot-pkg-bar__code">取件码 {{ group.code }}</text>
+            <text v-else class="slot-pkg-bar__code">请核对截图取件</text>
+            <text v-if="group.screenshotId" class="slot-pkg-bar__shot" @tap.stop="emit('viewScreenshot', group.screenshotId)">查看本件截图</text>
           </view>
 
-          <view v-else class="slot-preview-row">
-            <view class="slot-thumb-wrap" @tap="previewSlot(slot.key)">
-              <image class="slot-thumb" :src="slotLocals[slot.key]" mode="aspectFill" />
-              <text class="slot-zoom">放大核对</text>
-            </view>
-            <view class="slot-preview-ops">
-              <text class="slot-ready-text">照片已拍摄，可点击左侧放大确认清晰度</text>
-              <button class="parcel-secondary slot-retake" :disabled="disabled || busy" @tap="takeSlot(slot)">重拍这张</button>
+          <view class="pkg-dual-grid">
+            <view v-for="slot in [group.waybill, group.overview]" :key="slot.key" class="dual-slot">
+              <view class="dual-slot__head">
+                <text class="dual-slot__title">{{ slot.title }}</text>
+                <text v-if="slotLocals[slot.key]" class="dual-slot__ok">✓</text>
+              </view>
+
+              <view v-if="!slotLocals[slot.key]" class="dual-slot__empty" @tap="takeSlot(slot)">
+                <view class="cam-mini-dia">
+                  <template v-if="slot.kind === 'overview'">
+                    <view class="dia-box dia-box--lg"><view class="dia-tape" /></view>
+                  </template>
+                  <template v-else>
+                    <view class="dia-label">
+                      <view class="dia-bars"><view /><view /><view /><view /></view>
+                      <view class="dia-code-line">面单清晰</view>
+                    </view>
+                  </template>
+                </view>
+                <text class="dual-slot__cap">{{ slot.caption }}</text>
+                <view class="dual-slot__btn"><text>点击拍照</text></view>
+              </view>
+
+              <view v-else class="dual-slot__filled">
+                <view class="dual-slot__thumb-wrap" @tap="previewSlot(slot.key)">
+                  <image class="dual-slot__thumb" :src="slotLocals[slot.key]" mode="aspectFill" />
+                  <text class="slot-zoom">放大核对</text>
+                </view>
+                <button class="parcel-secondary dual-slot__retake" :disabled="disabled || busy" @tap="takeSlot(slot)">重拍</button>
+              </view>
             </view>
           </view>
         </view>
@@ -283,7 +293,7 @@ async function usePhoto() {
               ? "重新提交取件照"
               : allPickupReady
                 ? `提交全部取件照（${capturedCount}/${pickupSlots.length}），完成取件`
-                : `请拍齐全部照片（已拍 ${capturedCount}/${pickupSlots.length} 张）`
+                : `请拍齐每件面单与全景照（已拍 ${capturedCount}/${pickupSlots.length} 张）`
         }}
       </button>
     </template>
@@ -315,7 +325,7 @@ async function usePhoto() {
     <text v-if="details" class="parcel-note">
       {{
         pickup
-          ? "取件需至少拍摄 1 张全部包裹全景图 + 每件快递各 1 张面单近照（仅本单收货人与运营可鉴权查看，保护隐私）。包裹破损请及时反馈异常。"
+          ? "每件快递需各拍 1 张面单近照 + 1 张该件全景照（仅本单收货人与运营可鉴权查看，保护隐私）。包裹破损请及时反馈异常。"
           : "拍清包裹与交接位置/寝室门牌，避开无关人脸与寝室内部；请勿摆拍。"
       }}
     </text>
@@ -327,47 +337,41 @@ async function usePhoto() {
 .cam-embed { margin-top: 18rpx; }
 .cam-guide { padding: 14rpx 18rpx; border-radius: 16rpx; background: #f3faf5; border: 1px solid #d5ecdc; margin-bottom: 16rpx; }
 .cam-guide__text { font-size: 24rpx; color: $p-deep-mid; line-height: 1.45; font-weight: 600; }
-.cam-cta { width: 100%; min-height: 88rpx; font-size: 29rpx; font-weight: 800; }
-.slot-list { display: flex; flex-direction: column; gap: 16rpx; }
-.slot-card { padding: 18rpx 20rpx; border-radius: 20rpx; background: #fff; border: 2rpx solid #dceae0; }
-.slot-card.is-next { border-color: $p-brand; box-shadow: 0 8rpx 20rpx rgba(22, 158, 75, 0.12); }
-.slot-card.is-done { border-color: #9ad8b0; background: #f9fdfb; }
-.slot-card__head { display: flex; align-items: center; justify-content: space-between; gap: 10rpx; }
-.slot-card__title { font-size: 26rpx; font-weight: 800; color: $p-deep; }
-.slot-card__status { font-size: 21rpx; font-weight: 700; color: #b45309; background: #fff4e5; padding: 4rpx 14rpx; border-radius: 999rpx; }
-.slot-card__status.is-next { color: #fff; background: $p-brand; }
-.slot-card__status.is-done { color: $p-brand; background: #e6f7ec; }
-.slot-pkg-bar { margin-top: 10rpx; padding: 10rpx 14rpx; border-radius: 12rpx; background: #f2f9f4; border: 1px dashed #a7d9b8; display: flex; align-items: center; gap: 12rpx; flex-wrap: wrap; }
-.slot-pkg-bar__size { font-size: 21rpx; font-weight: 700; color: $p-brand; background: #fff; padding: 3rpx 12rpx; border-radius: 999rpx; }
+.cam-cta { width: 100%; min-height: 88rpx; font-size: 28rpx; font-weight: 800; }
+.pkg-group-list { display: flex; flex-direction: column; gap: 18rpx; }
+.pkg-group { padding: 20rpx; border-radius: 22rpx; background: #fff; border: 2rpx solid #dceae0; }
+.pkg-group.is-done { border-color: #7cc99a; background: #f9fdfb; }
+.pkg-group__head { display: flex; align-items: center; justify-content: space-between; gap: 10rpx; }
+.pkg-group__left { display: flex; align-items: center; gap: 10rpx; }
+.pkg-group__idx { width: 42rpx; height: 42rpx; border-radius: 12rpx; background: $p-brand; color: #fff; font-size: 23rpx; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.pkg-group__title { font-size: 27rpx; font-weight: 800; color: $p-deep; }
+.pkg-group__size { font-size: 21rpx; font-weight: 700; color: $p-brand; background: #e8f7ee; padding: 3rpx 12rpx; border-radius: 999rpx; }
+.pkg-group__badge { font-size: 21rpx; font-weight: 700; color: #b45309; background: #fff4e5; padding: 4rpx 14rpx; border-radius: 999rpx; }
+.pkg-group__badge.is-done { color: $p-brand; background: #e6f7ec; }
+.slot-pkg-bar { margin-top: 12rpx; padding: 12rpx 14rpx; border-radius: 14rpx; background: #f2f9f4; border: 1px dashed #a7d9b8; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; flex-wrap: wrap; }
 .slot-pkg-bar__code { font-size: 28rpx; font-weight: 800; color: $p-deep; letter-spacing: 2rpx; font-variant-numeric: tabular-nums; flex: 1; }
 .slot-pkg-bar__shot { font-size: 21rpx; font-weight: 700; color: $p-brand; background: #fff; border: 1px solid #b8e0c7; padding: 4rpx 14rpx; border-radius: 999rpx; }
-.slot-card__tip { display: block; margin-top: 6rpx; font-size: 22rpx; color: $p-sub; line-height: 1.4; }
-.slot-empty { margin-top: 14rpx; display: flex; align-items: center; gap: 16rpx; padding: 16rpx; border-radius: 16rpx; background: #f5f9f6; border: 2rpx dashed #b7d9c3; }
-.cam-diagram { position: relative; flex: 1; min-height: 132rpx; padding: 16rpx 18rpx; border-radius: 14rpx; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8rpx; box-sizing: border-box; }
-.cam-corner { position: absolute; width: 16rpx; height: 16rpx; border-color: $p-brand; border-style: solid; }
-.cam-corner--tl { top: 8rpx; left: 8rpx; border-width: 4rpx 0 0 4rpx; border-radius: 4rpx 0 0 0; }
-.cam-corner--tr { top: 8rpx; right: 8rpx; border-width: 4rpx 4rpx 0 0; border-radius: 0 4rpx 0 0; }
-.cam-corner--bl { bottom: 8rpx; left: 8rpx; border-width: 0 0 4rpx 4rpx; border-radius: 0 0 0 4rpx; }
-.cam-corner--br { bottom: 8rpx; right: 8rpx; border-width: 0 4rpx 4rpx 0; border-radius: 0 0 4rpx 0; }
-.dia-boxes { display: flex; align-items: flex-end; gap: 10rpx; }
+.pkg-dual-grid { margin-top: 14rpx; display: grid; grid-template-columns: repeat(2, 1fr); gap: 14rpx; }
+.dual-slot { padding: 14rpx; border-radius: 16rpx; background: #f6faf7; border: 1px solid #dfebe3; display: flex; flex-direction: column; gap: 10rpx; }
+.dual-slot__head { display: flex; align-items: center; justify-content: space-between; }
+.dual-slot__title { font-size: 23rpx; font-weight: 800; color: $p-deep; }
+.dual-slot__ok { font-size: 22rpx; font-weight: 900; color: $p-brand; }
+.dual-slot__empty { display: flex; flex-direction: column; align-items: center; gap: 10rpx; padding: 14rpx 8rpx; border-radius: 14rpx; background: #fff; border: 2rpx dashed #b7d9c3; }
+.cam-mini-dia { height: 74rpx; display: flex; align-items: center; justify-content: center; }
 .dia-box { position: relative; border-radius: 8rpx; border: 3rpx solid #c48f56; background: #f7e6ce; }
 .dia-box--lg { width: 64rpx; height: 50rpx; }
-.dia-box--sm { width: 44rpx; height: 36rpx; }
 .dia-tape { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 16rpx; height: 14rpx; background: #d6a46c; }
-.dia-label { width: 156rpx; padding: 8rpx 10rpx; border-radius: 8rpx; border: 2rpx solid #cbd5e1; background: #f8fafc; display: flex; flex-direction: column; gap: 5rpx; box-sizing: border-box; }
-.dia-bars { display: flex; gap: 4rpx; height: 14rpx; align-items: stretch; }
+.dia-label { width: 120rpx; padding: 8rpx; border-radius: 8rpx; border: 2rpx solid #cbd5e1; background: #f8fafc; display: flex; flex-direction: column; gap: 5rpx; box-sizing: border-box; }
+.dia-bars { display: flex; gap: 4rpx; height: 12rpx; }
 .dia-bars view { flex: 1; background: #334155; border-radius: 2rpx; }
-.dia-code-line { font-size: 17rpx; font-weight: 800; color: $p-brand; text-align: center; background: #e8f7ee; border-radius: 4rpx; padding: 2rpx 4rpx; }
-.dia-meta-line { height: 6rpx; width: 70%; background: #cbd5e1; border-radius: 3rpx; }
-.dia-caption { font-size: 19rpx; color: $p-sub; font-weight: 600; }
-.slot-shoot-btn { flex: none; padding: 0 24rpx; height: 68rpx; line-height: 68rpx; border-radius: 999rpx; background: $p-brand; color: #fff; font-size: 24rpx; font-weight: 800; white-space: nowrap; }
-.slot-preview-row { margin-top: 14rpx; display: flex; align-items: center; gap: 16rpx; }
-.slot-thumb-wrap { position: relative; width: 140rpx; height: 140rpx; border-radius: 14rpx; overflow: hidden; flex: none; background: #edf3ee; }
-.slot-thumb { width: 100%; height: 100%; display: block; }
+.dia-code-line { font-size: 16rpx; font-weight: 800; color: $p-brand; text-align: center; background: #e8f7ee; border-radius: 4rpx; padding: 2rpx 0; }
+.dual-slot__cap { font-size: 19rpx; color: $p-sub; text-align: center; }
+.dual-slot__btn { padding: 0 22rpx; height: 52rpx; line-height: 52rpx; border-radius: 999rpx; background: $p-brand; color: #fff; font-size: 22rpx; font-weight: 800; }
+.dual-slot__filled { display: flex; flex-direction: column; gap: 10rpx; }
+.dual-slot__thumb-wrap { position: relative; width: 100%; height: 160rpx; border-radius: 12rpx; overflow: hidden; background: #edf3ee; }
+.dual-slot__thumb { width: 100%; height: 100%; display: block; }
 .slot-zoom { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-size: 18rpx; font-weight: 700; color: #fff; background: rgba(15, 23, 42, 0.6); padding: 3rpx 0; }
-.slot-preview-ops { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 10rpx; }
-.slot-ready-text { font-size: 22rpx; color: $p-sub; line-height: 1.4; }
-.slot-retake { min-height: 58rpx; padding: 0 24rpx; font-size: 23rpx; }
+.dual-slot__retake { width: 100%; min-height: 54rpx; padding: 0; font-size: 22rpx; margin: 0; }
 .preview-wrap { position: relative; margin-bottom: 8rpx; }
 .preview { width: 100%; height: 280rpx; border-radius: 18rpx; overflow: hidden; background: #f2f5f3; display: block; }
 .preview-hint { position: absolute; right: 14rpx; bottom: 14rpx; padding: 6rpx 14rpx; border-radius: 999rpx; background: rgba(15, 23, 42, 0.62); color: #fff; font-size: 20rpx; font-weight: 700; }

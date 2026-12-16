@@ -11,7 +11,6 @@ const emit = defineEmits<{
 }>();
 
 const index = ref(0);
-const scale = ref(1);
 const renderKey = ref(0);
 
 const safeList = computed(() => props.urls.filter(Boolean));
@@ -23,18 +22,13 @@ watch(
     if (!open) return;
     const maxIdx = Math.max(0, safeList.value.length - 1);
     index.value = Math.max(0, Math.min(maxIdx, Number(init) || 0));
-    scale.value = 1;
     renderKey.value++;
   },
   { immediate: true },
 );
 
 function resetZoom() {
-  scale.value = 1;
   renderKey.value++;
-}
-function toggleZoom() {
-  scale.value = scale.value > 1.2 ? 1 : 2.2;
 }
 function prev() {
   if (safeList.value.length <= 1) return;
@@ -46,9 +40,6 @@ function next() {
   index.value = (index.value + 1) % safeList.value.length;
   resetZoom();
 }
-function onScale(e: { detail?: { scale?: number } }) {
-  if (typeof e?.detail?.scale === "number") scale.value = e.detail.scale;
-}
 function close() {
   emit("close");
 }
@@ -56,14 +47,14 @@ function close() {
 <template>
   <view v-if="visible && currentUrl" class="plb-mask" @tap="close" @touchmove.stop.prevent>
     <view class="plb-top" @tap.stop>
-      <text class="plb-count">{{ safeList.length > 1 ? `${index + 1} / ${safeList.length}` : "双指缩放或点击放大" }}</text>
+      <text class="plb-count">{{ safeList.length > 1 ? `${index + 1} / ${safeList.length}` : "双指缩放查看" }}</text>
       <view class="plb-top__ops">
-        <text class="plb-btn" @tap="toggleZoom">{{ scale > 1.2 ? "还原" : "放大" }}</text>
+        <text class="plb-btn" @tap="resetZoom">还原大小</text>
         <text class="plb-close" @tap="close">✕</text>
       </view>
     </view>
 
-    <movable-area class="plb-stage" :scale-area="true" @tap.stop="toggleZoom">
+    <movable-area class="plb-stage" :scale-area="true" @tap.stop>
       <movable-view
         :key="`${renderKey}-${index}`"
         class="plb-view"
@@ -71,9 +62,8 @@ function close() {
         :scale="true"
         :scale-min="1"
         :scale-max="4"
-        :scale-value="scale"
+        :scale-value="1"
         :out-of-bounds="true"
-        @scale="onScale"
       >
         <image class="plb-img" :src="currentUrl" mode="aspectFit" />
       </movable-view>
@@ -81,7 +71,7 @@ function close() {
 
     <view class="plb-bottom" @tap.stop>
       <button v-if="safeList.length > 1" class="plb-nav" @tap="prev">‹ 上一张</button>
-      <text class="plb-tip">双指可自由缩放 · 拖动查看细节</text>
+      <text class="plb-tip">双指捏合缩放 · 拖动查看细节</text>
       <button v-if="safeList.length > 1" class="plb-nav" @tap="next">下一张 ›</button>
     </view>
   </view>

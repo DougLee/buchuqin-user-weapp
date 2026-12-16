@@ -78,6 +78,12 @@ function page(name, exposed, api, extra = {}, globals = {}) {
     ...extra,
   };
   vm.runInNewContext(js, {
+    setTimeout: (fn, ms) => {
+      const t = globalThis.setTimeout(fn, ms);
+      if (t && typeof t.unref === "function") t.unref();
+      return t;
+    },
+    clearTimeout: (t) => globalThis.clearTimeout(t),
     ...globals,
     exports,
     uni,
@@ -190,7 +196,7 @@ test("切换规格后的晚到报价不能覆盖新报价", async () => {
 });
 test("合并取件与收货信息：默认折叠代人取件并在提交时自动同步姓名手机号", async () => {
   const created = [];
-  const p = page("create", "form,extraOpen,submit", {
+  const p = page("create", "form,shot,extraOpen,submit", {
     ...initial,
     entry: async () => ({
       ...entry,
@@ -208,6 +214,7 @@ test("合并取件与收货信息：默认折叠代人取件并在提交时自�
   p.onLoad({});
   await tick();
   assert.equal(p.extraOpen.value, false);
+  p.shot.value = "/tmp/shot-1.jpg";
   Object.assign(p.form, {
     buildingId: "b",
     size: "small",
@@ -254,7 +261,7 @@ test("上传取件截图自动触发 OCR 填充取件码并校验手机尾号", 
   assert.equal(p.phoneTailWarning.value, "");
 });
 test("按显示顺序定位第一个漏项，折叠区有错会展开，楼下单跳过寝室资料", async () => {
-  const p = page("create", "form,submit,extraOpen,markedField,messageFor", {
+  const p = page("create", "form,shot,submit,extraOpen,markedField,messageFor,alertBanner", {
     ...initial,
     entry: async () => ({
       ...entry,
@@ -279,13 +286,16 @@ test("按显示顺序定位第一个漏项，折叠区有错会展开，楼下�
     assert.equal(anchors.at(-1), "#parcel-" + field);
     assert.equal(p.markedField.value, field);
     assert.ok(p.messageFor(field));
+    assert.ok(p.alertBanner.value);
   }
   await check("stationId");
   await check("buildingId", { stationId: "s" });
   await check("mode", { buildingId: "b" });
   await check("size", { mode: "room" });
   await check("pickupCode", { size: "small" });
-  await check("contactName", { pickupCode: "A" });
+  await check("shot", { pickupCode: "A" });
+  p.shot.value = "/tmp/shot-required.jpg";
+  await check("contactName");
   await check("contactPhone", { contactName: "收货人" });
   await check("floor", { contactPhone: "13000000000" });
   await check("room", { floor: "3" });
@@ -300,7 +310,7 @@ test("按显示顺序定位第一个漏项，折叠区有错会展开，楼下�
 test("提交未知时同一笔重试复用 requestId，零元单不启动微信支付", async () => {
   const payloads = [];
   let pays = 0;
-  const p = page("create", "form,submit,submissionUncertain", {
+  const p = page("create", "form,shot,submit,submissionUncertain", {
     ...initial,
     quote: async () => ({ fee: 600, payable: 0, discount: 600 }),
     create: async (data) => {
@@ -316,6 +326,7 @@ test("提交未知时同一笔重试复用 requestId，零元单不启动微信�
   });
   p.onLoad({});
   await tick();
+  p.shot.value = "/tmp/shot-retry.jpg";
   Object.assign(p.form, {
     buildingId: "b",
     size: "small",
@@ -885,7 +896,7 @@ test("抢单大厅区分无筛选空态与筛选后为空，清空筛选会重�
 
 test("下单页支持最多 10 个取件码独立选规格按件计费，详情页支持多张取件凭证鉴权查看", async () => {
   const created = [];
-  const p = page("create", "form,addPackage,setPackageSize,onPackageCodeInput,fullPrice,packageCount,submit", {
+  const p = page("create", "form,shot,setPackageShot,addPackage,setPackageSize,onPackageCodeInput,fullPrice,packageCount,submit", {
     ...initial,
     quote: async () => ({ fee: 1500, discount: 0, payable: 1500 }),
     create: async (payload) => {
@@ -895,6 +906,7 @@ test("下单页支持最多 10 个取件码独立选规格按件计费，详情�
   });
   p.onLoad({});
   await tick();
+  p.shot.value = "/tmp/shot-m0.jpg";
   Object.assign(p.form, {
     buildingId: "b",
     size: "small",
@@ -907,6 +919,7 @@ test("下单页支持最多 10 个取件码独立选规格按件计费，详情�
   p.addPackage();
   p.setPackageSize(1, "large");
   p.onPackageCodeInput(1, { detail: { value: "2-2-202" } });
+  p.setPackageShot(1, "/tmp/shot-m1.jpg");
   await nextTick();
   await tick();
   assert.equal(p.packageCount.value, 2);
@@ -914,8 +927,8 @@ test("下单页支持最多 10 个取件码独立选规格按件计费，详情�
   await p.submit();
   assert.equal(created.length, 1);
   assert.deepEqual(JSON.parse(JSON.stringify(created[0].items)), [
-    { size: "small", code: "1-1-101" },
-    { size: "large", code: "2-2-202" },
+    { size: "small", code: "1-1-101", screenshotId: "photo-id" },
+    { size: "large", code: "2-2-202", screenshotId: "photo-id" },
   ]);
 
   // 未先选规格直接点「多件同取」时应自动初始化默认小件，不能导致选规格死锁；且最多添加至 10 件
@@ -1025,4 +1038,23 @@ test("加急开关透传报价与下单、每件可独立传截图，大厅支�
   assert.equal(hallCalls.at(-1).tab, "waiting");
   await h.changeTab("accepted");
   assert.equal(hallCalls.at(-1).tab, "accepted");
+});
+
+test("下单页不显示已使用优惠券，且隐藏已用券不影响未达门槛券展示", async () => {
+  const p = page("create", "form,unavailableCoupons", {
+    ...initial,
+    coupons: async () => ({
+      available: [],
+      owned: [
+        { id: "c-used", name: "已用2元券", amount: 200, minSpend: 0, status: "used" },
+        { id: "c-min", name: "满10减3券", amount: 300, minSpend: 1000, status: "available" },
+      ],
+    }),
+  });
+  p.onLoad({});
+  await tick();
+  Object.assign(p.form, { buildingId: "b", mode: "downstairs", size: "small" });
+  await nextTick();
+  const ids = p.unavailableCoupons.value.map((c) => c.id);
+  assert.deepEqual(JSON.parse(JSON.stringify(ids)), ["c-min"]);
 });

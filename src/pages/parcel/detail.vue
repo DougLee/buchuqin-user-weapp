@@ -6,6 +6,7 @@ import { useSessionStore } from "../../stores/session";
 import { preloadPayTemplates, requestSubscribeAuth } from "../../utils/payment";
 import { choosePhoto, downloadPhoto, uploadParcelPhoto } from "./media";
 import ParcelCamera from "./ParcelCamera.vue";
+import ParcelPackagesCard from "./ParcelPackagesCard.vue";
 import PhotoLightbox from "./PhotoLightbox.vue";
 import ServiceSheet from "../../components/ServiceSheet.vue";
 import { ask, modeLabels, money, payWechat, pickParcelShareImage, remaining, sizeLabels, statuses, timeText, toast, visit } from "./ui";
@@ -117,6 +118,22 @@ const buyerPayable = computed(() => {
   const o = order.value;
   if (!o) return 0;
   return Math.max(0, o.fee - o.discount) + (o.tip || 0);
+});
+const buyerShareHint = computed(() => {
+  const st = order.value?.status;
+  if (st === "waiting") return "分享到群，有人顺路就帮你带了";
+  if (st === "accepted") return "分享到群，顺路的同学可以一起下单";
+  if (st === "delivering" || st === "delivered") return "分享到群，一起促使配送的更快";
+  return "";
+});
+const showDifferentPickup = computed(() => {
+  const o = order.value;
+  if (!o) return false;
+  const pn = (o.pickupName || "").trim();
+  const pp = (o.pickupPhone || "").trim();
+  const cn = (o.contactName || "").trim();
+  const cp = (o.contactPhone || "").trim();
+  return (!!pn && pn !== cn) || (!!pp && pp !== cp);
 });
 const settlementText = computed(() => {
   const o = order.value;
@@ -624,6 +641,15 @@ async function verify() {
           <text v-if="flowHint" class="flow-card__hint">{{ flowHint }}</text>
         </view>
 
+        <!-- 跑腿员专属：分享订单横幅（位于配送任务步骤下方） -->
+        <view v-if="isRunner && order.status !== 'closed'" class="parcel-card share-banner">
+          <view class="share-banner__copy">
+            <text class="share-banner__title">分享给同学一起顺路带</text>
+            <text class="share-banner__sub">发到群里，附近的人下单先派给你</text>
+          </view>
+          <button class="share-banner__btn" open-type="share">分享订单</button>
+        </view>
+
         <!-- 跑腿员专属：当前步骤置顶任务卡（不用 && current 避免相机 onHide 销毁组件丢照片！） -->
         <view v-if="isRunnerActive" class="parcel-card step-task-card">
           <template v-if="order.status === 'accepted'">
@@ -636,11 +662,11 @@ async function verify() {
               <text class="step-task__sub">取件地点</text>
               <text class="step-task__place">{{ order.stationName }}</text>
               <text v-if="hasMultiPackages" class="step-task__meta">共 {{ order.packages?.length }} 件包裹，请按下方逐件核对取件码并拍照</text>
-              <view v-else v-for="pf in displayPickupFields" :key="pf.key" class="step-task__code-row">
-                <text class="step-task__code-label">{{ pf.label }}</text>
-                <text class="step-task__code">{{ pf.value }}</text>
+              <view class="step-task__contact">
+                <text class="step-task__meta">收货人：{{ order.contactName || "同学" }} {{ order.contactPhone || "" }}</text>
+                <button v-if="order.contactPhone" class="step-task__call" @tap="call(order.contactPhone)">拨打电话</button>
               </view>
-              <text v-if="order.pickupName || order.pickupPhone" class="step-task__meta">预留：{{ order.pickupName }} {{ order.pickupPhone }}</text>
+              <text v-if="showDifferentPickup" class="step-task__meta">取件预留：{{ order.pickupName }} {{ order.pickupPhone }}</text>
               <view v-if="topScreenshotProofButtons.length" class="step-task__shots">
                 <button
                   v-for="sBtn in topScreenshotProofButtons"
@@ -654,7 +680,7 @@ async function verify() {
               </view>
               <view v-if="shownPhoto && topScreenshotProofButtons.some((b) => b.id === activePhotoId)" class="proof-box" @tap="previewLocal(shownPhoto)">
                 <image class="proof" mode="aspectFit" :src="shownPhoto" />
-                <text class="proof-hint">点击图片可全屏放大查看</text>
+                <text class="proof-hint">点击全屏查看（支持双指缩放）</text>
               </view>
             </view>
             <ParcelCamera
@@ -700,9 +726,12 @@ async function verify() {
               <input v-model.trim="code" class="step-verify-input" type="number" maxlength="6" placeholder="输入 6 位收货码" />
               <button class="primary-btn step-verify-btn" :disabled="busy || !code.trim()" @tap="verify">核验收货码并完成</button>
             </view>
-            <view class="step-task__foot">
-              <text class="step-task__foot-tip">若收货人未当面确认，送达满 24 小时后系统也将自动完成。</text>
-              <button v-if="order.contactPhone" class="step-task__mini-btn" @tap="call(order.contactPhone)">联系收货人</button>
+            <view class="step-task__box" style="margin-top: 18rpx">
+              <view class="step-task__contact" style="margin-top: 0; padding-top: 0; border-top: none">
+                <text class="step-task__meta">收货人：{{ order.contactName || "同学" }} {{ order.contactPhone || "" }}</text>
+                <button v-if="order.contactPhone" class="step-task__call" @tap="call(order.contactPhone)">拨打电话</button>
+              </view>
+              <text class="step-task__foot-tip" style="display: block; margin-top: 10rpx">若收货人未当面确认，送达满 24 小时后系统也将自动完成。</text>
             </view>
           </template>
         </view>
@@ -717,6 +746,15 @@ async function verify() {
           <text class="receipt-ticket__code">{{ order.receiptCode }}</text>
           <text class="receipt-ticket__tip">实际拿到包裹后，再将此 6 位码提供给跑腿员核销（与取件码无关）</text>
           <button v-if="has('confirm')" class="primary-btn step-verify-btn" style="margin-top: 18rpx" :disabled="busy" @tap="confirmAction('confirm', '确认已收到包裹？', '请核对已经实际收到本单包裹。')">确认已收到包裹</button>
+        </view>
+
+        <!-- 下单人专属：分享订单卡片（紧跟收货凭证下方，按状态动态文案） -->
+        <view v-if="isBuyer && buyerShareHint" class="parcel-card share-banner">
+          <view class="share-banner__copy">
+            <text class="share-banner__title">分享订单到微信群</text>
+            <text class="share-banner__sub">{{ buyerShareHint }}</text>
+          </view>
+          <button class="share-banner__btn" open-type="share">分享订单</button>
         </view>
 
         <view v-if="showGzhGuide" class="gzh-banner" @tap="gzhModal = true">
@@ -775,7 +813,7 @@ async function verify() {
               <text class="p-val">{{ order.packageSpecs.map((p, i) => `#${i + 1}${sizeLabels[p.size]}¥${money(p.fee)}`).join(" · ") }}</text>
             </view>
           </template>
-          <view v-if="isRunner && !isRunnerActive && order.contactMask" class="parcel-row"><text class="p-label">收货同学</text><text class="p-val">{{ order.contactMask }}（已隐私保护）</text></view>
+          <view v-if="isRunner && !isRunnerActive && order.contactMask" class="parcel-row"><text class="p-label">收货人</text><text class="p-val">{{ order.contactMask }}（已隐私保护）</text></view>
           <template v-if="isBuyer">
             <view class="parcel-row"><text class="p-label">基础服务费</text><text class="p-val">¥{{ money(order.fee) }}</text></view>
             <view v-if="(order.tip || 0) > 0" class="parcel-row"><text class="p-label">加急配送费</text><text class="p-val">+¥{{ money(order.tip) }}</text></view>
@@ -789,7 +827,6 @@ async function verify() {
             </view>
             <view v-if="settlementText" class="parcel-row"><text class="p-label">结算状态</text><text class="p-val">{{ settlementText }}</text></view>
           </template>
-          <view v-if="isRunnerActive && order.pickupCode && order.status !== 'accepted'" class="parcel-row"><text class="p-label">原取件码</text><text class="p-val">{{ order.pickupCode }}</text></view>
           <view v-if="isBuyer || isRunner" class="parcel-row detail-order-id">
             <text class="p-label">订单编号</text>
             <view class="detail-order-id__right">
@@ -799,64 +836,72 @@ async function verify() {
           </view>
         </view>
 
-        <view v-if="!isRunnerActive && current && (hasMultiPackages || displayPickupFields.length || order.contactName)" class="parcel-card">
-          <text class="parcel-card-title">取件与联系信息</text>
-          <template v-if="hasMultiPackages">
-            <view v-for="(pkg, idx) in order.packages" :key="idx" class="parcel-row">
-              <text class="p-label">包裹 #{{ idx + 1 }}（{{ sizeLabels[pkg.size] }}）</text>
-              <text class="p-val">{{ pkg.code || "-" }}</text>
+        <!-- 统一包裹取件信息卡（不同端与各状态保持一致展示包裹、取件码、截图、面单/全景照） -->
+        <ParcelPackagesCard
+          v-if="current && !(isRunnerActive && order.status === 'accepted') && (order.packages?.length || order.pickupCode || screenshotProofButtons.length || pickupProofButtons.length || order.deliveryPhoto)"
+          :order="order"
+          :active-photo-id="activePhotoId"
+          :shown-photo="shownPhoto"
+          :photo-loading="photoLoading"
+          @view-photo="showPhoto($event)"
+          @preview-local="previewLocal($event)"
+        />
+
+        <view v-if="!isRunnerActive && current && (order.contactName || order.contactPhone || showDifferentPickup)" class="parcel-card">
+          <text class="parcel-card-title">联系信息</text>
+          <view v-if="order.contactName || order.contactPhone" class="parcel-row"><text class="p-label">收货人</text><text class="p-val">{{ order.contactName }} {{ order.contactPhone }}</text></view>
+          <view v-if="showDifferentPickup" class="parcel-row"><text class="p-label">取件预留</text><text class="p-val">{{ order.pickupName }} {{ order.pickupPhone }}</text></view>
+        </view>
+
+        <view class="parcel-card ops-card">
+          <text class="parcel-card-title">{{ isRunner ? "其他操作" : "订单操作" }}</text>
+
+          <view v-if="has('accept') || has('pay')" class="ops-group ops-group--primary">
+            <button v-if="has('accept')" class="primary-btn ops-full-btn" @tap="visit('hall', 'focus=' + encodeURIComponent(id))">去大厅接这单</button>
+            <button v-if="has('pay')" class="primary-btn ops-full-btn" :disabled="busy" @tap="pay">继续支付</button>
+          </view>
+
+          <!-- 买家端分组：1) 补正取件资料 + 反馈问题；2) 联系客服（电话+微信）；3) 最底部取消订单 -->
+          <template v-if="isBuyer">
+            <view v-if="has('correct') || has('report')" class="ops-group">
+              <text class="ops-group__label">资料与反馈</text>
+              <view class="ops-group__row">
+                <button v-if="has('correct')" class="parcel-secondary ops-btn" @tap="openCorrect">补正取件资料</button>
+                <button v-if="has('report')" class="parcel-chip ops-btn" @tap="openReport">{{ order.status === "completed" ? "申请售后" : "反馈问题" }}</button>
+              </view>
+            </view>
+
+            <view class="ops-group">
+              <text class="ops-group__label">联系客服</text>
+              <view class="ops-group__row">
+                <button class="parcel-chip ops-btn" @tap="contactService">客服电话</button>
+                <button class="parcel-chip parcel-chip--wx ops-btn" @tap="openCampusWechat">客服微信</button>
+              </view>
+            </view>
+
+            <view v-if="canOrderAgain && order.status !== 'waiting' || has('requeue') || has('cancel')" class="ops-group ops-group--bottom">
+              <button v-if="canOrderAgain && order.status !== 'waiting'" class="parcel-secondary ops-full-btn" @tap="orderAgain">再下一单</button>
+              <button v-if="has('requeue')" class="parcel-secondary ops-full-btn" :disabled="busy" @tap="confirmAction('requeue', '强制退回抢单大厅？', '退回后原接单人将不再履约，本单会重新开放给其他跑腿员抢单，无需重新付款。')">强制退回大厅</button>
+              <button v-if="has('cancel')" class="parcel-danger ops-full-btn" :disabled="busy" @tap="confirmAction('cancel', '取消这笔订单？', isPickupOverdueForBuyer ? '因接单人超时未取件，取消后已付金额将立即原路退回，有效跑腿券自动退回。' : order.status === 'accepted' ? '接单 3 分钟内可免费取消，已付金额将立即原路退回，有效跑腿券自动退回。' : '已付金额将立即原路退回，有效跑腿券自动退回。')">{{ isPickupOverdueForBuyer ? "超时取消并退款" : order.status === "accepted" ? "取消订单（3分钟内）" : "取消订单" }}</button>
             </view>
           </template>
-          <view v-else v-for="pf in displayPickupFields" :key="pf.key" class="parcel-row"><text class="p-label">{{ pf.label }}</text><text class="p-val">{{ pf.value }}</text></view>
-          <view v-if="order.pickupName || order.pickupPhone" class="parcel-row"><text class="p-label">取件预留</text><text class="p-val">{{ order.pickupName }} {{ order.pickupPhone }}</text></view>
-          <view v-if="order.contactName || order.contactPhone" class="parcel-row"><text class="p-label">收货联系人</text><text class="p-val">{{ order.contactName }} {{ order.contactPhone }}</text></view>
-        </view>
 
-        <view v-if="screenshotProofButtons.length || pickupProofButtons.length || order.deliveryPhoto" class="parcel-card">
-          <text class="parcel-card-title">本单凭证</text>
-          <view class="parcel-actions proof-actions" style="margin-top: 0">
-            <button
-              v-for="sBtn in screenshotProofButtons"
-              :key="sBtn.id"
-              class="parcel-secondary"
-              :class="{ 'proof-btn--active': activePhotoId === sBtn.id }"
-              @tap="showPhoto(sBtn.id)"
-            >
-              {{ sBtn.label }}
-            </button>
-            <button
-              v-for="btn in pickupProofButtons"
-              :key="btn.id"
-              class="parcel-secondary"
-              :class="{ 'proof-btn--active': activePhotoId === btn.id }"
-              @tap="showPhoto(btn.id)"
-            >
-              {{ btn.label }}
-            </button>
-            <button v-if="order.deliveryPhoto" class="parcel-secondary" :class="{ 'proof-btn--active': activePhotoId === order.deliveryPhoto }" @tap="showPhoto(order.deliveryPhoto)">交付照</button>
-          </view>
-          <text v-if="photoLoading" class="parcel-note">正在加载凭证照片…</text>
-          <view v-else-if="shownPhoto && current" class="proof-box" @tap="previewLocal(shownPhoto)">
-            <image class="proof" mode="aspectFit" :src="shownPhoto" />
-            <text class="proof-hint">点击图片可全屏放大查看</text>
-          </view>
-        </view>
+          <!-- 配送端分组：1) 联系客服（反馈问题 + 客服电话 + 客服微信）；2) 退回大厅独立分组 -->
+          <template v-else-if="isRunner">
+            <view class="ops-group">
+              <text class="ops-group__label">联系客服</text>
+              <view class="ops-group__row">
+                <button v-if="has('report')" class="parcel-chip ops-btn" @tap="openReport">{{ order.status === "completed" ? "申请售后" : "反馈问题" }}</button>
+                <button class="parcel-chip ops-btn" @tap="contactService">客服电话</button>
+                <button class="parcel-chip parcel-chip--wx ops-btn" @tap="openCampusWechat">客服微信</button>
+              </view>
+            </view>
 
-        <view class="parcel-card">
-          <text class="parcel-card-title">{{ isRunnerActive ? "其他操作" : "订单操作" }}</text>
-          <view class="parcel-buttons">
-            <button v-if="has('accept')" class="primary-btn" @tap="visit('hall', 'focus=' + encodeURIComponent(id))">去大厅接这单</button>
-            <button v-if="has('pay')" class="primary-btn" :disabled="busy" @tap="pay">继续支付</button>
-            <button v-if="has('correct')" class="parcel-secondary" @tap="openCorrect">补正取件资料</button>
-            <button v-if="has('release')" class="parcel-secondary" :disabled="busy" @tap="confirmAction('release', '退回抢单大厅？', '未取件前可将本单退回大厅给其他同学接单（每日最多主动退单 2 次）。')">退回大厅</button>
-            <button v-if="has('report')" class="parcel-chip" @tap="openReport">{{ order.status === "completed" ? "申请售后" : "反馈问题" }}</button>
-            <button v-if="isBuyer || isRunner" class="parcel-chip" @tap="contactService">校区电话</button>
-            <button v-if="isBuyer || isRunner" class="parcel-chip parcel-chip--wx" @tap="openCampusWechat">校区微信</button>
-            <button class="parcel-chip parcel-chip--wx" open-type="share">分享订单</button>
-            <button v-if="canOrderAgain && order.status !== 'waiting'" class="parcel-secondary" @tap="orderAgain">再下一单</button>
-            <button v-if="has('requeue')" class="parcel-secondary" :disabled="busy" @tap="confirmAction('requeue', '强制退回抢单大厅？', '退回后原接单人将不再履约，本单会重新开放给其他跑腿员抢单，无需重新付款。')">强制退回大厅</button>
-            <button v-if="has('cancel')" class="parcel-danger" :disabled="busy" @tap="confirmAction('cancel', '取消这笔订单？', isPickupOverdueForBuyer ? '因接单人超时未取件，取消后已付金额将立即原路退回，有效跑腿券自动退回。' : order.status === 'accepted' ? '接单 3 分钟内可免费取消，已付金额将立即原路退回，有效跑腿券自动退回。' : '已付金额将立即原路退回，有效跑腿券自动退回。')">{{ isPickupOverdueForBuyer ? "超时取消并退款" : order.status === "accepted" ? "取消订单（3分钟内）" : "取消订单" }}</button>
-          </view>
+            <view v-if="has('release')" class="ops-group ops-group--bottom">
+              <text class="ops-group__label">无法继续配送</text>
+              <button class="parcel-secondary ops-full-btn" :disabled="busy" @tap="confirmAction('release', '退回抢单大厅？', '未取件前可将本单退回大厅给其他同学接单（每日最多主动退单 2 次）。')">退回大厅</button>
+            </view>
+          </template>
 
           <view v-if="form === 'correct'" class="detail-subform">
             <template v-if="hasMultiPackages && order.packages">
@@ -1060,6 +1105,20 @@ async function verify() {
 .runner-card__sub { font-size: 22rpx; color: $p-sub; line-height: 1.4; }
 .runner-card__call { flex: none; min-height: 68rpx; padding: 0 24rpx; font-size: 25rpx; }
 .parcel-chip--wx { background: #e8f7ee; color: $p-brand-ink; border: 1px solid #c3e4cf; }
+.share-banner { display: flex; align-items: center; justify-content: space-between; gap: 18rpx; padding: 22rpx 24rpx; background: linear-gradient(135deg, #fff7ed 0%, #fffbf5 100%); border: 2rpx solid #fdba74; }
+.share-banner__copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6rpx; }
+.share-banner__title { font-size: 27rpx; font-weight: 800; color: #9a3412; }
+.share-banner__sub { font-size: 23rpx; font-weight: 600; color: #c2410c; line-height: 1.4; }
+.share-banner__btn { flex: none; margin: 0; padding: 0 28rpx; height: 70rpx; line-height: 70rpx; border-radius: 999rpx; background: linear-gradient(135deg, #f97316 0%, #ea580c 100%); color: #fff; font-size: 25rpx; font-weight: 800; border: none; box-shadow: 0 8rpx 20rpx rgba(234, 88, 12, 0.24); }
+.share-banner__btn::after { border: none; }
+.ops-card { display: flex; flex-direction: column; gap: 18rpx; }
+.ops-group { display: flex; flex-direction: column; gap: 12rpx; padding: 18rpx; border-radius: 18rpx; background: #f7faf8; border: 1px solid #e4ede7; }
+.ops-group--primary { padding: 0; background: transparent; border: none; }
+.ops-group--bottom { background: #fff9f8; border-color: #f4dcd8; gap: 12rpx; }
+.ops-group__label { font-size: 22rpx; font-weight: 700; color: $p-sub; }
+.ops-group__row { display: flex; flex-wrap: wrap; gap: 12rpx; }
+.ops-btn { flex: 1; min-width: 180rpx; margin: 0; }
+.ops-full-btn { width: 100%; margin: 0; }
 .overdue-card { background: #fff9f2; border: 2rpx solid #f6d3a5; }
 .overdue-card__title { display: block; font-size: 30rpx; font-weight: 800; color: #9a4f0a; }
 .overdue-card__desc { display: block; margin-top: 8rpx; font-size: 24rpx; color: #7c4a15; line-height: 1.5; }

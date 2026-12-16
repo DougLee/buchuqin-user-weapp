@@ -198,6 +198,16 @@ export interface Page<T> {
   total: number;
   waitingCount?: number;
   acceptedCount?: number;
+  runnerActiveCount?: number;
+  runnerMaxLimit?: number;
+  latestActiveOrder?: {
+    id: string;
+    stationName: string;
+    buildingName: string;
+    status: ParcelStatus;
+    pickupBy?: string | null;
+    acceptedAt?: string | null;
+  } | null;
   userBuildingId?: string | null;
   userBuildingName?: string;
 }
@@ -221,8 +231,8 @@ export const parcelApi = {
   quote: (data: QuoteInput) => request<ParcelQuote>("/parcel/quote", { method: "POST", data }),
   create: (data: object) => request<ParcelOrder>("/parcel/orders", { method: "POST", data }),
   order: (id: string, silent = false) => request<ParcelOrder>(`/parcel/orders/${enc(id)}`, { silent }),
-  orders: (role: ParcelRole, page = 1, active = false, silent = false) =>
-    request<Page<ParcelOrder>>("/parcel/orders" + qs({ role, page, active: active ? "true" : undefined }), { silent }),
+  orders: (role: ParcelRole, page = 1, active = false, silent = false, status?: string) =>
+    request<Page<ParcelOrder>>("/parcel/orders" + qs({ role, page, active: active ? "true" : undefined, status }), { silent }),
   hall: (page = 1, filter: Record<string, string | undefined> = {}, opts: { pageSize?: number; silent?: boolean } = {}) =>
     request<Page<ParcelOrder>>("/parcel/hall" + qs({ page, pageSize: opts.pageSize, ...filter }), { silent: opts.silent }),
   agree: () => request("/parcel/runner/agree", { method: "POST" }),
