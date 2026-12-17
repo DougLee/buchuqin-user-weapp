@@ -2,7 +2,7 @@
 import { nightStoreLink, nightTimelineQuery } from "../../utils/nightLink";
 import { resolveNightBuildingId, resolveBusinessType, createBusinessRequestScope } from "../../utils/businessContext";
 import { computed, nextTick, onUnmounted, ref, shallowRef } from "vue";
-import { onLoad, onPageScroll, onShareAppMessage, onShareTimeline, onShow } from "@dcloudio/uni-app";
+import { onLoad, onShareAppMessage, onShareTimeline, onShow } from "@dcloudio/uni-app";
 import { api } from "../../api";
 import { track } from "../../utils/track";
 import { getAuthToken, isRetryable } from "../../api/request";
@@ -17,7 +17,9 @@ import { APP_NAME } from "../../config/app";
 import { nightApi } from "../../api/night";
 import { useNightCartStore } from "../../stores/nightCart";
 import type { NightProduct } from "../../types/night";
-import NightProductShelf from '../../components/NightProductShelf.vue';
+import NightProductShelf from "../../components/NightProductShelf.vue";
+import CategoryProductRow from "./components/CategoryProductRow.vue";
+import { useCategoryScrollSync, type CatSeg } from "./useCategoryScrollSync";
 /** IKQXK6 分类分享：选中有效分类时分享带 cat 深链（首页 onLoad 消费后
  *  switchTab 回本页并选中该分类）；all/秒杀回落默认品牌分享。
  *  imageUrl 用分类图（无图不传，微信截流首屏）。 */
@@ -197,12 +199,6 @@ function goNightCheckout() {
 const seckillName = computed(() => campusStore.seckillLabel || "限时秒杀");
 const featuredName = computed(() => campusStore.featuredLabel || "推荐");
 
-/** 完整流：每分类一段（空分类段不渲染，点空分类走空态视图） */
-interface CatSeg {
-  catId: string;
-  catName: string;
-  items: Product[];
-}
 const sections = shallowRef<CatSeg[]>([]);
 
 /** 渐进渲染（2026-09-19 道哥验收纠偏）：**以段为单位生长**——进页面只渲染
@@ -346,47 +342,16 @@ function syncSeckillSide() {
   else if (hasFeat && fIdx >= 0) categories.value[fIdx].name = featuredName.value;
 }
 
-let cachedWindowHeight = 0;
-function getWindowHeight(): number {
-  if (!cachedWindowHeight) {
-    // #ifdef H5
-    cachedWindowHeight = window.innerHeight || 667;
-    // #endif
-    // #ifndef H5
-    cachedWindowHeight = uni.getSystemInfoSync().windowHeight || 667;
-    // #endif
-  }
-  return cachedWindowHeight;
-}
-
-/** 严格段制的物理兜底：首段太短（<1.2 屏）时页面滚不动、续段永远触发不了——
- *  静默续段到刚好超出 1.2 屏（下一段只露头，滚动功能可用，初始视觉仍以首段为主） */
-async function ensureScrollable() {
-  const viewport = getWindowHeight();
-  // #ifdef H5
-  for (let i = 0; i < sections.value.length; i++) {
-    if (allRendered.value) return;
-    if (document.body.scrollHeight > viewport * 1.2) return;
-    extendRender();
-    await nextTick();
-  }
-  // #endif
-  // #ifndef H5
-  for (let i = 0; i < sections.value.length; i++) {
-    if (allRendered.value) return;
-    const h = await new Promise<number>((resolve) => {
-      uni
-        .createSelectorQuery()
-        .select(".page")
-        .boundingClientRect((r) => resolve((r as UniApp.NodeInfo)?.height ?? 0))
-        .exec();
-    });
-    if (h > viewport * 1.2) return;
-    extendRender();
-    await nextTick();
-  }
-  // #endif
-}
+const { ensureScrollable, scrollTopTo, scrollToCat } = useCategoryScrollSync({
+  active,
+  keyword,
+  loading,
+  nightMode,
+  sections,
+  viewSecs,
+  allRendered,
+  extendRender,
+});
 
 /** 秒杀预取（IKH0H9 体验）：onShow 与分类接口并行拉，侧栏秒杀项与分类项同拍
  *  出现（不再等商品全量+分组完成才注入）；load 复用此 Promise 不重拉 */
@@ -623,173 +588,8 @@ async function pick(id: string) {
   }
 }
 
-/** 滚到目标位置（H5 滚动层实测会漂移：documentElement 或 body——写双兼容；MP 页面滚动） */
-function scrollTopTo(target: number) {
-  // #ifdef H5
-  document.documentElement.scrollTop = target;
-  if (Math.abs(h5ScrollTop() - target) > 2) document.body.scrollTop = target;
-  // #endif
-  // #ifndef H5
-  uni.pageScrollTo({ scrollTop: Math.max(0, target), duration: 200 });
-  // #endif
-}
-
-/** 联动锚线：吸顶标题高(42px)＋8px 呼吸；点击直达落点即停在此线 */
-const ANCHOR = 50;
-
-/** 点击直达锁：直达期间挂锁禁联动（滚动途中位置不代表意图），到位后按终点校准 */
-let clickLock = false;
-let clickLockTimer: ReturnType<typeof setTimeout> | null = null;
-
-/** 平滑滚到分类段头：落点=段头顶停在锚线处。
- *  H5 直用原生 DOM 量取——uni SelectorQuery 的 boundingClientRect 在
- *  H5 页面滚动非 0 时返回值失真（实测混入滚动量，越滚越偏）。 */
-async function scrollToCat(id: string) {
-  await nextTick();
-  clickLock = true;
-  // #ifdef H5
-  const el = document.querySelector(`#cat-${id}`);
-  if (el) scrollTopTo(h5ScrollTop() + el.getBoundingClientRect().top - ANCHOR);
-  // #endif
-  // #ifndef H5
-  const rect = await new Promise<UniApp.NodeInfo | null>((resolve) => {
-    uni
-      .createSelectorQuery()
-      .select(`#cat-${id}`)
-      .boundingClientRect((r) => resolve(r as UniApp.NodeInfo | null))
-      .exec();
-  });
-  if (rect?.top != null)
-    uni.pageScrollTo({
-      scrollTop: Math.max(0, lastScrollTop + rect.top - ANCHOR),
-      duration: 200,
-    });
-  // #endif
-  // MP 滚动动画 200ms，动画结束再按终点位置校准高亮并解锁
-  if (clickLockTimer) clearTimeout(clickLockTimer);
-  clickLockTimer = setTimeout(() => {
-    clickLockTimer = null;
-    measureAndApply();
-    clickLock = false;
-  }, 260);
-}
-
-/** 滚动联动高亮（IKG8PC 终版）：段头越过锚线即切换；
- *  顶部区域（第一段头尚未越过）=首段（IKH0H9）。搜索态/空分类空态/骨架态停用。
- *  点击直达期间挂锁。合并 #render-tail 与各段头为单次 SelectorQuery。 */
-let segSyncAt = 0;
-let lastScrollTop = 0;
-function canMeasureCats(): boolean {
-  if (loading.value || keyword.value || !sections.value.length) return false;
-  if (
-    active.value !== "all" &&
-    !sections.value.some((s) => s.catId === active.value)
-  )
-    return false;
-  return true;
-}
-function onFlowScroll(scrollTop: number) {
-  if (nightMode.value) return;
-  lastScrollTop = scrollTop;
-  const now = Date.now();
-  if (now - segSyncAt < 150) return;
-  segSyncAt = now;
-  const needTail = !allRendered.value;
-  const needCats = !clickLock && canMeasureCats();
-  if (!needTail && !needCats) return;
-  const viewport = getWindowHeight();
-  // #ifdef H5
-  if (needTail) {
-    const tail = document.querySelector("#render-tail");
-    if (tail && tail.getBoundingClientRect().top < viewport) extendRender();
-  }
-  if (needCats) {
-    let cur = -1;
-    viewSecs.value.forEach((s, i) => {
-      const el = document.querySelector(`#cat-${s.catId}`);
-      if (el && el.getBoundingClientRect().top <= ANCHOR + 24) cur = i;
-    });
-    applyActive(cur);
-  }
-  // #endif
-  // #ifndef H5
-  const q = uni.createSelectorQuery();
-  if (needTail) q.select("#render-tail").boundingClientRect();
-  const rendered = needCats ? viewSecs.value : [];
-  rendered.forEach((s) => q.select(`#cat-${s.catId}`).boundingClientRect());
-  q.exec((rects: Array<{ top?: number } | null>) => {
-    if (!Array.isArray(rects)) return;
-    let offset = 0;
-    if (needTail) {
-      const tailRect = rects[0];
-      offset = 1;
-      if (tailRect && tailRect.top != null && tailRect.top < viewport) {
-        extendRender();
-      }
-    }
-    if (needCats) {
-      let cur = -1;
-      for (let i = 0; i < rendered.length; i++) {
-        const r = rects[offset + i];
-        if (r && (r.top ?? 9e9) <= ANCHOR + 24) cur = i;
-      }
-      applyActive(cur);
-    }
-  });
-  // #endif
-}
-/** 按当前各段头位置设定高亮（点击直达终点校准使用） */
-function measureAndApply() {
-  if (!canMeasureCats()) return;
-  const rendered = viewSecs.value;
-  // #ifdef H5
-  let cur = -1;
-  rendered.forEach((s, i) => {
-    const el = document.querySelector(`#cat-${s.catId}`);
-    if (el && el.getBoundingClientRect().top <= ANCHOR + 24) cur = i;
-  });
-  applyActive(cur);
-  // #endif
-  // #ifndef H5
-  const q = uni.createSelectorQuery();
-  rendered.forEach((s) =>
-    q.select(`#cat-${s.catId}`).boundingClientRect(),
-  );
-  q.exec((rects: Array<{ top?: number } | null>) => {
-    if (!Array.isArray(rects)) return;
-    let cur = -1;
-    rects.forEach((r, i) => {
-      if (r && (r.top ?? 9e9) <= ANCHOR + 24) cur = i;
-    });
-    applyActive(cur);
-  });
-  // #endif
-}
-function applyActive(cur: number) {
-  // IKH0H9：顶部回落（首段头尚未越过锚线）=首段——秒杀在时即秒杀，无「全部」
-  const hit =
-    cur >= 0 ? sections.value[cur].catId : (sections.value[0]?.catId ?? "all");
-  if (hit !== active.value) active.value = hit;
-}
-onPageScroll((e) => onFlowScroll(e.scrollTop));
-// #ifdef H5
-// H5 滚动层随渲染状态漂移（documentElement 或 body），读侧双兼容
-const h5ScrollTop = () =>
-  document.documentElement.scrollTop || document.body.scrollTop || 0;
-const onH5Scroll = () => onFlowScroll(h5ScrollTop());
-document.addEventListener("scroll", onH5Scroll, { passive: true });
-document.body.addEventListener("scroll", onH5Scroll, { passive: true });
-// uni-h5 页面结构下 scroll 事件传递不可靠——短轮询兜底驱动（卸载时清理）
-const h5ScrollTimer = setInterval(onH5Scroll, 300);
-// #endif
 onUnmounted(() => {
   if (searchDebounce) clearTimeout(searchDebounce);
-  if (clickLockTimer) clearTimeout(clickLockTimer);
-  // #ifdef H5
-  document.removeEventListener("scroll", onH5Scroll);
-  document.body.removeEventListener("scroll", onH5Scroll);
-  clearInterval(h5ScrollTimer);
-  // #endif
 });
 
 /** 商品详情跳转 */
@@ -861,95 +661,18 @@ const open = (id: string) => {
                   ? "没有找到相关商品，换个词试试吧"
                   : "这个分类暂时没货，去看看别的吧"
               }}</view
-            ><view
+            ><CategoryProductRow
               v-for="p in seg.items"
               :key="p.id"
-              class="item card"
-              @tap="open(p.id)"
-              ><image
-                class="item__image"
-                :src="p.image"
-                mode="aspectFit"
-                lazy-load
-                :alt="p.name"
-              /><view class="item__main"
-                ><text class="item__name">{{ p.name }}</text
-                ><text class="item__sub">{{ p.subtitle }}</text
-                ><view class="item__bottom"
-                  ><view class="item__pricegrp"
-                    ><text class="price"
-                      ><text class="price__symbol">¥</text
-                      >{{ fenToYuan(p.price) }}</text
-                    ><!-- IKBW0K：秒杀商品带划线原价（活动期 originalPrice=原价） -->
-                    <text v-if="p.originalPrice" class="item__strike"
-                      >¥{{ fenToYuan(p.originalPrice) }}</text
-                    ></view
-                  ><!-- 计数器（IK9AWL）：数量>0 时展开 − n ＋，数字不再是隐形加号；
-                       IKG8FF 秒杀限购：达到 limit 上限后 ＋ 禁用 -->
-                  <view v-if="qtyOf(p)" class="counter" @tap.stop
-                    ><button
-                      class="counter__btn counter__btn--minus"
-                      aria-label="减少一件"
-                      @tap.stop="setQty(p, qtyOf(p) - 1, seg.catId === 'seckill')"
-                    >
-                      −
-                    </button
-                    ><text class="counter__num">{{ qtyOf(p) }}</text
-                    ><button
-                      class="counter__btn"
-                      :class="{
-                        'counter__btn--cap':
-                          p.seckillLimit &&
-                          qtyOf(p) >= p.seckillLimit.limit,
-                        'add--closed': closedNow,
-                      }"
-                      :disabled="
-                        closedNow ||
-                        (!!p.seckillLimit &&
-                          qtyOf(p) >= p.seckillLimit.limit)
-                      "
-                      aria-label="增加一件"
-                      @tap.stop="setQty(p, qtyOf(p) + 1, seg.catId === 'seckill')"
-                    >
-                      ＋
-                    </button></view
-                  ><!-- IKG1C：闭店时 ＋ 置灰禁买，优先于已抢购 -->
-                  <button
-                    v-else-if="closedNow"
-                    class="add add--closed"
-                    disabled
-                    aria-label="已打烊"
-                  >
-                    ＋
-                  </button
-                  ><!-- IKG8FF：已抢购的秒杀商品置灰文案，不再给加购热区 -->
-                  <button
-                    v-else-if="p.seckillLimit?.purchased"
-                    class="add add--bought"
-                    disabled
-                    aria-label="已抢购"
-                  >
-                    已抢
-                  </button
-                  ><!-- IKGNMV：一单一秒杀——置灰改为可点 toast（2026-09-19 道哥） -->
-                  <button
-                    v-else-if="seckillLocked(p)"
-                    class="add add--bought"
-                    aria-label="一单限一个"
-                    @tap.stop="toastSeckillOnly"
-                  >
-                    限一
-                  </button><button
-                    v-else
-                    class="add"
-                    aria-label="加入购物车"
-                    @tap.stop="setQty(p, qtyOf(p) + 1, seg.catId === 'seckill')"
-                  >
-                    ＋
-                  </button></view
-                ></view
-              ></view
-            ></view
+              :product="p"
+              :quantity="qtyOf(p)"
+              :closed-now="closedNow"
+              :seckill-locked="seckillLocked(p)"
+              :is-seckill-seg="seg.catId === 'seckill'"
+              @open="open"
+              @set-qty="setQty"
+              @seckill-only="toastSeckillOnly"
+            /></view
           ><!-- IKG8PC 终版：完整流滚到底是真到底；#render-tail 是渐进渲染扩批锚点
               （距视口 2 屏即本地扩批，用户无感；全渲染完才显示「没有更多了」） -->
           <view v-if="products.length" id="render-tail" class="next-hint"
@@ -1099,109 +822,6 @@ $shelf-bottom-gap: 20rpx;
   padding: 26rpx 0 34rpx;
   font-size: 22rpx;
   color: $muted;
-}
-.item {
-  display: flex;
-  padding: 18rpx;
-  margin-bottom: 18rpx;
-  border-radius: 24rpx;
-}
-.item__image {
-  width: 150rpx;
-  height: 150rpx;
-  border-radius: 20rpx;
-  background: $primary-soft;
-  flex-shrink: 0;
-}
-.item__main {
-  flex: 1;
-  margin-left: 18rpx;
-  min-width: 0;
-}
-.item__name {
-  display: block;
-  font-size: 26rpx;
-  font-weight: 800;
-  line-height: 1.4;
-}
-.item__sub {
-  display: block;
-  color: $muted;
-  font-size: 22rpx;
-  margin-top: 4rpx;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.item__bottom {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 16rpx;
-}
-/* IKBW0K：促销价 + 划线原价左组（原价来自活动期 originalPrice） */
-.item__pricegrp {
-  display: flex;
-  align-items: baseline;
-  min-width: 0;
-}
-.item__strike {
-  margin-left: 10rpx;
-  font-size: 20rpx;
-  color: $muted;
-  text-decoration: line-through;
-}
-/* 触控热区（IK9AWL）：64rpx 视觉 + 透明外圈 ::after ≈ 88rpx 命中 */
-.add,
-.counter__btn {
-  margin: 0;
-  width: 64rpx;
-  height: 64rpx;
-  line-height: 60rpx;
-  padding: 0;
-  border-radius: 50%;
-  background: $primary;
-  color: #fff;
-  font-weight: 900;
-  font-size: 34rpx;
-  box-shadow: none;
-  position: relative;
-}
-.add::after,
-.counter__btn::after {
-  content: "";
-  position: absolute;
-  left: -12rpx;
-  top: -12rpx;
-  right: -12rpx;
-  bottom: -12rpx;
-}
-.counter {
-  display: flex;
-  align-items: center;
-  gap: 6rpx;
-}
-.counter__btn--minus {
-  background: $primary-soft;
-  color: $primary-dark;
-}
-/* IKG8FF：秒杀限购达到上限的 ＋ 与已抢购按钮——灰化禁用态；
-   IKG1C：闭店态加购按钮同款灰化（.add--closed） */
-.counter__btn--cap,
-.add--bought,
-.add--closed {
-  background: #e5e7e5;
-  color: $muted;
-}
-.add--bought {
-  font-size: 20rpx;
-  font-weight: 700;
-}
-.counter__num {
-  min-width: 40rpx;
-  text-align: center;
-  font-size: 28rpx;
-  font-weight: 900;
 }
 .cat-retry {
   padding: 110rpx 30rpx;

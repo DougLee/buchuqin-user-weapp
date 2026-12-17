@@ -1,0 +1,236 @@
+<script setup lang="ts">
+import type { ParcelOrder, PickupPhotoItem } from "../../api/parcel";
+import ParcelCamera from "./ParcelCamera.vue";
+import { money, timeText } from "./ui";
+
+defineProps<{
+  order: ParcelOrder;
+  orderId: string;
+  hasMultiPackages: boolean;
+  showDifferentPickup: boolean;
+  dropAddress: string;
+  topScreenshotProofButtons: Array<{ id: string; label: string }>;
+  activePhotoId: string;
+  shownPhoto: string;
+  canPickup: boolean;
+  canDeliver: boolean;
+  busy: boolean;
+  current: boolean;
+  verifyCode: string;
+}>();
+
+const emit = defineEmits<{
+  call: [phone: string];
+  showPhoto: [photoId: string];
+  previewLocal: [path: string];
+  pickupShot: [photo: string];
+  pickupPhotos: [photos: PickupPhotoItem[]];
+  deliverShot: [photo: string];
+  viewScreenshot: [photoId: string];
+  exception: [];
+  "update:verifyCode": [value: string];
+  verify: [];
+}>();
+
+function onVerifyInput(e: unknown) {
+  const detail = (e as { detail?: { value?: string }; target?: { value?: string } })?.detail;
+  const raw = detail?.value ?? (e as { target?: { value?: string } })?.target?.value ?? "";
+  emit("update:verifyCode", String(raw).trim());
+}
+</script>
+
+<template>
+  <view class="parcel-card step-task-card">
+    <template v-if="order.status === 'accepted'">
+      <view class="step-task__head">
+        <text class="step-task__kicker">第 1 步 · 待取件</text>
+        <text v-if="order.pickupBy" class="step-task__deadline"
+          >截止 {{ timeText(order.pickupBy) }}</text
+        >
+      </view>
+      <text class="step-task__title">前往取件并拍照</text>
+      <view class="step-task__box">
+        <text class="step-task__sub">取件地点</text>
+        <text class="step-task__place">{{ order.stationName }}</text>
+        <text v-if="hasMultiPackages" class="step-task__meta"
+          >共 {{ order.packages?.length }} 件包裹，请按下方逐件核对取件码并拍照</text
+        >
+        <view class="step-task__contact">
+          <text class="step-task__meta"
+            >收货人：{{ order.contactName || "同学" }}
+            {{ order.contactPhone || "" }}</text
+          >
+          <button
+            v-if="order.contactPhone"
+            class="step-task__call"
+            @tap="emit('call', order.contactPhone)"
+          >
+            拨打电话
+          </button>
+        </view>
+        <text v-if="showDifferentPickup" class="step-task__meta"
+          >取件预留：{{ order.pickupName }} {{ order.pickupPhone }}</text
+        >
+        <view v-if="topScreenshotProofButtons.length" class="step-task__shots">
+          <button
+            v-for="sBtn in topScreenshotProofButtons"
+            :key="sBtn.id"
+            class="step-task__mini-btn"
+            :class="{ 'proof-btn--active': activePhotoId === sBtn.id }"
+            @tap="emit('showPhoto', sBtn.id)"
+          >
+            查看{{ sBtn.label }}
+          </button>
+        </view>
+        <view
+          v-if="
+            shownPhoto &&
+            topScreenshotProofButtons.some((b) => b.id === activePhotoId)
+          "
+          class="proof-box"
+          @tap="emit('previewLocal', shownPhoto)"
+        >
+          <image class="proof" mode="aspectFit" :src="shownPhoto" />
+          <text class="proof-hint">点击全屏查看（支持双指缩放）</text>
+        </view>
+      </view>
+      <ParcelCamera
+        v-if="canPickup"
+        embedded
+        :order-id="orderId"
+        stage="pickup"
+        :mode="order.mode"
+        :packages="order.packages"
+        :disabled="busy || !current"
+        @ready="emit('pickupShot', $event)"
+        @ready-multi="emit('pickupPhotos', $event)"
+        @view-screenshot="emit('viewScreenshot', $event)"
+        @exception="emit('exception')"
+      />
+    </template>
+
+    <template v-else-if="order.status === 'delivering'">
+      <view class="step-task__head">
+        <text class="step-task__kicker">第 2 步 · 配送中</text>
+        <text class="step-task__done-tag">✓ 已拍照取件</text>
+      </view>
+      <text class="step-task__title">送达地点并拍照交付</text>
+      <view class="step-task__box">
+        <text class="step-task__sub">{{
+          order.mode === "downstairs" ? "送到楼下" : "送到寝室"
+        }}</text>
+        <text class="step-task__place">{{ dropAddress }}</text>
+        <view class="step-task__contact">
+          <text class="step-task__meta"
+            >收货人：{{ order.contactName || "同学" }}
+            {{ order.contactPhone || "" }}</text
+          >
+          <button
+            v-if="order.contactPhone"
+            class="step-task__call"
+            @tap="emit('call', order.contactPhone)"
+          >
+            拨打电话
+          </button>
+        </view>
+      </view>
+      <ParcelCamera
+        v-if="canDeliver"
+        embedded
+        :order-id="orderId"
+        stage="delivery"
+        :mode="order.mode"
+        :packages="order.packages"
+        :disabled="busy || !current"
+        @ready="emit('deliverShot', $event)"
+        @exception="emit('exception')"
+      />
+    </template>
+
+    <template v-else-if="order.status === 'delivered'">
+      <view class="step-task__head">
+        <text class="step-task__kicker">第 3 步 · 待核验</text>
+        <text class="step-task__done-tag">✓ 已拍照送达</text>
+      </view>
+      <text class="step-task__title">输入 6 位收货码，完成订单</text>
+      <text class="step-task__desc"
+        >请向收货人索要本单 6 位收货码；核验通过后立即结算报酬 ¥{{
+          money(order.reward)
+        }}。</text
+      >
+      <view class="step-verify-box">
+        <input
+          :value="verifyCode"
+          class="step-verify-input"
+          type="number"
+          maxlength="6"
+          placeholder="输入 6 位收货码"
+          @input="onVerifyInput"
+        />
+        <button
+          class="primary-btn step-verify-btn"
+          :disabled="busy || !verifyCode.trim()"
+          @tap="emit('verify')"
+        >
+          核验收货码并完成
+        </button>
+      </view>
+      <view class="step-task__box" style="margin-top: 18rpx">
+        <view
+          class="step-task__contact"
+          style="margin-top: 0; padding-top: 0; border-top: none"
+        >
+          <text class="step-task__meta"
+            >收货人：{{ order.contactName || "同学" }}
+            {{ order.contactPhone || "" }}</text
+          >
+          <button
+            v-if="order.contactPhone"
+            class="step-task__call"
+            @tap="emit('call', order.contactPhone)"
+          >
+            拨打电话
+          </button>
+        </view>
+        <text class="step-task__foot-tip" style="display: block; margin-top: 10rpx"
+          >若收货人未当面确认，送达满 24 小时后系统也将自动完成。</text
+        >
+      </view>
+    </template>
+  </view>
+</template>
+
+<style scoped lang="scss">
+@import "./parcel-tokens.scss";
+
+.parcel-card { background: #fff; border: 1px solid $p-border; border-radius: 26rpx; padding: 28rpx; margin-bottom: 22rpx; box-shadow: 0 8rpx 26rpx rgba(16, 42, 27, 0.045); }
+.primary-btn { margin: 0; border-radius: 999rpx; font-size: 27rpx; font-weight: 700; min-height: 78rpx; padding: 0 28rpx; display: inline-flex; align-items: center; justify-content: center; border: none; background: linear-gradient(135deg, $p-brand-bright 0%, $p-brand 100%); color: #fff; box-shadow: 0 8rpx 20rpx rgba(22, 158, 75, 0.22); }
+.primary-btn::after { border: none; }
+.primary-btn[disabled] { opacity: 0.55; box-shadow: none; }
+.proof-btn--active { background: #dff4e6 !important; color: $p-deep !important; border-color: $p-brand !important; }
+.proof-box { margin-top: 16rpx; }
+.proof { width: 100%; height: 380rpx; border-radius: 18rpx; background: #f4f7f5; display: block; }
+.proof-hint { display: block; margin-top: 8rpx; text-align: center; font-size: 22rpx; color: $p-sub; }
+.step-task-card { border: 2rpx solid #b7e3c6; background: linear-gradient(180deg, #f8fdf9 0%, #ffffff 32%); box-shadow: 0 12rpx 32rpx rgba(22, 158, 75, 0.1); }
+.step-task__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10rpx; }
+.step-task__kicker { font-size: 21rpx; font-weight: 800; color: $p-brand; background: #e5f7ec; padding: 4rpx 14rpx; border-radius: 999rpx; letter-spacing: 1rpx; }
+.step-task__deadline { font-size: 22rpx; font-weight: 700; color: #b45309; }
+.step-task__done-tag { font-size: 22rpx; font-weight: 700; color: $p-brand; }
+.step-task__title { display: block; font-size: 34rpx; font-weight: 800; color: $p-deep; line-height: 1.3; }
+.step-task__desc { display: block; margin-top: 10rpx; font-size: 24rpx; color: $p-sub; line-height: 1.5; }
+.step-task__box { margin-top: 18rpx; padding: 20rpx 22rpx; border-radius: 20rpx; background: #fff; border: 1px solid $p-border; }
+.step-task__sub { display: block; font-size: 21rpx; font-weight: 700; color: $p-sub; }
+.step-task__place { display: block; margin-top: 6rpx; font-size: 32rpx; font-weight: 800; color: $p-ink; line-height: 1.35; }
+.step-task__contact { margin-top: 16rpx; padding-top: 14rpx; border-top: 1px dashed #e2ece6; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.step-task__meta { display: block; margin-top: 10rpx; font-size: 24rpx; color: $p-sub; }
+.step-task__contact .step-task__meta { margin-top: 0; flex: 1; min-width: 0; }
+.step-task__call { flex: none; margin: 0; padding: 0 22rpx; height: 58rpx; line-height: 58rpx; border-radius: 999rpx; background: #e7f8ee; color: $p-brand; font-size: 24rpx; font-weight: 700; border: 1px solid #bce4c9; }
+.step-task__call::after, .step-task__mini-btn::after { border: none; }
+.step-task__mini-btn { margin: 14rpx 0 0; padding: 0 22rpx; height: 58rpx; line-height: 58rpx; border-radius: 999rpx; background: #f3f7f4; color: $p-deep; font-size: 23rpx; font-weight: 700; border: 1px solid $p-border; display: inline-flex; align-items: center; justify-content: center; }
+.step-verify-box { margin-top: 20rpx; display: flex; flex-direction: column; gap: 16rpx; }
+.step-verify-input { height: 96rpx; padding: 0 26rpx; border-radius: 20rpx; background: #fff; border: 2rpx solid #b7e3c6; font-size: 40rpx; font-weight: 800; color: $p-deep; text-align: center; letter-spacing: 10rpx; font-variant-numeric: tabular-nums; }
+.step-verify-btn { width: 100%; min-height: 88rpx; font-size: 30rpx; font-weight: 800; margin: 0; }
+.step-task__foot-tip { font-size: 22rpx; color: $p-sub; line-height: 1.45; }
+.step-task__shots { display: flex; flex-wrap: wrap; gap: 10rpx; margin-top: 10rpx; }
+.step-task__shots .step-task__mini-btn { margin-top: 0; }
+</style>

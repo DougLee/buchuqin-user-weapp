@@ -6,8 +6,10 @@ import { useSessionStore } from "../../stores/session";
 import { preloadPayTemplates, requestSubscribeAuth } from "../../utils/payment";
 import { wxLoginCode } from "../../utils/wxAuth";
 import { choosePhoto, downloadPhoto, uploadParcelPhoto } from "./media";
-import ParcelCamera from "./ParcelCamera.vue";
+import ParcelBuyerReceiptCard from "./ParcelBuyerReceiptCard.vue";
+import ParcelOrderOpsCard from "./ParcelOrderOpsCard.vue";
 import ParcelPackagesCard from "./ParcelPackagesCard.vue";
+import ParcelRunnerTaskCard from "./ParcelRunnerTaskCard.vue";
 import PhotoLightbox from "./PhotoLightbox.vue";
 import ServiceSheet from "../../components/ServiceSheet.vue";
 import { ask, modeLabels, money, payWechat, pickParcelShareImage, remaining, sizeLabels, statuses, timeText, toast, visit } from "./ui";
@@ -502,6 +504,9 @@ function onCorrectionCodeInput(index: number, e: unknown) {
   const raw = detail?.value ?? (e as { target?: { value?: string } })?.target?.value ?? "";
   correctionCodes.value[index] = String(raw).trim();
 }
+function onCorrectionFieldUpdate(key: keyof typeof correction, value: string) {
+  correction[key] = value;
+}
 
 async function correct() {
   const multi = hasMultiPackages.value;
@@ -676,146 +681,57 @@ async function verify() {
         </view>
 
         <!-- 跑腿员专属：当前步骤置顶任务卡（不用 && current 避免相机 onHide 销毁组件丢照片！） -->
-        <view v-if="isRunnerActive" class="parcel-card step-task-card">
-          <template v-if="order.status === 'accepted'">
-            <view class="step-task__head">
-              <text class="step-task__kicker">第 1 步 · 待取件</text>
-              <text v-if="order.pickupBy" class="step-task__deadline">截止 {{ timeText(order.pickupBy) }}</text>
-            </view>
-            <text class="step-task__title">前往取件并拍照</text>
-            <view class="step-task__box">
-              <text class="step-task__sub">取件地点</text>
-              <text class="step-task__place">{{ order.stationName }}</text>
-              <text v-if="hasMultiPackages" class="step-task__meta">共 {{ order.packages?.length }} 件包裹，请按下方逐件核对取件码并拍照</text>
-              <view class="step-task__contact">
-                <text class="step-task__meta">收货人：{{ order.contactName || "同学" }} {{ order.contactPhone || "" }}</text>
-                <button v-if="order.contactPhone" class="step-task__call" @tap="call(order.contactPhone)">拨打电话</button>
-              </view>
-              <text v-if="showDifferentPickup" class="step-task__meta">取件预留：{{ order.pickupName }} {{ order.pickupPhone }}</text>
-              <view v-if="topScreenshotProofButtons.length" class="step-task__shots">
-                <button
-                  v-for="sBtn in topScreenshotProofButtons"
-                  :key="sBtn.id"
-                  class="step-task__mini-btn"
-                  :class="{ 'proof-btn--active': activePhotoId === sBtn.id }"
-                  @tap="showPhoto(sBtn.id)"
-                >
-                  查看{{ sBtn.label }}
-                </button>
-              </view>
-              <view v-if="shownPhoto && topScreenshotProofButtons.some((b) => b.id === activePhotoId)" class="proof-box" @tap="previewLocal(shownPhoto)">
-                <image class="proof" mode="aspectFit" :src="shownPhoto" />
-                <text class="proof-hint">点击全屏查看（支持双指缩放）</text>
-              </view>
-            </view>
-            <ParcelCamera
-              v-if="has('pickup')"
-              embedded
-              :order-id="id"
-              stage="pickup"
-              :mode="order.mode"
-              :packages="order.packages"
-              :disabled="busy || !current"
-              @ready="useShot('pickup', $event)"
-              @ready-multi="usePickupPhotos($event)"
-              @view-screenshot="openPackageScreenshot($event)"
-              @exception="openReport"
-            />
-          </template>
+        <ParcelRunnerTaskCard
+          v-if="isRunnerActive"
+          :order="order"
+          :order-id="id"
+          :has-multi-packages="hasMultiPackages"
+          :show-different-pickup="showDifferentPickup"
+          :drop-address="dropAddress"
+          :top-screenshot-proof-buttons="topScreenshotProofButtons"
+          :active-photo-id="activePhotoId"
+          :shown-photo="shownPhoto"
+          :can-pickup="has('pickup')"
+          :can-deliver="has('deliver')"
+          :busy="busy"
+          :current="current"
+          v-model:verify-code="code"
+          @call="call"
+          @show-photo="showPhoto"
+          @preview-local="previewLocal"
+          @pickup-shot="useShot('pickup', $event)"
+          @pickup-photos="usePickupPhotos"
+          @deliver-shot="useShot('deliver', $event)"
+          @view-screenshot="openPackageScreenshot"
+          @exception="openReport"
+          @verify="verify"
+        />
 
-          <template v-else-if="order.status === 'delivering'">
-            <view class="step-task__head">
-              <text class="step-task__kicker">第 2 步 · 配送中</text>
-              <text class="step-task__done-tag">✓ 已拍照取件</text>
-            </view>
-            <text class="step-task__title">送达地点并拍照交付</text>
-            <view class="step-task__box">
-              <text class="step-task__sub">{{ order.mode === "downstairs" ? "送到楼下" : "送到寝室" }}</text>
-              <text class="step-task__place">{{ dropAddress }}</text>
-              <view class="step-task__contact">
-                <text class="step-task__meta">收货人：{{ order.contactName || "同学" }} {{ order.contactPhone || "" }}</text>
-                <button v-if="order.contactPhone" class="step-task__call" @tap="call(order.contactPhone)">拨打电话</button>
+        <!-- 下单人专属：6 位收货码凭证卡、服务号引导、超时干预与接单人信息 -->
+        <ParcelBuyerReceiptCard
+          :order="order"
+          :is-buyer="isBuyer"
+          :can-confirm="has('confirm')"
+          :busy="busy"
+          :show-gzh-guide="showGzhGuide"
+          :is-pickup-overdue="isPickupOverdueForBuyer"
+          :buyer-intervention-mins="buyerInterventionMins"
+          @copy-receipt-code="copyReceiptCode"
+          @confirm-action="confirmAction"
+          @open-gzh="gzhModal = true"
+          @call="call"
+        >
+          <template #after-receipt>
+            <!-- 下单人专属：分享订单卡片（紧跟收货凭证下方，按状态动态文案） -->
+            <view v-if="isBuyer && buyerShareHint" class="parcel-card share-banner">
+              <view class="share-banner__copy">
+                <text class="share-banner__title">分享订单到微信群</text>
+                <text class="share-banner__sub">{{ buyerShareHint }}</text>
               </view>
-            </view>
-            <ParcelCamera v-if="has('deliver')" embedded :order-id="id" stage="delivery" :mode="order.mode" :packages="order.packages" :disabled="busy || !current" @ready="useShot('deliver', $event)" @exception="openReport" />
-          </template>
-
-          <template v-else-if="order.status === 'delivered'">
-            <view class="step-task__head">
-              <text class="step-task__kicker">第 3 步 · 待核验</text>
-              <text class="step-task__done-tag">✓ 已拍照送达</text>
-            </view>
-            <text class="step-task__title">输入 6 位收货码，完成订单</text>
-            <text class="step-task__desc">请向收货人索要本单 6 位收货码；核验通过后立即结算报酬 ¥{{ money(order.reward) }}。</text>
-            <view class="step-verify-box">
-              <input v-model.trim="code" class="step-verify-input" type="number" maxlength="6" placeholder="输入 6 位收货码" />
-              <button class="primary-btn step-verify-btn" :disabled="busy || !code.trim()" @tap="verify">核验收货码并完成</button>
-            </view>
-            <view class="step-task__box" style="margin-top: 18rpx">
-              <view class="step-task__contact" style="margin-top: 0; padding-top: 0; border-top: none">
-                <text class="step-task__meta">收货人：{{ order.contactName || "同学" }} {{ order.contactPhone || "" }}</text>
-                <button v-if="order.contactPhone" class="step-task__call" @tap="call(order.contactPhone)">拨打电话</button>
-              </view>
-              <text class="step-task__foot-tip" style="display: block; margin-top: 10rpx">若收货人未当面确认，送达满 24 小时后系统也将自动完成。</text>
+              <button class="share-banner__btn" open-type="share">分享订单</button>
             </view>
           </template>
-        </view>
-
-        <!-- 下单人专属：独立高亮 6 位收货码凭证卡（与取件码彻底分开，避免混淆） -->
-        <view v-if="isBuyer && order.receiptCode && !['pending_payment', 'closed', 'completed'].includes(order.status)" class="parcel-card receipt-ticket">
-          <view class="receipt-ticket__head">
-            <text class="receipt-ticket__tag">{{ has('confirm') ? "包裹已送达 · 请核对收货" : "收货凭证 · 切勿提前泄露" }}</text>
-            <text class="receipt-ticket__copy" @tap="copyReceiptCode">复制</text>
-          </view>
-          <text class="receipt-ticket__title">6 位收货码</text>
-          <text class="receipt-ticket__code">{{ order.receiptCode }}</text>
-          <text class="receipt-ticket__tip">实际拿到包裹后，再将此 6 位码提供给跑腿员核销（与取件码无关）</text>
-          <button v-if="has('confirm')" class="primary-btn step-verify-btn" style="margin-top: 18rpx" :disabled="busy" @tap="confirmAction('confirm', '确认已收到包裹？', '请核对已经实际收到本单包裹。')">确认已收到包裹</button>
-        </view>
-
-        <!-- 下单人专属：分享订单卡片（紧跟收货凭证下方，按状态动态文案） -->
-        <view v-if="isBuyer && buyerShareHint" class="parcel-card share-banner">
-          <view class="share-banner__copy">
-            <text class="share-banner__title">分享订单到微信群</text>
-            <text class="share-banner__sub">{{ buyerShareHint }}</text>
-          </view>
-          <button class="share-banner__btn" open-type="share">分享订单</button>
-        </view>
-
-        <view v-if="showGzhGuide" class="gzh-banner" @tap="gzhModal = true">
-          <view class="gzh-banner__copy">
-            <text class="gzh-banner__title">关注服务号，实时接收订单进度</text>
-            <text class="gzh-banner__sub">接单、取件、送达、退款等节点第一时间微信通知</text>
-          </view>
-          <text class="gzh-banner__cta">去关注 ›</text>
-        </view>
-
-        <view v-if="isPickupOverdueForBuyer" class="parcel-card overdue-card">
-          <text class="overdue-card__title">接单人超过 {{ buyerInterventionMins }} 分钟仍未取件</text>
-          <text class="overdue-card__desc">你可以将本单强制退回抢单大厅重新匹配跑腿员，或直接取消订单并原路退款。</text>
-          <view class="parcel-actions" style="margin-top: 16rpx">
-            <button class="primary-btn" :disabled="busy" @tap="confirmAction('requeue', '强制退回抢单大厅？', '退回后原接单人将不再履约，本单会重新开放给其他跑腿员抢单，无需重新付款。')">强制退回大厅</button>
-            <button class="parcel-danger" :disabled="busy" @tap="confirmAction('cancel', '取消这笔订单？', '因接单人超时未取件，取消后已付金额将立即原路退回，有效跑腿券自动退回。')">取消并退款</button>
-          </view>
-        </view>
-
-        <view v-if="isBuyer && order.runnerInfo" class="parcel-card runner-card">
-          <view class="runner-card__body">
-            <view class="runner-card__avatar"><text>{{ order.runnerInfo.name.slice(0, 1) }}</text></view>
-            <view class="runner-card__info">
-              <text class="runner-card__label">接单跑腿员</text>
-              <text class="runner-card__name">{{ order.runnerInfo.name }}</text>
-              <text class="runner-card__sub">
-                {{
-                  order.runnerInfo.phone
-                    ? "履约中可随时电话沟通取送进度"
-                    : "订单已完结，跑腿员联系方式已自动保护隐藏"
-                }}
-              </text>
-            </view>
-            <button v-if="order.runnerInfo.phone" class="parcel-secondary runner-card__call" @tap="call(order.runnerInfo.phone)">联系跑腿员</button>
-          </view>
-        </view>
+        </ParcelBuyerReceiptCard>
 
         <view class="parcel-card">
           <view class="detail-route">
@@ -878,83 +794,34 @@ async function verify() {
           <view v-if="showDifferentPickup" class="parcel-row"><text class="p-label">取件预留</text><text class="p-val">{{ order.pickupName }} {{ order.pickupPhone }}</text></view>
         </view>
 
-        <view class="parcel-card ops-card">
-          <text class="parcel-card-title">{{ isRunner ? "其他操作" : "订单操作" }}</text>
-
-          <view v-if="has('accept') || has('pay')" class="ops-group ops-group--primary">
-            <button v-if="has('accept')" class="primary-btn ops-full-btn" @tap="visit('hall', 'focus=' + encodeURIComponent(id))">去大厅接这单</button>
-            <button v-if="has('pay')" class="primary-btn ops-full-btn" :disabled="busy" @tap="pay">继续支付</button>
-          </view>
-
-          <!-- 买家端分组：1) 补正取件资料 + 反馈问题；2) 联系客服（电话+微信）；3) 最底部取消订单 -->
-          <template v-if="isBuyer">
-            <view v-if="has('correct') || has('report')" class="ops-group">
-              <text class="ops-group__label">资料与反馈</text>
-              <view class="ops-group__row">
-                <button v-if="has('correct')" class="parcel-secondary ops-btn" @tap="openCorrect">补正取件资料</button>
-                <button v-if="has('report')" class="parcel-chip ops-btn" @tap="openReport">{{ order.status === "completed" ? "申请售后" : "反馈问题" }}</button>
-              </view>
-            </view>
-
-            <view class="ops-group">
-              <text class="ops-group__label">联系客服</text>
-              <view class="ops-group__row">
-                <button class="parcel-chip ops-btn" @tap="contactService">客服电话</button>
-                <button class="parcel-chip parcel-chip--wx ops-btn" @tap="openCampusWechat">客服微信</button>
-              </view>
-            </view>
-
-            <view v-if="canOrderAgain && order.status !== 'waiting' || has('requeue') || has('cancel')" class="ops-group ops-group--bottom">
-              <button v-if="canOrderAgain && order.status !== 'waiting'" class="parcel-secondary ops-full-btn" @tap="orderAgain">再下一单</button>
-              <button v-if="has('requeue')" class="parcel-secondary ops-full-btn" :disabled="busy" @tap="confirmAction('requeue', '强制退回抢单大厅？', '退回后原接单人将不再履约，本单会重新开放给其他跑腿员抢单，无需重新付款。')">强制退回大厅</button>
-              <button v-if="has('cancel')" class="parcel-danger ops-full-btn" :disabled="busy" @tap="confirmAction('cancel', '取消这笔订单？', isPickupOverdueForBuyer ? '因接单人超时未取件，取消后已付金额将立即原路退回，有效跑腿券自动退回。' : order.status === 'accepted' ? '接单 3 分钟内可免费取消，已付金额将立即原路退回，有效跑腿券自动退回。' : '已付金额将立即原路退回，有效跑腿券自动退回。')">{{ isPickupOverdueForBuyer ? "超时取消并退款" : order.status === "accepted" ? "取消订单（3分钟内）" : "取消订单" }}</button>
-            </view>
-          </template>
-
-          <!-- 配送端分组：1) 联系客服（反馈问题 + 客服电话 + 客服微信）；2) 退回大厅独立分组 -->
-          <template v-else-if="isRunner">
-            <view class="ops-group">
-              <text class="ops-group__label">联系客服</text>
-              <view class="ops-group__row">
-                <button v-if="has('report')" class="parcel-chip ops-btn" @tap="openReport">{{ order.status === "completed" ? "申请售后" : "反馈问题" }}</button>
-                <button class="parcel-chip ops-btn" @tap="contactService">客服电话</button>
-                <button class="parcel-chip parcel-chip--wx ops-btn" @tap="openCampusWechat">客服微信</button>
-              </view>
-            </view>
-
-            <view v-if="has('release')" class="ops-group ops-group--bottom">
-              <text class="ops-group__label">无法继续配送</text>
-              <button class="parcel-secondary ops-full-btn" :disabled="busy" @tap="confirmAction('release', '退回抢单大厅？', '未取件前可将本单退回大厅给其他同学接单（每日最多主动退单 2 次）。')">退回大厅</button>
-            </view>
-          </template>
-
-          <view v-if="form === 'correct'" class="detail-subform">
-            <template v-if="hasMultiPackages && order.packages">
-              <label v-for="(pkg, idx) in order.packages" :key="'cc-' + idx" class="parcel-row">
-                <text class="p-label">包裹 #{{ idx + 1 }}（{{ sizeLabels[pkg.size] }}）</text>
-                <input :value="correctionCodes[idx]" maxlength="80" :placeholder="`填写包裹 #${idx + 1} 取件码`" @input="onCorrectionCodeInput(idx, $event)" />
-              </label>
-            </template>
-            <label v-else class="parcel-row">
-              <text class="p-label">取件码</text><input v-model.trim="correction.pickupCode" maxlength="120" />
-            </label>
-            <label v-for="(label, key) in { pickupName: '取件人姓名', pickupPhone: '取件手机号', contactName: '收货人姓名', contactPhone: '收货手机号' }" :key="key" class="parcel-row">
-              <text class="p-label">{{ label }}</text><input v-model.trim="correction[key]" maxlength="120" />
-            </label>
-            <view v-if="correctionShot" class="p-shot-preview" style="margin-top: 16rpx">
-              <view class="p-shot-thumb-wrap" @tap="previewLocal(correctionShot)"><image class="p-shot-thumb" :src="correctionShot" mode="aspectFill" /><text class="p-shot-zoom">点击放大</text></view>
-              <view class="p-shot-body">
-                <text class="p-shot-title">已选择补正截图</text>
-                <text class="p-shot-status">点击缩略图可放大核对，点「保存补正」提交</text>
-                <view class="p-shot-ops"><button class="p-shot-act" @tap="pick('correct')">更换截图</button><button class="p-shot-act p-shot-act--ghost" @tap="correctionShot = ''">移除</button></view>
-              </view>
-            </view>
-            <view class="parcel-actions">
-              <button class="parcel-secondary" @tap="pick('correct')">{{ correctionShot ? "重新选择截图" : "补充短信截图" }}</button>
-              <button class="primary-btn" :disabled="busy" @tap="correct">保存补正</button>
-            </view>
-          </view>
-        </view>
+        <ParcelOrderOpsCard
+          :order="order"
+          :is-buyer="isBuyer"
+          :is-runner="isRunner"
+          :actions="actions"
+          :busy="busy"
+          :can-order-again="!!canOrderAgain"
+          :is-pickup-overdue="isPickupOverdueForBuyer"
+          :show-correct-form="form === 'correct'"
+          :has-multi-packages="hasMultiPackages"
+          :correction="correction"
+          :correction-codes="correctionCodes"
+          :correction-shot="correctionShot"
+          @go-hall="visit('hall', 'focus=' + encodeURIComponent(id))"
+          @pay="pay"
+          @open-correct="openCorrect"
+          @open-report="openReport"
+          @contact-service="contactService"
+          @open-campus-wechat="openCampusWechat"
+          @order-again="orderAgain"
+          @confirm-action="confirmAction"
+          @correction-code-input="onCorrectionCodeInput"
+          @update-correction-field="onCorrectionFieldUpdate"
+          @preview-local="previewLocal"
+          @pick-correct-shot="pick('correct')"
+          @clear-correct-shot="correctionShot = ''"
+          @submit-correct="correct"
+        />
 
         <view v-if="order.events?.length" class="parcel-card">
           <text class="parcel-card-title">订单记录</text>
@@ -1020,13 +887,6 @@ async function verify() {
 .detail-alerts { display: flex; flex-direction: column; gap: 10rpx; margin-bottom: 18rpx; }
 .detail-alert { padding: 14rpx 20rpx; border-radius: 16rpx; background: #fff4e8; border: 1px solid #f7d9b5; color: #a64d0a; font-size: 24rpx; font-weight: 600; line-height: 1.45; }
 .detail-alert--reply { background: #eef8f1; border-color: #bce4c9; color: $p-deep; }
-.receipt-ticket { border: 2rpx solid #f3b562; background: linear-gradient(135deg, #fffaf0 0%, #fff4df 100%); box-shadow: 0 10rpx 28rpx rgba(217, 119, 6, 0.14); }
-.receipt-ticket__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10rpx; }
-.receipt-ticket__tag { font-size: 21rpx; font-weight: 800; color: #b45309; background: #fde9c4; padding: 5rpx 14rpx; border-radius: 999rpx; }
-.receipt-ticket__copy { font-size: 23rpx; font-weight: 700; color: #b45309; padding: 6rpx 16rpx; border-radius: 999rpx; background: #fff; border: 1px solid #f3c987; }
-.receipt-ticket__title { display: block; font-size: 24rpx; font-weight: 700; color: #92400e; margin-top: 6rpx; }
-.receipt-ticket__code { display: block; margin: 8rpx 0 10rpx; font-size: 62rpx; font-weight: 900; color: #c2410c; letter-spacing: 14rpx; font-variant-numeric: tabular-nums; line-height: 1.15; }
-.receipt-ticket__tip { display: block; font-size: 22rpx; color: #9a5b13; line-height: 1.45; }
 .timeline__note { font-size: 24rpx; color: $p-deep-mid; background: #f4faf6; padding: 8rpx 14rpx; border-radius: 10rpx; margin: 4rpx 0; line-height: 1.45; }
 .report-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 65; background: #fff; border-radius: 32rpx 32rpx 0 0; padding: 18rpx 30rpx calc(36rpx + env(safe-area-inset-bottom)); box-shadow: 0 -16rpx 48rpx rgba(15, 23, 42, 0.18); }
 .gzh-pop__btn--sub { margin-top: 14rpx; }
@@ -1047,17 +907,6 @@ async function verify() {
 .detail-stop__label--pick { background: #e4f6ea; color: $p-brand-ink; }
 .detail-stop__label--drop { background: #e8efe9; color: $p-deep; }
 .detail-stop__name { display: block; font-size: 31rpx; font-weight: 800; color: $p-ink; line-height: 1.35; }
-.code-box { padding: 18rpx 22rpx; border-radius: 18rpx; background: #fff; border: 1px solid $p-border; margin-bottom: 14rpx; display: flex; flex-direction: column; gap: 6rpx; }
-.code-box--receipt { background: #fffaf5; border-color: #f4d6b5; }
-.code-box__label { font-size: 22rpx; color: $p-sub; font-weight: 600; }
-.code-box__val { font-size: 38rpx; font-weight: 800; color: $p-deep; letter-spacing: 3rpx; font-variant-numeric: tabular-nums; word-break: break-all; }
-.receipt { color: $p-money; letter-spacing: 8rpx; }
-.proof-actions { flex-wrap: wrap; }
-.proof-btn--active { background: #dff4e6 !important; color: $p-deep !important; border-color: $p-brand !important; }
-.proof-box { margin-top: 16rpx; }
-.proof { width: 100%; height: 380rpx; border-radius: 18rpx; background: #f4f7f5; display: block; }
-.proof-hint { display: block; margin-top: 8rpx; text-align: center; font-size: 22rpx; color: $p-sub; }
-.detail-subform { margin-top: 20rpx; padding-top: 16rpx; border-top: 1px dashed #d8e4db; }
 .timeline { display: flex; flex-direction: column; gap: 20rpx; padding-left: 8rpx; }
 .timeline__item { position: relative; display: flex; align-items: flex-start; gap: 18rpx; }
 .timeline__item:not(:last-child)::after { content: ""; position: absolute; left: 7rpx; top: 24rpx; bottom: -24rpx; width: 2rpx; background: #d8e5dc; }
@@ -1085,35 +934,6 @@ async function verify() {
 .flow-step.is-done .flow-step__label { color: $p-ink; }
 .flow-step.is-current .flow-step__label { color: $p-brand; font-weight: 800; }
 .flow-card__hint { display: block; margin-top: 18rpx; padding: 14rpx 18rpx; border-radius: 14rpx; background: #f4faf6; font-size: 23rpx; color: $p-deep-mid; line-height: 1.45; }
-.step-task-card { border: 2rpx solid #b7e3c6; background: linear-gradient(180deg, #f8fdf9 0%, #ffffff 32%); box-shadow: 0 12rpx 32rpx rgba(22, 158, 75, 0.1); }
-.step-task__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10rpx; }
-.step-task__kicker { font-size: 21rpx; font-weight: 800; color: $p-brand; background: #e5f7ec; padding: 4rpx 14rpx; border-radius: 999rpx; letter-spacing: 1rpx; }
-.step-task__deadline { font-size: 22rpx; font-weight: 700; color: #b45309; }
-.step-task__done-tag { font-size: 22rpx; font-weight: 700; color: $p-brand; }
-.step-task__title { display: block; font-size: 34rpx; font-weight: 800; color: $p-deep; line-height: 1.3; }
-.step-task__desc { display: block; margin-top: 10rpx; font-size: 24rpx; color: $p-sub; line-height: 1.5; }
-.step-task__box { margin-top: 18rpx; padding: 20rpx 22rpx; border-radius: 20rpx; background: #fff; border: 1px solid $p-border; }
-.step-task__sub { display: block; font-size: 21rpx; font-weight: 700; color: $p-sub; }
-.step-task__place { display: block; margin-top: 6rpx; font-size: 32rpx; font-weight: 800; color: $p-ink; line-height: 1.35; }
-.step-task__code-row { margin-top: 16rpx; padding: 16rpx 20rpx; border-radius: 16rpx; background: #f3faf5; border: 1px dashed #9fd8b2; display: flex; align-items: baseline; justify-content: space-between; gap: 12rpx; }
-.step-task__code-label { font-size: 23rpx; font-weight: 700; color: $p-deep-mid; flex: none; }
-.step-task__code { font-size: 40rpx; font-weight: 800; color: $p-deep; letter-spacing: 3rpx; font-variant-numeric: tabular-nums; word-break: break-all; }
-.step-task__contact { margin-top: 16rpx; padding-top: 14rpx; border-top: 1px dashed #e2ece6; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
-.step-task__meta { display: block; margin-top: 10rpx; font-size: 24rpx; color: $p-sub; }
-.step-task__contact .step-task__meta { margin-top: 0; flex: 1; min-width: 0; }
-.step-task__call { flex: none; margin: 0; padding: 0 22rpx; height: 58rpx; line-height: 58rpx; border-radius: 999rpx; background: #e7f8ee; color: $p-brand; font-size: 24rpx; font-weight: 700; border: 1px solid #bce4c9; }
-.step-task__call::after, .step-task__mini-btn::after { border: none; }
-.step-task__mini-btn { margin: 14rpx 0 0; padding: 0 22rpx; height: 58rpx; line-height: 58rpx; border-radius: 999rpx; background: #f3f7f4; color: $p-deep; font-size: 23rpx; font-weight: 700; border: 1px solid $p-border; display: inline-flex; align-items: center; justify-content: center; }
-.step-verify-box { margin-top: 20rpx; display: flex; flex-direction: column; gap: 16rpx; }
-.step-verify-input { height: 96rpx; padding: 0 26rpx; border-radius: 20rpx; background: #fff; border: 2rpx solid #b7e3c6; font-size: 40rpx; font-weight: 800; color: $p-deep; text-align: center; letter-spacing: 10rpx; font-variant-numeric: tabular-nums; }
-.step-verify-btn { width: 100%; min-height: 88rpx; font-size: 30rpx; font-weight: 800; margin: 0; }
-.step-task__foot { margin-top: 16rpx; display: flex; flex-direction: column; gap: 8rpx; align-items: flex-start; }
-.step-task__foot-tip { font-size: 22rpx; color: $p-sub; line-height: 1.45; }
-.gzh-banner { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-bottom: 22rpx; padding: 20rpx 24rpx; border-radius: 22rpx; background: linear-gradient(135deg, #e7f8ee 0%, #f5fcf7 100%); border: 1px solid #bce4c9; }
-.gzh-banner__copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4rpx; }
-.gzh-banner__title { font-size: 26rpx; font-weight: 800; color: $p-deep; }
-.gzh-banner__sub { font-size: 22rpx; color: $p-sub; line-height: 1.4; }
-.gzh-banner__cta { flex: none; font-size: 24rpx; font-weight: 700; color: #fff; background: $p-brand; padding: 10rpx 20rpx; border-radius: 999rpx; white-space: nowrap; }
 .gzh-mask { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.5); z-index: 70; display: flex; align-items: center; justify-content: center; padding: 40rpx; }
 .gzh-pop { width: 100%; max-width: 600rpx; background: #fff; border-radius: 30rpx; padding: 36rpx 32rpx 30rpx; display: flex; flex-direction: column; align-items: center; text-align: center; }
 .gzh-pop__title { font-size: 32rpx; font-weight: 800; color: $p-deep; }
@@ -1121,34 +941,12 @@ async function verify() {
 .gzh-pop__qr { width: 380rpx; margin: 26rpx 0 14rpx; border-radius: 18rpx; background: #f5f8f6; }
 .gzh-pop__tip { font-size: 22rpx; color: $p-brand; font-weight: 600; margin-bottom: 24rpx; }
 .gzh-pop__btn { width: 100%; margin: 0; }
-.runner-card { padding: 24rpx 26rpx; background: linear-gradient(135deg, #f5fcf7 0%, #ffffff 65%); border-color: #c8e7d3; }
-.runner-card__body { display: flex; align-items: center; gap: 18rpx; }
-.runner-card__avatar { width: 80rpx; height: 80rpx; border-radius: 50%; flex: none; background: linear-gradient(135deg, $p-brand-bright, $p-brand); color: #fff; font-size: 34rpx; font-weight: 800; display: flex; align-items: center; justify-content: center; }
-.runner-card__info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4rpx; }
-.runner-card__label { font-size: 21rpx; font-weight: 700; color: $p-brand; }
-.runner-card__name { font-size: 30rpx; font-weight: 800; color: $p-deep; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.runner-card__sub { font-size: 22rpx; color: $p-sub; line-height: 1.4; }
-.runner-card__call { flex: none; min-height: 68rpx; padding: 0 24rpx; font-size: 25rpx; }
-.parcel-chip--wx { background: #e8f7ee; color: $p-brand-ink; border: 1px solid #c3e4cf; }
 .share-banner { display: flex; align-items: center; justify-content: space-between; gap: 18rpx; padding: 22rpx 24rpx; background: linear-gradient(135deg, #fff7ed 0%, #fffbf5 100%); border: 2rpx solid #fdba74; }
 .share-banner__copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6rpx; }
 .share-banner__title { font-size: 27rpx; font-weight: 800; color: #9a3412; }
 .share-banner__sub { font-size: 23rpx; font-weight: 600; color: #c2410c; line-height: 1.4; }
 .share-banner__btn { flex: none; margin: 0; padding: 0 28rpx; height: 70rpx; line-height: 70rpx; border-radius: 999rpx; background: linear-gradient(135deg, #f97316 0%, #ea580c 100%); color: #fff; font-size: 25rpx; font-weight: 800; border: none; box-shadow: 0 8rpx 20rpx rgba(234, 88, 12, 0.24); }
 .share-banner__btn::after { border: none; }
-.ops-card { display: flex; flex-direction: column; gap: 18rpx; }
-.ops-group { display: flex; flex-direction: column; gap: 12rpx; padding: 18rpx; border-radius: 18rpx; background: #f7faf8; border: 1px solid #e4ede7; }
-.ops-group--primary { padding: 0; background: transparent; border: none; }
-.ops-group--bottom { background: #fff9f8; border-color: #f4dcd8; gap: 12rpx; }
-.ops-group__label { font-size: 22rpx; font-weight: 700; color: $p-sub; }
-.ops-group__row { display: flex; flex-wrap: wrap; gap: 12rpx; }
-.ops-btn { flex: 1; min-width: 180rpx; margin: 0; }
-.ops-full-btn { width: 100%; margin: 0; }
-.overdue-card { background: #fff9f2; border: 2rpx solid #f6d3a5; }
-.overdue-card__title { display: block; font-size: 30rpx; font-weight: 800; color: #9a4f0a; }
-.overdue-card__desc { display: block; margin-top: 8rpx; font-size: 24rpx; color: #7c4a15; line-height: 1.5; }
-.step-task__shots { display: flex; flex-wrap: wrap; gap: 10rpx; margin-top: 10rpx; }
-.step-task__shots .step-task__mini-btn { margin-top: 0; }
 .detail-order-id__right { display: inline-flex; align-items: center; gap: 12rpx; }
 .detail-order-id__code { font-size: 24rpx; font-weight: 700; color: $p-sub; font-variant-numeric: tabular-nums; }
 .detail-order-id__copy { font-size: 22rpx; font-weight: 700; color: $p-brand; background: #eaf7ef; padding: 4rpx 14rpx; border-radius: 999rpx; }

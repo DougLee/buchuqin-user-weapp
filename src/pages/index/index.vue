@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import {
   onLoad,
   onHide,
@@ -17,6 +17,10 @@ import ProductCard from "../../components/ProductCard.vue";
 import WheelPanel from "../../components/WheelPanel.vue";
 import WelcomeGift from "../../components/WelcomeGift.vue";
 import PhoneGate from "../../components/PhoneGate.vue";
+import HomeBannerSwiper from "./components/HomeBannerSwiper.vue";
+import HomeEntryBlocks from "./components/HomeEntryBlocks.vue";
+import HomePromoSection from "./components/HomePromoSection.vue";
+import HomeGroupModal from "./components/HomeGroupModal.vue";
 import { usableSignupGifts, scopedUiKey, type SignupGiftRow } from "../../utils/signupGifts";
 import { nightApi } from "../../api/night";
 import { useCartStore } from "../../stores/cart";
@@ -25,11 +29,8 @@ import { useCampusStore } from "../../stores/campus";
 import { parcelApi } from "../../api/parcel";
 import { useBusinessStore } from "../../stores/business";
 import { useSessionStore } from "../../stores/session";
-import { bannerClickable, openBannerTarget } from "../../utils/bannerLink";
 import { resolveNightBuildingId } from "../../utils/businessContext";
 import { pickCurrentAddress } from "../../utils/currentAddress";
-import { fenToYuan } from "../../utils/money";
-import { PROMO_TITLE } from "../../utils/promotion";
 import type {
   Address,
   Banner,
@@ -190,10 +191,6 @@ function goNightRecruit() {
 const homeFeaturedName = computed(
   () => campusStore.homeFeaturedLabel || "为你推荐",
 );
-const promoTitle = (type: string) =>
-  type === "seckill"
-    ? campusStore.seckillLabel || PROMO_TITLE.seckill
-    : campusStore.clearanceLabel || PROMO_TITLE.clearance;
 const cart = useCartStore(),
   // IKAJT2：校区名接口下发（home().campus.name），空串时模板兜底「选择校区」
   campus = ref(""),
@@ -313,22 +310,6 @@ onShow(() => {
 const parcelEntryEnabled = ref(false);
 const parcelWaitingCount = ref(0);
 const parcelMaxReward = ref(0);
-const parcelMaxRewardText = computed(() =>
-  parcelMaxReward.value > 0
-    ? (parcelMaxReward.value / 100).toFixed(2).replace(/\.?0+$/, "")
-    : "",
-);
-const parcelWaitingBadge = computed(() =>
-  parcelWaitingCount.value > 99
-    ? "99+单待抢"
-    : `${parcelWaitingCount.value}单待抢`,
-);
-const homeEntryCount = computed(
-  () =>
-    Number(wheelActive.value) +
-    Number(!!group.value) +
-    Number(parcelEntryEnabled.value),
-);
 function openParcelHall() {
   uni.navigateTo({ url: "/pages/parcel/hall" });
 }
@@ -466,84 +447,18 @@ function goWheel() {
   }
   wheelOpen.value = true;
 }
-/* ---------- 促销模块卡（IKAHFG/ADR-0006）：秒杀/临期各一块，倒计时走秒级跳动 ---------- */
+/* ---------- 促销模块卡（IKAHFG/ADR-0006）：倒计时心跳与显隐同步 ---------- */
 /** 倒计时心跳：存在未过期促销才启动秒级刷新；离开页面即停 */
 const now = useVisibleNow(() =>
   promotions.value.some((x) => Date.parse(x.endsAt) > Date.now()),
 );
-/** 按 type 分组渲染（同组共用标题），组倒计时取最早结束的活动。
- *  IKB3NR：条目/分组按剩余时间过滤——归零那一秒本地即回落，不等下次 onShow。 */
-const promoGroups = computed(() => {
-  const groups: Array<{
-    type: string;
-    title: string;
-    endsAt: string;
-    items: HomePromotion[];
-  }> = [];
-  for (const type of ["seckill", "clearance"]) {
-    // 先剔除本地时钟已归零的活动（后端窗口判断的兜底）
-    const alive = promotions.value.filter(
-      (x) => x.type === type && new Date(x.endsAt).getTime() > now.value,
-    );
-    if (!alive.length) continue;
-    groups.push({
-      type,
-      title: promoTitle(type),
-      endsAt: alive.reduce(
-        (min, x) => (x.endsAt < min ? x.endsAt : min),
-        alive[0].endsAt,
-      ),
-      items: alive,
-    });
-  }
-  return groups;
+const pageVisible = ref(false);
+onShow(() => {
+  pageVisible.value = true;
 });
-/** 秒杀版块固定窗口（IKC1A9 → PM 0831 细化 → IKCN5W → 0902 终稿：一行 4 个、
- *  无倒计时、3s 自动换批（换批时整组从下往上滑入，见模板 :key=offset）；
- *  整卡点击跳分类页专区 */
-const SECKILL_PAGE_SIZE = 4;
-const SECKILL_ROTATE_MS = 3000;
-const seckillOffset = ref(0);
-const seckillItems = computed(() => {
-  const g = promoGroups.value.find((x) => x.type === "seckill");
-  return g ? g.items : [];
+onHide(() => {
+  pageVisible.value = false;
 });
-const seckillWindow = computed(() => {
-  const items = seckillItems.value;
-  if (items.length <= SECKILL_PAGE_SIZE) return items;
-  const out: HomePromotion[] = [];
-  for (let i = 0; i < SECKILL_PAGE_SIZE; i++)
-    out.push(items[(seckillOffset.value + i) % items.length]);
-  return out;
-});
-function nextSeckillBatch() {
-  seckillOffset.value += SECKILL_PAGE_SIZE;
-}
-let pageVisible = false;
-let seckillTicker: ReturnType<typeof setInterval> | undefined;
-function stopSeckillRotation() {
-  if (seckillTicker !== undefined) clearInterval(seckillTicker);
-  seckillTicker = undefined;
-}
-function syncSeckillRotation() {
-  if (!pageVisible || seckillItems.value.length <= SECKILL_PAGE_SIZE) {
-    stopSeckillRotation();
-    return;
-  }
-  if (seckillTicker === undefined) {
-    seckillTicker = setInterval(nextSeckillBatch, SECKILL_ROTATE_MS);
-  }
-}
-watch(() => seckillItems.value.length > SECKILL_PAGE_SIZE, syncSeckillRotation);
-onShow(() => { pageVisible = true; syncSeckillRotation(); });
-onHide(() => { pageVisible = false; stopSeckillRotation(); });
-onUnmounted(() => { pageVisible = false; stopSeckillRotation(); });
-/** Banner 主题：预置键映射渐变，自定义 hex 走内联底色。 */
-const BANNER_THEMES: Record<string, string> = {
-  green: "linear-gradient(120deg, #07883b 0%, #25b95a 60%, #41ce69 100%)",
-  orange: "linear-gradient(120deg, #e25c05 0%, #ff7a21 60%, #ffa24d 100%)",
-  dark: "linear-gradient(120deg, #1e2520 0%, #2f4436 60%, #159447 100%)",
-};
 /** 配送栏双入口（IKAJT2）：校区切换页 / 寝室地址页 */
 function goCampus() {
   uni.navigateTo({ url: "/pages/campus/index" });
@@ -552,21 +467,6 @@ function goAddress() {
   addressDirty = true;
   uni.navigateTo({ url: "/pages/address/index" });
 }
-function bannerStyle(banner: Banner) {
-  const theme = BANNER_THEMES[banner.color];
-  if (theme) return { background: theme };
-  // 自定义 hex：纯色底，文字白字可读
-  return { background: banner.color || "#07883b" };
-}
-/**
- * Banner 点击分发（IKE9YC）：配置了站内跳转优先（tab 页 switchTab），
- * 否则走图文详情（IK9SNN/IKC1AD 老逻辑）——统一收口 utils/bannerLink。
- */
-function openBanner(banner: Banner) {
-  openBannerTarget(banner);
-}
-/** Banner 可点性（IKE9YC）：配了跳转或图文详情都可点（驱动按压反馈样式） */
-const hasBannerDetail = (banner: Banner) => bannerClickable(banner);
 /** IKE3HT 加购收网（拍板A 不可跳过）：未绑手机号先弹授权，
  *  绑定成功（@bound）补执行被拦的加购——用户不必再点一次 */
 const phoneGateOpen = ref(false);
@@ -699,210 +599,26 @@ function search() {
         @confirm="search"
       /><text class="search__button" @tap="search">搜索</text></view
     >
-    <swiper
-      v-if="!loading && banners.length"
-      class="hero"
-      autoplay
-      circular
-      :interval="4000"
-      :duration="400"
-      indicator-dots
-      indicator-color="rgba(255, 255, 255, 0.45)"
-      indicator-active-color="#ffffff"
-      ><swiper-item v-for="banner in banners" :key="banner.id"
-        ><view
-          class="hero__slide"
-          :class="{ 'hero__slide--link': hasBannerDetail(banner) }"
-          :style="bannerStyle(banner)"
-          @tap="openBanner(banner)"
-          ><image
-            v-if="banner.image"
-            class="hero__bg"
-            :src="banner.image"
-            mode="scaleToFill"
-          /><!-- IKDEUR 三修（道哥方案）：scaleToFill 严格铺满——图边缘完整展示、
-               零裁切零留白，展示对称性完全由设计图决定；防变形由 admin 上传口
-               自动裁切到 2.55:1 兜底 --><!-- IKC1AD：用户端 Banner 只显示图片，标题/副标题/角标退为内部字段；
-               文字仅在无图兜底帧（渐变底）保留，纯色块无字不可读 --><view
-            class="hero__mask"
-            v-if="!banner.image && banner.badge"
-          ></view
-          ><template v-if="!banner.image"
-            ><text v-if="banner.badge" class="hero__tag">{{
-              banner.badge
-            }}</text
-            ><text v-if="banner.title" class="hero__title">{{
-              banner.title
-            }}</text
-            ><text v-if="banner.subtitle" class="hero__sub">{{
-              banner.subtitle
-            }}</text></template
-          ></view
-        ></swiper-item
-      ></swiper
-    >
-    <!-- 未配置 Banner 时不渲染营销内容；loading 期间保留同构骨架。 -->
-    <view v-else-if="loading" class="hero hero--skeleton" />
-    <!-- 首页双版块（IKD6FA）：左天天抽奖（进转盘页）+ 右楼栋福利群（弹二维码）。
-         左卡转盘未配置/已下线时隐藏，右卡群码未配置时隐藏，都无则整块不渲染；
-         卡片背景图走 COS（static.buchuqin.com，图自带右侧装饰，不再叠加 CSS 装饰） -->
-    <!-- 2026-09-05 骨架屏：双卡区 loading 期间同构 shimmer 占位（与最终
-         版块同栅格），数据到达零跳变；真卡见下方 v-if -->
-    <view v-if="loading" class="homeblocks"
-      ><view
-        v-for="n in 2"
-        :key="n"
-        class="homeblocks__card homeblocks__card--skeleton"
-      ></view
-    ></view>
-    <view
-      v-else-if="homeEntryCount > 0"
-      class="homeblocks"
-      :class="`homeblocks--${homeEntryCount}`"
-    >
-      <template v-if="homeEntryCount === 3">
-        <view
-          v-if="wheelActive"
-          class="homeblocks__tile homeblocks__tile--wheel"
-          @tap="goWheel"
-        >
-          <view class="homeblocks__tile-icon homeblocks__tile-icon--wheel">
-            <text class="homeblocks__tile-glyph">奖</text>
-          </view>
-          <text class="homeblocks__tile-title">天天抽奖</text>
-          <text class="homeblocks__tile-sub">每日抽券</text>
-        </view>
-        <view
-          v-if="group"
-          class="homeblocks__tile homeblocks__tile--group"
-          @tap="groupOpen = true"
-        >
-          <view class="homeblocks__dot" />
-          <view class="homeblocks__tile-icon homeblocks__tile-icon--group">
-            <text class="homeblocks__tile-glyph">群</text>
-          </view>
-          <text class="homeblocks__tile-title">售后福利群</text>
-          <text class="homeblocks__tile-sub">进群领福利</text>
-        </view>
-        <view
-          v-if="parcelEntryEnabled"
-          class="homeblocks__tile homeblocks__tile--parcel"
-          @tap="openParcelHall"
-        >
-          <text v-if="parcelWaitingCount > 0" class="homeblocks__tile-badge">{{ parcelWaitingBadge }}</text>
-          <view class="homeblocks__tile-icon homeblocks__tile-icon--parcel">
-            <text class="homeblocks__tile-glyph">跑</text>
-          </view>
-          <text class="homeblocks__tile-title">跑腿服务</text>
-          <text
-            class="homeblocks__tile-sub"
-            :class="{ 'homeblocks__tile-sub--hot': parcelWaitingCount > 0 }"
-          >{{ parcelWaitingCount > 0 && parcelMaxRewardText ? `最高 ¥${parcelMaxRewardText}` : "顺路帮拿" }}</text>
-        </view>
-      </template>
-      <template v-else>
-        <view
-          v-if="wheelActive"
-          class="homeblocks__card homeblocks__card--wheel"
-          @tap="goWheel"
-        >
-          <text class="homeblocks__title">天天抽奖</text>
-          <text class="homeblocks__sub">每日 1 次 · 优惠券等你拿</text>
-          <view class="homeblocks__cta">去试试手气 ›</view>
-        </view>
-        <view
-          v-if="group"
-          class="homeblocks__card homeblocks__card--group"
-          @tap="groupOpen = true"
-        >
-          <view class="homeblocks__dot" />
-          <text class="homeblocks__title">售后福利群</text>
-          <text class="homeblocks__sub">进群领福利 · 优惠早知道</text>
-          <view class="homeblocks__cta">一键加入 ›</view>
-        </view>
-        <view
-          v-if="parcelEntryEnabled"
-          class="homeblocks__card homeblocks__card--parcel"
-          @tap="openParcelHall"
-        >
-          <view class="homeblocks__parcel-head">
-            <text class="homeblocks__title">跑腿服务</text>
-            <text
-              class="homeblocks__parcel-pill"
-              :class="{ 'homeblocks__parcel-pill--hot': parcelWaitingCount > 0 }"
-            >{{ parcelWaitingCount > 0 ? `${parcelWaitingCount} 单待抢` : "顺路赚零花" }}</text>
-          </view>
-          <text class="homeblocks__sub">{{
-            parcelWaitingCount > 0 && parcelMaxRewardText
-              ? `当前最高报酬 ¥${parcelMaxRewardText} · 顺路就能赚`
-              : "顺路接单 · 2 元起送到寝室"
-          }}</text>
-          <view class="homeblocks__cta homeblocks__cta--parcel">{{ parcelWaitingCount > 0 ? "去抢单 ›" : "抢单大厅 ›" }}</view>
-        </view>
-      </template>
-    </view>
-    <!-- 促销模块卡（IKAHFG/ADR-0006）：秒杀/临期分组，横滑，无活动不占位。
-         IKBW0K：倒计时移除（多活动结束时间不一，单一倒计时失真）；整卡改为
-         分类页「限时秒杀」入口——点击秒杀商品/版块均跳分类页特殊分类 -->
-    <view
-    ><view
-      v-for="g in promoGroups"
-      :key="g.type"
-      class="promo card"
-      role="button"
-      @tap="goPromoCategory(g.type)"
-      ><view class="promo__head"
-        ><!-- IKCN5W 终稿：倒计时移除（道哥 0902），头部只留标题 --><text
-          class="promo__title"
-          :class="{ 'promo__title--hot': g.type === 'seckill' }"
-          >{{ g.title }}</text
-        ></view
-      ><!-- IKCN5W：一行 4 个（去商品名，图即锚点）；仅当超过 4 个轮播时换批重建触发动画 -->
-      <view v-if="g.type === 'seckill'" class="promo__grid" :key="seckillItems.length > SECKILL_PAGE_SIZE ? seckillOffset : 0"
-        ><view
-          v-for="item in seckillWindow"
-          :key="(seckillItems.length > SECKILL_PAGE_SIZE ? seckillOffset + '-' : '') + item.id"
-          class="promo__item promo__item--grid"
-          ><image
-            class="promo__image promo__image--grid"
-            :src="item.product.image"
-            mode="aspectFit"
-            :alt="item.product.name"
-          /><view class="promo__bottom promo__bottom--grid"
-            ><text class="price"
-              ><text class="price__symbol">¥</text
-              >{{ fenToYuan(item.product.price) }}</text
-            ><text class="promo__strike"
-              >¥{{ fenToYuan(item.product.originalPrice) }}</text
-            ></view
-          ></view
-        ></view
-      ><scroll-view
-        v-else
-        scroll-x
-        class="promo__scroll"
-        enhanced
-        :show-scrollbar="false"
-        ><view class="promo__row"
-          ><view v-for="item in g.items" :key="item.id" class="promo__item"
-            ><image
-              class="promo__image"
-              :src="item.product.image"
-              mode="aspectFit"
-              :alt="item.product.name"
-            /><text class="promo__name">{{ item.product.name }}</text
-            ><view class="promo__bottom"
-              ><text class="price"
-                ><text class="price__symbol">¥</text
-                >{{ fenToYuan(item.product.price) }}</text
-              ><text class="promo__strike"
-                >¥{{ fenToYuan(item.product.originalPrice) }}</text
-              ></view
-            ></view
-          ></view
-        ></scroll-view
-      ></view
-    >
+    <HomeBannerSwiper :banners="banners" :loading="loading" />
+    <HomeEntryBlocks
+      :loading="loading"
+      :wheel-active="wheelActive"
+      :has-group="!!group"
+      :parcel-entry-enabled="parcelEntryEnabled"
+      :parcel-waiting-count="parcelWaitingCount"
+      :parcel-max-reward="parcelMaxReward"
+      @wheel="goWheel"
+      @group="groupOpen = true"
+      @parcel="openParcelHall"
+    />
+    <HomePromoSection
+      :promotions="promotions"
+      :now="now"
+      :visible="pageVisible"
+      :seckill-label="campusStore.seckillLabel"
+      :clearance-label="campusStore.clearanceLabel"
+      @select="goPromoCategory"
+    />
     <view class="section-title"
       ><text class="section-title__main">{{ homeFeaturedName }}</text
       ><text class="section-title__sub" @tap="goCategory"
@@ -995,33 +711,12 @@ function search() {
   <TabBar :current="0" />
   <CartOverlay v-if="!nightMode && !homeError" /><!-- IKTZ7J 夜场无常驻车条（与白天一致），购物车走 Tab -->
 
-<!-- 售后福利群弹窗（IKD6FA/IKQYUD 合并）：主动点卡与每日首进共用，长按识别进群 -->
-<view v-if="groupOpen && group" class="gad-mask" @tap="groupOpen = false">
-  <view class="gad" @tap.stop>
-    <view class="gad__head">
-      <view class="gad__badge"></view>
-      <view class="gad__titles">
-        <text class="gad__title">售后福利群</text>
-        <text class="gad__sub">专属售后通道 · 福利优先享</text>
-      </view>
-      <text class="gad__close" role="button" aria-label="关闭" @tap="groupOpen = false">✕</text>
-    </view>
-    <view class="gad__body">
-      <image
-        :src="group"
-        class="gad__qr"
-        mode="aspectFit"
-        show-menu-by-longpress
-      />
-      <text class="gad__hint">{{
-        campusStore.groupQrcodeTip || "长按识别二维码 · 加入福利群"
-      }}</text>
-      <text class="gad__hint--sub">售后进度提醒 · 专属优惠券第一时间掌握</text>
-      <button class="gad__btn" @tap="groupOpen = false">我知道了</button>
-    </view>
-    </view>
-  </view>
-</view>
+  <HomeGroupModal
+    :open="groupOpen"
+    :qrcode="group || ''"
+    :tip="campusStore.groupQrcodeTip"
+    @close="groupOpen = false"
+  />
 </template>
 
 <style scoped lang="scss">
@@ -1180,222 +875,6 @@ function search() {
   font-weight: 800;
   font-size: 28rpx;
 }
-.hero {
-  aspect-ratio: 2.55/1;
-  /* IKDEUR 五修（真凶落网）：实测 banner 渲染宽 = 视口 − 仅左 padding
-     （右 padding 不参与 swiper 宽度计算，右侧贴边 25px）——工具端老内核
-     对 swiper 组件 width:100% 的计算怪癖。视口锚定显式宽绕开百分比链，
-     左右各 28rpx 数学必然对称 */
-  width: calc(100vw - 56rpx);
-  max-width: calc(100vw - 56rpx);
-  border-radius: 28rpx;
-  overflow: hidden;
-  margin-top: 24rpx;
-  background: $primary-soft;
-  box-shadow: 0 12rpx 32rpx rgba(21, 117, 54, 0.1);
-}
-.hero__slide {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  box-sizing: border-box;
-  padding: 44rpx 40rpx;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  overflow: hidden;
-}
-/* 真图 Banner：背景图铺满 + 底部深色渐变遮罩，文字置顶保证可读。
- * IKDEUK 二修：image 是微信原生组件（有内在尺寸），inset 定界对它不
- * 生效——上轮删掉显式宽高后图回落默认尺寸直接摆烂。稳妥写法 =
- * left/top 锚定 + 显式 width/height:100%（image 必须显式宽高），不写
- * right/bottom 避免过约束；swiper-item 已 overflow:hidden 兜底裁切 */
-.hero__bg {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 100%;
-}
-.hero__mask {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    180deg,
-    rgba(7, 40, 20, 0.05) 0%,
-    rgba(7, 40, 20, 0.35) 55%,
-    rgba(7, 40, 20, 0.72) 100%
-  );
-}
-.hero__slide > text {
-  position: relative;
-  z-index: 1;
-}
-/* 可点击 Banner（IK9SNN）：轻按压反馈 */
-.hero__slide--link:active {
-  opacity: 0.92;
-}
-.hero__tag {
-  align-self: flex-start;
-  font-size: 20rpx;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.92);
-  border: 1rpx solid rgba(255, 255, 255, 0.55);
-  border-radius: 999rpx;
-  padding: 6rpx 20rpx;
-}
-.hero__title {
-  margin-top: 20rpx;
-  font-size: 44rpx;
-  font-weight: 900;
-  color: #fff;
-  letter-spacing: 2rpx;
-}
-.hero__sub {
-  margin-top: 12rpx;
-  font-size: 24rpx;
-  color: rgba(255, 255, 255, 0.85);
-}
-/* ---------- 促销模块卡（IKAHFG/ADR-0006）：形态对齐分类横滑条 ---------- */
-.promo {
-  position: relative;
-  margin-top: 22rpx;
-  overflow: hidden;
-}
-.promo::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 48rpx;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0), #fff);
-  pointer-events: none;
-}
-.promo__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 26rpx 28rpx 8rpx;
-}
-.promo__title {
-  font-size: 30rpx;
-  font-weight: 900;
-}
-/* 秒杀标题红色强调（截图促销调，与价格色呼应） */
-.promo__title--hot {
-  color: #ff4d18;
-}
-/* 倒计时/「超值购 ›」均已随 IKCN5W 终稿移除（道哥 0902） */
-.promo__scroll {
-  width: 100%;
-  white-space: nowrap;
-}
-.promo__scroll ::-webkit-scrollbar {
-  display: none;
-  width: 0;
-  height: 0;
-}
-.promo__row {
-  display: inline-flex;
-  gap: 20rpx;
-  padding: 16rpx 28rpx 24rpx;
-}
-.promo__item {
-  flex-shrink: 0;
-  width: 176rpx;
-}
-/* IKCN5W 0902 定稿：3 列风格（干净图+价无卡底）+ 一行 4 个——图缩小到
-   132rpx、margin 20rpx（flex 等分，不用 grid gap：部分微信内核不认） */
-.promo__grid {
-  display: flex;
-  padding: 24rpx 28rpx 28rpx;
-}
-.promo__item--grid {
-  flex: 1;
-  width: auto;
-  min-width: 0;
-  margin-left: 30rpx;
-  animation: seckill-rise 0.32s ease both;
-  transition: opacity 0.15s ease;
-}
-.promo__item--grid:first-child {
-  margin-left: 0;
-}
-.promo__item--grid:active {
-  opacity: 0.88;
-}
-@keyframes seckill-rise {
-  from {
-    transform: translateY(48rpx);
-    opacity: 0;
-  }
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .promo__item--grid {
-    animation: none;
-  }
-}
-.promo__image--grid {
-  display: block;
-  width: 100%;
-  /* 126rpx：道哥手调 100 偏小（aspectFit 扁框两侧灰边吃图）与不挤的平衡点 */
-  height: 126rpx;
-  border-radius: 12rpx;
-  background: #f7f8f7;
-}
-.promo__bottom--grid {
-  display: block;
-  margin-top: 8rpx;
-}
-.promo__bottom--grid .price {
-  display: block;
-  font-size: 26rpx;
-  font-weight: 900;
-}
-.promo__bottom--grid .price__symbol {
-  font-size: 16rpx;
-}
-.promo__bottom--grid .promo__strike {
-  display: block;
-  margin-top: 2rpx;
-  font-size: 16rpx;
-}
-/* 右上角「换一组」icon 已随 IKCN5W 移除（自动轮换 + 上滑过渡承担“换”的感知） */
-.promo__image {
-  width: 130rpx;
-  height: 130rpx;
-  border-radius: 20rpx;
-  background: $primary-soft;
-  display: block;
-}
-.promo__name {
-  display: block;
-  font-size: 24rpx;
-  font-weight: 700;
-  margin-top: 10rpx;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.promo__bottom {
-  display: flex;
-  align-items: baseline;
-  gap: 8rpx;
-  margin-top: 4rpx;
-}
-.promo__bottom .price {
-  color: #ff4d18;
-}
-.promo__strike {
-  text-decoration: line-through;
-  color: $muted;
-  font-size: 20rpx;
-}
 .grid-empty {
   display: flex;
   align-items: center;
@@ -1410,229 +889,6 @@ function search() {
 .skeleton {
   height: 390rpx;
   border-radius: 26rpx;
-  background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: shimmer-pulse 1.2s infinite;
-}
-/* ---------- 首页双版块（IKD6FA）：左天天抽奖 + 右楼栋福利群 ---------- */
-.homeblocks {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16rpx;
-  margin-top: 20rpx;
-}
-.homeblocks--1 {
-  grid-template-columns: 1fr;
-}
-.homeblocks--2 {
-  grid-template-columns: 1fr 1fr;
-}
-.homeblocks--3 {
-  grid-template-columns: repeat(3, 1fr);
-  gap: 14rpx;
-}
-.homeblocks--1 .homeblocks__card {
-  min-height: 156rpx;
-  padding: 26rpx 30rpx;
-}
-.homeblocks__card--parcel {
-  background: linear-gradient(135deg, #e5f6eb 0%, #f3fbf6 100%);
-  border-color: #cfe6d7;
-  box-shadow: 0 8rpx 24rpx rgba(15, 62, 34, 0.06);
-}
-.homeblocks__card--parcel .homeblocks__title {
-  color: #0f331e;
-}
-.homeblocks__card--parcel .homeblocks__sub {
-  color: #476855;
-}
-.homeblocks__parcel-head {
-  display: flex;
-  align-items: center;
-  gap: 10rpx;
-  flex-wrap: wrap;
-}
-.homeblocks__parcel-pill {
-  font-size: 18rpx;
-  font-weight: 700;
-  color: #11803b;
-  background: #ffffff;
-  border: 1px solid #cce5d5;
-  padding: 2rpx 12rpx;
-  border-radius: 999rpx;
-}
-.homeblocks__parcel-pill--hot {
-  color: #ffffff;
-  background: linear-gradient(135deg, #ff6b2c 0%, #ef4444 100%);
-  border-color: transparent;
-  box-shadow: 0 4rpx 12rpx rgba(239, 68, 68, 0.24);
-}
-.homeblocks__tile-badge {
-  position: absolute;
-  top: 10rpx;
-  right: 10rpx;
-  padding: 3rpx 10rpx;
-  border-radius: 999rpx;
-  background: linear-gradient(135deg, #ff6b2c 0%, #ef4444 100%);
-  color: #ffffff;
-  font-size: 18rpx;
-  font-weight: 800;
-  line-height: 1.25;
-  box-shadow: 0 4rpx 10rpx rgba(239, 68, 68, 0.26);
-}
-.homeblocks__tile-sub--hot {
-  color: #d9480f !important;
-  font-weight: 700;
-}
-.homeblocks__cta--parcel {
-  display: inline-flex;
-  align-items: center;
-  padding: 6rpx 18rpx;
-  border-radius: 999rpx;
-  background: #169e4b;
-  color: #ffffff !important;
-  font-size: 20rpx;
-}
-/* 3 项并排：图标 + 文字轻巧金刚格 */
-.homeblocks__tile {
-  position: relative;
-  border-radius: 26rpx;
-  padding: 24rpx 12rpx 22rpx;
-  background: #ffffff;
-  border: 1px solid #e4ede7;
-  box-shadow: 0 6rpx 20rpx rgba(15, 42, 26, 0.045);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  gap: 8rpx;
-}
-.homeblocks__tile:active {
-  transform: scale(0.97);
-  opacity: 0.92;
-}
-.homeblocks__tile-icon {
-  width: 72rpx;
-  height: 72rpx;
-  border-radius: 22rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 4rpx;
-}
-.homeblocks__tile-icon--wheel {
-  background: linear-gradient(145deg, #e2f7e4 0%, #c8f0cf 100%);
-  color: #0f7a38;
-}
-.homeblocks__tile-icon--group {
-  background: linear-gradient(145deg, #fff1e2 0%, #ffe0c2 100%);
-  color: #c2570f;
-}
-.homeblocks__tile-icon--parcel {
-  background: linear-gradient(145deg, #e5f6eb 0%, #c6eed6 100%);
-  color: #169e4b;
-}
-.homeblocks__tile-glyph {
-  font-size: 34rpx;
-  font-weight: 900;
-  line-height: 1;
-}
-.homeblocks__tile-title {
-  font-size: 26rpx;
-  font-weight: 800;
-  color: #13221a;
-  line-height: 1.2;
-}
-.homeblocks__tile-sub {
-  font-size: 20rpx;
-  color: #6f8076;
-  line-height: 1.2;
-}
-.homeblocks__card {
-  position: relative;
-  /* 加高（道哥 25.png 反馈）：164→200rpx */
-  min-height: 200rpx;
-  border-radius: 28rpx;
-  padding: 24rpx 24rpx;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  overflow: hidden;
-  border: 2rpx solid rgba(21, 148, 71, 0.06);
-}
-/* 卡片背景图 v3（COS static.buchuqin.com）：v1 源图自带白边 → v2 裁边后右缘仍带
-   一圈柔光渐变（贴边像描边）→ v3 在包围盒基础上四边再内缩 24px 切进纯填充区；
-   图自带右侧装饰，right center/cover 保住装饰区，文字压左侧留白区，同色兜底 */
-.homeblocks__card--wheel {
-  background:
-    url("https://static.buchuqin.com/app/public/home-card-wheel-v4.webp") right
-      center / cover no-repeat,
-    #e2f7e4;
-  border-color: rgba(37, 185, 90, 0.28);
-  box-shadow: 0 8rpx 24rpx rgba(7, 136, 59, 0.08);
-}
-.homeblocks__card--wheel .homeblocks__title,
-.homeblocks__card--wheel .homeblocks__cta {
-  color: $primary-dark;
-}
-.homeblocks__card--wheel .homeblocks__sub {
-  color: #2f8a52;
-}
-.homeblocks__card--group {
-  background:
-    url("https://static.buchuqin.com/app/public/home-card-group-v4.webp") right
-      center / cover no-repeat,
-    #fff1e2;
-  border-color: rgba(255, 122, 33, 0.24);
-  box-shadow: 0 8rpx 24rpx rgba(217, 95, 16, 0.08);
-}
-.homeblocks__card--group .homeblocks__title,
-.homeblocks__card--group .homeblocks__cta {
-  color: #c2570f;
-}
-.homeblocks__card--group .homeblocks__sub {
-  color: #b96f33;
-}
-.homeblocks__title {
-  font-size: 30rpx;
-  font-weight: 900;
-  letter-spacing: 1rpx;
-}
-.homeblocks__sub {
-  font-size: 20rpx;
-  margin-top: 6rpx;
-}
-.homeblocks__cta {
-  font-size: 18rpx;
-  font-weight: 800;
-  margin-top: 12rpx;
-}
-/* 右上红点：群卡暗示新福利 */
-.homeblocks__dot {
-  position: absolute;
-  top: 18rpx;
-  right: 22rpx;
-  width: 16rpx;
-  height: 16rpx;
-  background: #ff4d2e;
-  border-radius: 50%;
-  border: 3rpx solid #fdf8ef;
-}
-/* 按压反馈：轻缩放不位移 */
-.homeblocks__card:active {
-  transform: scale(0.97);
-  opacity: 0.92;
-}
-/* ---------- 2026-09-05 首页骨架屏：banner/双卡与真模块同构占位，
-   shimmer 与购物车/分类条/网格全端同款（pulse 复用 .skeleton 的 keyframes） */
-.hero--skeleton {
-  background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: shimmer-pulse 1.2s infinite;
-  box-shadow: none;
-}
-.homeblocks__card--skeleton {
-  border: none;
-  box-shadow: none;
   background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
   animation: shimmer-pulse 1.2s infinite;
 }
@@ -1704,124 +960,6 @@ function search() {
 }
 .wheel-sheet__panel {
   padding: 0 24rpx;
-}
-
-/* IKQYUD 每日福利群弹窗：居中大卡，与订单页福利群卡同语言 */
-.gad-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  background: rgba(6, 46, 35, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 48rpx;
-}
-.gad {
-  width: 100%;
-  max-width: 580rpx;
-  background: #fff;
-  border-radius: 28rpx;
-  overflow: hidden;
-  animation: gad-pop 0.2s ease;
-}
-@keyframes gad-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.94);
-  }
-}
-.gad__head {
-  display: flex;
-  align-items: center;
-  gap: 16rpx;
-  padding: 26rpx 28rpx;
-  background: linear-gradient(135deg, $primary-dark, $primary);
-  color: #fff;
-}
-.gad__badge {
-  position: relative;
-  width: 44rpx;
-  height: 36rpx;
-  border: 3rpx solid rgba(255, 255, 255, 0.95);
-  border-radius: 12rpx;
-  flex: 0 0 auto;
-}
-.gad__badge::after {
-  content: "";
-  position: absolute;
-  right: -10rpx;
-  bottom: -6rpx;
-  width: 16rpx;
-  height: 14rpx;
-  border: 3rpx solid rgba(255, 255, 255, 0.95);
-  border-radius: 6rpx 6rpx 6rpx 2rpx;
-  background: linear-gradient(135deg, $primary-dark, $primary);
-}
-.gad__titles {
-  display: flex;
-  flex-direction: column;
-  gap: 4rpx;
-  flex: 1;
-  min-width: 0;
-}
-.gad__title {
-  font-size: 30rpx;
-  font-weight: 800;
-  letter-spacing: 2rpx;
-}
-.gad__sub {
-  font-size: 21rpx;
-  opacity: 0.85;
-}
-.gad__close {
-  flex: 0 0 auto;
-  padding: 6rpx 4rpx 6rpx 20rpx;
-  font-size: 28rpx;
-  color: rgba(255, 255, 255, 0.85);
-}
-.gad__body {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 34rpx 34rpx 30rpx;
-}
-.gad__qr {
-  width: 400rpx;
-  height: 400rpx;
-  border-radius: 20rpx;
-  border: 1rpx solid rgba(32, 74, 45, 0.08);
-  background: #fafbfa;
-}
-.gad__hint {
-  margin-top: 20rpx;
-  font-size: 26rpx;
-  font-weight: 700;
-  color: #153628;
-  letter-spacing: 1rpx;
-}
-.gad__hint--sub {
-  margin-top: 8rpx;
-  font-size: 22rpx;
-  font-weight: 400;
-  color: $muted;
-  line-height: 1.6;
-}
-.gad__btn {
-  margin-top: 26rpx;
-  width: 100%;
-  height: 84rpx;
-  line-height: 84rpx;
-  border-radius: 42rpx;
-  background: linear-gradient(135deg, $primary-dark, $primary);
-  color: #fff;
-  font-size: 28rpx;
-  font-weight: 700;
-  border: none;
-  box-shadow: 0 10rpx 24rpx rgba(7, 136, 59, 0.18);
-}
-.gad__btn::after {
-  border: none;
 }
 /* IKTZ7J 道哥 2026-11-09：双卡视觉与白天完全一致——夜场换肤 CSS 已移除；
    仅保留底部补偿（夜宵购物车条悬浮留空间） */
