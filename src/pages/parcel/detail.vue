@@ -4,6 +4,7 @@ import { onHide, onLoad, onShareAppMessage, onShow, onUnload } from "@dcloudio/u
 import { parcelApi, type Entry, type OrderAction, type ParcelOrder, type PickupPhotoItem } from "../../api/parcel";
 import { useSessionStore } from "../../stores/session";
 import { preloadPayTemplates, requestSubscribeAuth } from "../../utils/payment";
+import { wxLoginCode } from "../../utils/wxAuth";
 import { choosePhoto, downloadPhoto, uploadParcelPhoto } from "./media";
 import ParcelCamera from "./ParcelCamera.vue";
 import ParcelPackagesCard from "./ParcelPackagesCard.vue";
@@ -199,16 +200,7 @@ const showGzhGuide = computed(
 const gzhSyncing = ref(false);
 let gzhSilentSynced = false;
 
-function getWxLoginCode(): Promise<string> {
-  return new Promise((resolve) => {
-    if (typeof uni.login !== "function") return resolve("");
-    uni.login({
-      provider: "weixin",
-      success: (res) => resolve(res?.code ? String(res.code) : ""),
-      fail: () => resolve(""),
-    });
-  });
-}
+const getWxLoginCode = () => wxLoginCode().catch(() => "");
 
 async function silentSyncGzh() {
   if (gzhSilentSynced || !order.value || !isBuyer.value || order.value.gzhBound === true) return;

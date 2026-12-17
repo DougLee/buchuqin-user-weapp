@@ -4,7 +4,7 @@ import { onHide, onLoad, onPageScroll, onPullDownRefresh, onShareAppMessage, onS
 import { parcelApi, type Entry, type ParcelOrder } from "../../api/parcel";
 import { useSessionStore } from "../../stores/session";
 import ParcelDock from "./ParcelDock.vue";
-import { ask, detail, modeLabels, money, pickParcelShareImage, sizeLabels, statuses, timeText, toast, visit } from "./ui";
+import { ask, detail, modeLabels, money, pickParcelShareImage, sizeLabels, statuses, timeText, toast } from "./ui";
 
 const session = useSessionStore();
 const entry = ref<Entry>();

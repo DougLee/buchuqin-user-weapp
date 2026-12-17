@@ -142,12 +142,7 @@ async function makeDefault(a: Address) {
   border-radius: 24rpx;
   margin-bottom: 20rpx;
   background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: addr-pulse 1.2s infinite;
-}
-@keyframes addr-pulse {
-  50% {
-    opacity: 0.55;
-  }
+  animation: shimmer-pulse 1.2s infinite;
 }
 .empty-hint__title {
   display: block;

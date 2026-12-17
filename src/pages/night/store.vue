@@ -246,22 +246,12 @@ onShareAppMessage(() => {
 .page.night-store {
   padding-bottom: calc(180rpx + env(safe-area-inset-bottom));
 }
-.retry {
-  padding: 90rpx 30rpx;
-  text-align: center;
-}
-.retry__title {
-  display: block;
-  font-weight: 900;
-  color: $primary-dark;
-  margin-bottom: 8rpx;
-}
 .skeleton__head {
   height: 180rpx;
   border-radius: 28rpx;
   margin-bottom: 22rpx;
   background: linear-gradient(90deg, #232b26, #2f4436, #232b26);
-  animation: night-pulse 1.2s infinite;
+  animation: shimmer-pulse 1.2s infinite;
 }
 .skeleton__grid {
   display: grid;
@@ -272,12 +262,7 @@ onShareAppMessage(() => {
   height: 390rpx;
   border-radius: 26rpx;
   background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: night-pulse 1.2s infinite;
-}
-@keyframes night-pulse {
-  50% {
-    opacity: 0.55;
-  }
+  animation: shimmer-pulse 1.2s infinite;
 }
 /* ---------- 店头：夜色卡（与白天店头视觉强区隔） ---------- */
 .shop-head {

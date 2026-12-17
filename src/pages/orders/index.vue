@@ -299,15 +299,6 @@ onPullDownRefresh(async () => { try { await load(); } finally { uni.stopPullDown
 }
 .skeleton-block {
   height: 240rpx;
-  border-radius: 28rpx;
-  margin-bottom: 22rpx;
-  background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: orders-pulse 1.2s infinite;
-}
-@keyframes orders-pulse {
-  50% {
-    opacity: 0.55;
-  }
 }
 .list-foot {
   text-align: center;

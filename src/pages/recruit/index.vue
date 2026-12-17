@@ -530,12 +530,7 @@ async function submit() {
   border-radius: 14rpx;
   margin: 18rpx 0;
   background: linear-gradient(90deg, #eef4ef, #fff, #eef4ef);
-  animation: recruit-pulse 1.2s infinite;
-}
-@keyframes recruit-pulse {
-  50% {
-    opacity: 0.55;
-  }
+  animation: shimmer-pulse 1.2s infinite;
 }
 /* 进度卡 */
 .status-card {

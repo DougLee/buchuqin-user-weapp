@@ -26,6 +26,7 @@ function setup() {
     if (name === './nightCart') return { useNightCartStore: () => ({ setOwner: (id, campusId) => storage.set('nightCartOwner', `${id}:${campusId}`) }) };
     if (name === './cart') return { useCartStore: () => ({ setOwner() {} }) };
     if (name === '../utils/authSession') return { registerAuthSession() {} };
+    if (name === '../utils/wxAuth') return {};
     if (name === '../api/request' || name === '../utils/bootCampus') return {};
     throw Error(name);
   } });

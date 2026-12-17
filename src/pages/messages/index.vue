@@ -178,11 +178,6 @@ function messageTime(iso: string) {
   border-radius: 28rpx;
   margin-bottom: 20rpx;
   background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: msg-pulse 1.2s infinite;
-}
-@keyframes msg-pulse {
-  50% {
-    opacity: 0.55;
-  }
+  animation: shimmer-pulse 1.2s infinite;
 }
 </style>

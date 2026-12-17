@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { preloadPayTemplates } from "../../utils/payment";
 import OrderSupportGroup from "../../components/OrderSupportGroup.vue";
-import { onUnmounted, ref, watch } from "vue";
+import OrderTimelineCard from "../../components/OrderTimelineCard.vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import { onHide, onLoad, onShareAppMessage, onShow } from "@dcloudio/uni-app";
 import { ApiError } from "../../api/request";
 import { nightApi } from "../../api/night";
@@ -202,6 +203,18 @@ const canAfterSale = () =>
   !!order.value &&
   ["delivered", "completed"].includes(order.value.status) &&
   !order.value.afterSaleStatus;
+const timelineSteps = computed(() =>
+  (order.value?.timeline || []).map((step) => ({
+    key: step.key,
+    title: step.title,
+    description: step.description,
+    timeText:
+      step.time || step.key === "submit"
+        ? nightDate(step.time || order.value!.createdAt)
+        : "",
+    images: step.proof?.images?.length ? step.proof.images : step.images,
+  })),
+);
 </script>
 
 <template>
@@ -254,28 +267,8 @@ const canAfterSale = () =>
     </view>
     <OrderSupportGroup :qrcode="order.support?.groupQrcode" :tip="order.support?.groupTip" />
     <!-- 时间线：服务端 timeline 透传（submit/paid/accept/delivered/completed…） -->
-    <view class="timeline card"
-      ><view
-        v-for="(step, i) in order.timeline"
-        :key="step.key + String(i)"
-        class="step"
-        ><view class="step__rail"
-          ><view class="step__dot" /><view
-            v-if="i < order.timeline.length - 1"
-            class="step__line" /></view
-        ><view
-          ><text class="step__title">{{ step.title }}</text
-          ><text v-if="step.time || step.key === 'submit'" class="step__time">{{
-            nightDate(step.time || order.createdAt)
-          }}</text>
-          <text v-if="step.description" class="step__description">{{ step.description }}</text>
-          <view v-if="step.proof?.images?.length || step.images?.length" class="step__proof">
-            <image v-for="url in step.proof?.images || step.images" :key="url" :src="url" mode="aspectFill" @tap="uni.previewImage({ urls: step.proof?.images || step.images || [], current: url })" />
-          </view>
-          </view
-        ></view
-      ></view
-    ><view class="address card"
+    <OrderTimelineCard :steps="timelineSteps" variant="night" />
+    <view class="address card"
       ><text class="address__label">送达寝室</text
       ><text class="address__main"
         >{{ order.address.buildingName }} · {{ order.address.room }}</text
@@ -336,7 +329,7 @@ const canAfterSale = () =>
       ><!-- 售后 / 分享入口 -->
       <view class="action-bar__svc"
         ><button v-if="canAfterSale()" class="svc-btn" @tap="openAfterSale"
-          ><view class="svc-icon" /><text>申请售后（缺货／破损等）</text></button
+          ><view class="svc-icon svc-icon--shield" /><text>申请售后（缺货／破损等）</text></button
         ><button class="svc-btn" open-type="share"
           ><text>分享订单</text></button
         ></view
@@ -346,7 +339,7 @@ const canAfterSale = () =>
 </template>
 
 <style scoped lang="scss">
-@import "../../styles/theme.scss";
+@import "../../styles/order-detail.scss";
 .page.detail {
   padding-bottom: calc(220rpx + env(safe-area-inset-bottom));
 }
@@ -379,218 +372,21 @@ const canAfterSale = () =>
   font-size: 21rpx;
   font-weight: 700;
 }
-.status__title {
-  display: block;
-  font-size: 48rpx;
-  font-weight: 900;
-  margin: 18rpx 0;
-}
-.status__sub {
-  display: block;
-  opacity: 0.86;
-}
-.timeline {
-  padding: 32rpx;
-}
-.step {
-  display: flex;
-  gap: 24rpx;
-  min-height: 110rpx;
-  color: #667069;
-}
-.step__rail {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.step__dot {
-  width: 26rpx;
-  height: 26rpx;
-  margin-top: 8rpx;
-  border-radius: 50%;
-  background: #1e2520;
-  border: 3rpx solid rgba(255, 224, 130, 0.6);
-}
-.step__line {
-  width: 3rpx;
-  flex: 1;
-  background: $line;
-}
-.step__title {
-  display: block;
-  font-weight: 900;
-  font-size: 30rpx;
-  color: $ink;
-}
-.step__time {
-  display: block;
-  font-size: 21rpx;
-  color: #9aa39d;
-  margin-top: 6rpx;
-}
-.step__description { display: block; margin-top: 12rpx; color: #637366; font-size: 26rpx; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
-.step__proof { display: flex; flex-wrap: wrap; gap: 14rpx; margin: 20rpx 0; }
-.step__proof image { width: 144rpx; height: 144rpx; border-radius: 18rpx; border: 1px solid #dfe7db; }
-.address,
-.summary {
-  padding: 28rpx;
-  margin-top: 22rpx;
-}
 .address {
   border-left: 7rpx solid #17332a;
 }
 .address__label {
-  display: block;
   color: #1d5c3c;
-  font-size: 22rpx;
-  font-weight: 800;
-}
-.address__main {
-  display: block;
-  font-size: 34rpx;
-  font-weight: 900;
-  margin: 10rpx 0;
-}
-.summary > view {
-  display: flex;
-  justify-content: space-between;
-  padding: 12rpx 0;
-}
-.summary__coupon {
-  color: $primary-dark;
-}
-.summary__total {
-  border-top: 2rpx dashed $line;
-  margin-top: 12rpx;
-  padding-top: 22rpx !important;
-  font-size: 34rpx;
-  font-weight: 900;
-  color: $primary-dark;
 }
 .summary__no {
   display: block;
   padding-top: 14rpx;
   font-size: 21rpx;
 }
-.action-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 50;
-  background: #fff;
-  border-top: 2rpx solid rgba(32, 74, 45, 0.08);
-  box-shadow: 0 -6rpx 24rpx rgba(21, 75, 38, 0.06);
-  padding: 12rpx 28rpx calc(12rpx + env(safe-area-inset-bottom));
-}
 .order-contact { display: flex; gap: 18rpx; margin-top: 24rpx; padding: 12rpx 24rpx; }
 .order-contact button { flex: 1; min-height: 44px; display: flex; align-items: center; justify-content: center; font-size: 26rpx; line-height: 1.4; color: #335e40; background: transparent; padding: 12rpx 0; }
 .order-contact button::after { border: none; }
-.action-bar__row {
-  display: flex;
-  gap: 18rpx;
-}
-.bar-btn {
-  flex: 1;
-  min-height: 88rpx;
-  margin: 0;
-  padding: 0 20rpx;
-  border: 0;
-  border-radius: 44rpx;
-  font-size: 29rpx;
-  font-weight: 700;
-  line-height: 1.2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  background: transparent;
-}
-.bar-btn::after {
-  border: none;
-}
-.bar-btn--primary {
-  flex: 1.5;
-  background: linear-gradient(135deg, $primary-dark, $primary);
-  color: #fff;
-  box-shadow: 0 10rpx 24rpx rgba(7, 136, 59, 0.18);
-}
-.bar-btn--ghost {
-  background: #fff;
-  border: 2rpx solid $line;
-  color: #566159;
-}
-.bar-btn--soft {
-  background: $primary-soft;
-  color: $primary-dark;
-}
-.bar-btn[disabled] {
-  opacity: 0.65;
-}
-/* 售后次级按钮：浅绿底描边胶囊（与白天单 svc-btn 同语言，降档于主按钮） */
-.action-bar__svc {
-  display: flex;
-  justify-content: center;
-  margin-top: 14rpx;
-}
 .svc-btn {
-  flex: 0 0 auto;
   min-width: 320rpx;
-  min-height: 76rpx;
-  margin: 0;
-  padding: 0 26rpx;
-  border: 2rpx solid rgba(7, 136, 59, 0.35);
-  border-radius: 40rpx;
-  background: $primary-soft;
-  color: $primary-dark;
-  font-size: 26rpx;
-  font-weight: 700;
-  line-height: 1.2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10rpx;
-  box-sizing: border-box;
-  box-shadow: 0 4rpx 14rpx rgba(7, 136, 59, 0.1);
-}
-.svc-btn::after {
-  border: none;
-}
-.svc-btn:active {
-  transform: translateY(2rpx);
-  background: #ddf3da;
-}
-/* 纯 CSS 盾牌图标（不用 emoji） */
-.svc-icon {
-  flex: 0 0 auto;
-  width: 22rpx;
-  height: 26rpx;
-  border: 3rpx solid currentColor;
-  border-radius: 5rpx 5rpx 11rpx 11rpx;
-}
-.detail-retry {
-  padding: 120rpx 30rpx;
-  text-align: center;
-}
-.detail-retry__title {
-  display: block;
-  font-weight: 900;
-  color: $primary-dark;
-  margin-bottom: 8rpx;
-}
-.detail-skeleton {
-  padding-top: 10rpx;
-}
-.skeleton-block {
-  height: 220rpx;
-  border-radius: 28rpx;
-  margin-bottom: 22rpx;
-  background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: detail-pulse 1.2s infinite;
-}
-@keyframes detail-pulse {
-  50% {
-    opacity: 0.55;
-  }
 }
 </style>

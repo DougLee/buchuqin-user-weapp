@@ -391,7 +391,7 @@ onShow(() => {
 });
 onHide(() => clearInterval(statePollTimer));
 function closeHomeOverlays() {
-  giftOpen.value = false; groupOpen.value = false; groupAdOpen.value = false; wheelOpen.value = false;
+  giftOpen.value = false; groupOpen.value = false; wheelOpen.value = false;
 }
 /* ---------- 首页双版块（IKD6FA）：左「天天抽奖」入口 + 右「楼栋福利群」 ---------- */
 /** 转盘配置：active=false（未配置/已下线）时不渲染左卡 */
@@ -440,8 +440,7 @@ function maybeShowWelcomeGift() {
   giftOpen.value = true;
   session.justSignedUp = false;
 }
-/* ---------- IKQYUD 每日福利群弹窗（道哥 2026-10-27）：当日首进弹一次 ---------- */
-const groupAdOpen = ref(false);
+/* ---------- IKQYUD 每日福利群弹窗（道哥 2026-10-27）：当日首进弹一次，与主动点卡共用同一弹层 ---------- */
 const groupScopeKey = () => scopedUiKey("groupAdShownDate", session.user?.id, session.user?.campusId);
 function maybeShowGroupAd() {
   // 校区配了码才弹；当日已弹过不再弹
@@ -449,7 +448,7 @@ function maybeShowGroupAd() {
   const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
   if (uni.getStorageSync(groupScopeKey()) === today) return;
   uni.setStorageSync(groupScopeKey(), today);
-  groupAdOpen.value = true;
+  groupOpen.value = true;
 }
 function onGiftUse() {
   giftOpen.value = false;
@@ -969,25 +968,6 @@ function search() {
   </view><!-- ↑ IKTZ7J 首页日夜同构完成：区块/卡片/交互完全一致，仅数据源按渠道 -->
   </view>
 
-  <!-- 进群弹窗（IKD6FA 复用 IKAJSZ）：show-menu-by-longpress 长按识别 -->
-  <view v-if="groupOpen && group" class="group-mask" @tap="groupOpen = false"
-    ><view class="group-pop" @tap.stop
-      ><text class="group-pop__title">售后福利群</text
-      ><image
-        class="group-pop__qr"
-        :src="group"
-        mode="widthFix"
-        show-menu-by-longpress
-      ></image
-      ><!-- IKRSJ3 #114：文案校区可配（groupQrcodeTip），空=默认。注释后直接开新标签，游离 > 六复现 -->
-      <text class="group-pop__tip">{{
-        campusStore.groupQrcodeTip || "长按识别二维码，加入群聊"
-      }}</text
-      ><button class="group-pop__close" @tap="groupOpen = false">
-        我知道了
-      </button></view
-    ></view
-  >
   <!-- IKDETO 迎新礼包：注册当次弹一次 -->
   <!-- IKE3HT 加购收网：未绑手机号点「＋」弹授权（拍板A 不可跳过），绑定成功补执行加购 -->
   <PhoneGate
@@ -1015,8 +995,8 @@ function search() {
   <TabBar :current="0" />
   <CartOverlay v-if="!nightMode && !homeError" /><!-- IKTZ7J 夜场无常驻车条（与白天一致），购物车走 Tab -->
 
-<!-- IKQYUD 每日福利群弹窗：居中大卡，长按识别进群 -->
-<view v-if="groupAdOpen" class="gad-mask" @tap="groupAdOpen = false">
+<!-- 售后福利群弹窗（IKD6FA/IKQYUD 合并）：主动点卡与每日首进共用，长按识别进群 -->
+<view v-if="groupOpen && group" class="gad-mask" @tap="groupOpen = false">
   <view class="gad" @tap.stop>
     <view class="gad__head">
       <view class="gad__badge"></view>
@@ -1024,18 +1004,20 @@ function search() {
         <text class="gad__title">售后福利群</text>
         <text class="gad__sub">专属售后通道 · 福利优先享</text>
       </view>
-      <text class="gad__close" role="button" aria-label="关闭" @tap="groupAdOpen = false">✕</text>
+      <text class="gad__close" role="button" aria-label="关闭" @tap="groupOpen = false">✕</text>
     </view>
     <view class="gad__body">
       <image
-        :src="campusStore.afterSalesGroupQrcode"
+        :src="group"
         class="gad__qr"
         mode="aspectFit"
         show-menu-by-longpress
       />
-      <text class="gad__hint">长按识别二维码 · 加入福利群</text>
+      <text class="gad__hint">{{
+        campusStore.groupQrcodeTip || "长按识别二维码 · 加入福利群"
+      }}</text>
       <text class="gad__hint--sub">售后进度提醒 · 专属优惠券第一时间掌握</text>
-      <button class="gad__btn" @tap="groupAdOpen = false">我知道了</button>
+      <button class="gad__btn" @tap="groupOpen = false">我知道了</button>
     </view>
     </view>
   </view>
@@ -1429,12 +1411,7 @@ function search() {
   height: 390rpx;
   border-radius: 26rpx;
   background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: pulse 1.2s infinite;
-}
-@keyframes pulse {
-  50% {
-    opacity: 0.55;
-  }
+  animation: shimmer-pulse 1.2s infinite;
 }
 /* ---------- 首页双版块（IKD6FA）：左天天抽奖 + 右楼栋福利群 ---------- */
 .homeblocks {
@@ -1650,62 +1627,16 @@ function search() {
    shimmer 与购物车/分类条/网格全端同款（pulse 复用 .skeleton 的 keyframes） */
 .hero--skeleton {
   background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: pulse 1.2s infinite;
+  animation: shimmer-pulse 1.2s infinite;
   box-shadow: none;
 }
 .homeblocks__card--skeleton {
   border: none;
   box-shadow: none;
   background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: pulse 1.2s infinite;
+  animation: shimmer-pulse 1.2s infinite;
 }
-/* ---------- 进群弹窗（IKD6FA 复用 IKAJSZ 同款交互） ---------- */
-.group-mask {
-  position: fixed;
-  inset: 0;
-  background: rgba(10, 30, 18, 0.55);
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.group-pop {
-  width: 560rpx;
-  background: #fff;
-  border-radius: 28rpx;
-  padding: 40rpx 36rpx 30rpx;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.group-pop__title {
-  font-size: 32rpx;
-  font-weight: 900;
-  color: $primary-dark;
-}
-.group-pop__qr {
-  width: 440rpx;
-  margin: 28rpx 0 8rpx;
-  border-radius: 12rpx;
-}
-.group-pop__tip {
-  font-size: 24rpx;
-  color: $muted;
-  margin-bottom: 26rpx;
-}
-.group-pop__close {
-  width: 100%;
-  min-height: 84rpx;
-  background: $primary-soft;
-  border-radius: 20rpx;
-  font-size: 28rpx;
-  font-weight: 700;
-  color: $primary-dark;
-}
-.group-pop__close::after {
-  border: none;
-}
-/* ---------- IKDB7W：天天抽奖弹层（压过 group-mask z-30，结果弹窗在组件内 z-100） ---------- */
+/* ---------- IKDB7W：天天抽奖弹层（结果弹窗在组件内 z-100） ---------- */
 .wheel-sheet-mask {
   position: fixed;
   inset: 0;

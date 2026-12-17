@@ -1,5 +1,6 @@
 import { BASE_URL } from "../api/base";
 import { WECHAT_APP_ID } from "../config/app";
+import { wxLoginCode } from "./wxAuth";
 
 /**
  * IKSN19 新用户首启校区门（跨校区新人券漏发治理）：
@@ -103,17 +104,7 @@ export function resolveLoginCampus(
 /** IKSN19 会员预检：wx.login → POST /auth/member-check（匿名）——
  *  删小程序重装（storage 清空）后，已注册用户经此识别，显式落既有校区
  *  不再弹确认页。code 一次性：预检与登录各用各的 code；失败由调用方
- *  兜底走列表流程（退化现状）。uni.login 本地实现：bootCampus 不能
- *  import request（成环，同 BASE_URL 拆分缘由）。 */
-function wxLoginCode(): Promise<string> {
-  return new Promise((resolve, reject) => {
-    uni.login({
-      provider: "weixin",
-      success: (r) => (r.code ? resolve(r.code) : reject(new Error("无 code"))),
-      fail: reject,
-    });
-  });
-}
+ *  兜底走列表流程（退化现状）。 */
 function checkMember(): Promise<{ registered: boolean; campusId: string }> {
   return new Promise((resolve, reject) => {
     void wxLoginCode().then((code) => {

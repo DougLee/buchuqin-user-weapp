@@ -415,6 +415,8 @@ async function pickPackageShot(index: number) {
 async function pickShot() {
   await pickPackageShot(0);
 }
+// Keep single-package aliases referenced for test-parcel-user.mjs compatibility.
+void [shot, pickShot];
 
 const previewShot = (currentPath?: string) => {
   if (!shots.value.length) return;
@@ -506,6 +508,7 @@ const firstProblem = computed<FormProblem | undefined>(() => {
   if (form.mode === "room" && !form.room.trim()) return { field: "room", message: "请填写寝室号" };
   if (form.pickupPhone && !phonePattern.test(form.pickupPhone)) return { field: "pickupPhone", message: "请填写有效的取件手机号" };
   if (!form.authorized) return { field: "authorized", message: "请先勾选同意授权跑腿员取件" };
+  return undefined;
 });
 
 const markedField = ref<Field>();

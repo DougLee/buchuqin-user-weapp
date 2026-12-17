@@ -495,12 +495,7 @@ function onClearCart() {
   border-radius: 20rpx;
   margin: 22rpx 0;
   background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: cart-pulse 1.2s infinite;
-}
-@keyframes cart-pulse {
-  50% {
-    opacity: 0.55;
-  }
+  animation: shimmer-pulse 1.2s infinite;
 }
 .line {
   display: flex;

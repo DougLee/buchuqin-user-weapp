@@ -7,8 +7,6 @@ import type { NightOrder } from "../../types/night";
 import { fenToYuan } from "../../utils/money";
 import type { Banner, Order } from "../../types";
 import { setupDefaultShare } from "../../utils/share";
-import { useCampusStore } from "../../stores/campus";
-const campusStore = useCampusStore();
 import { openBannerTarget } from "../../utils/bannerLink";
 setupDefaultShare();
 const businessType = ref<"day" | "night">("day");
@@ -292,12 +290,7 @@ function openCancel() {
   border-radius: 12rpx;
   margin: 22rpx 0;
   background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: success-pulse 1.2s infinite;
-}
-@keyframes success-pulse {
-  50% {
-    opacity: 0.55;
-  }
+  animation: shimmer-pulse 1.2s infinite;
 }
 /* 支付后推荐券卡（道哥 2026-09-08）：券额大字左 + 信息中 + 领取钮右；
    已领态整卡弱化 */

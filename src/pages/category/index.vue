@@ -1218,19 +1218,14 @@ $shelf-bottom-gap: 20rpx;
   border-radius: 24rpx;
   margin-bottom: 18rpx;
   background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: cat-pulse 1.2s infinite;
+  animation: shimmer-pulse 1.2s infinite;
 }
 .cat-skeleton__block {
   height: 190rpx;
   border-radius: 24rpx;
   margin-bottom: 18rpx;
   background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: cat-pulse 1.2s infinite;
-}
-@keyframes cat-pulse {
-  50% {
-    opacity: 0.55;
-  }
+  animation: shimmer-pulse 1.2s infinite;
 }
 /* ==================== IKTZ7J 夜宵模式：货架 + 购物车条（店头卡已删） ==================== */
 .night-cartbar {

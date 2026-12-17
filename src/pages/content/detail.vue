@@ -59,7 +59,7 @@ onLoad(() => {
       ><text v-if="subtitle" class="content__sub">{{ subtitle }}</text></view
     ><view class="content__body card"
       ><template v-if="blocks.length"
-        ><template v-for="(b, i) in blocks" :key="i"
+        ><template v-for="(b, _i) in blocks" :key="_i"
           ><!-- 图片行（content 里 https 开头的行）整宽展示，其余为文本段 -->
           <image
             v-if="b.type === 'image'"

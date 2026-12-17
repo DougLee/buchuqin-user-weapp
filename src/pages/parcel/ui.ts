@@ -1,8 +1,9 @@
 import { onHide, onShow, onUnload } from "@dcloudio/uni-app";
 import { ref } from "vue";
 import type { ParcelStatus, ParcelOrder } from "../../api/parcel";
+import { formatChinaDateTime } from "../../utils/businessDisplay";
 import { fenToYuan } from "../../utils/money";
-import type { WechatPayParams } from "../../types";
+import { requestWechatPay } from "../../utils/wechatPay";
 export const sizeLabels = { small: "小件", medium: "中件", large: "大件" };
 export const sizeLimits = {
   small: "1 公斤 · 30 厘米",
@@ -29,14 +30,8 @@ export const pickParcelShareImage = () =>
 export const money = fenToYuan;
 export const activeOrder = (o: ParcelOrder) =>
   !["completed", "closed"].includes(o.status);
-export function timeText(v?: string) {
-  if (!v) return "";
-  const ms = new Date(v).getTime();
-  if (!Number.isFinite(ms)) return "";
-  const d = new Date(ms + 8 * 3600000);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
-}
+export const timeText = (v?: string) =>
+  formatChinaDateTime(v, { sep: "/", padMonthDay: false, fallback: "" });
 export function remaining(end: string, now: number) {
   const seconds = Math.max(
     0,
@@ -63,19 +58,7 @@ export const ask = (title: string, content: string, confirmText = "确认") =>
       fail: () => resolve(false),
     }),
   );
-export const payWechat = (p: WechatPayParams) =>
-  new Promise<void>((resolve, reject) =>
-    uni.requestPayment({
-      provider: "wxpay",
-      timeStamp: p.timeStamp,
-      nonceStr: p.nonceStr,
-      package: p.package,
-      signType: p.signType,
-      paySign: p.paySign,
-      success: () => resolve(),
-      fail: reject,
-    }),
-  );
+export const payWechat = requestWechatPay;
 /** Ignore old requests when a page hides or a newer refresh wins. */
 export function useRefresh(
   task: (current: () => boolean) => Promise<void>,

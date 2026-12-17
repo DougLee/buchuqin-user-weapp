@@ -4,6 +4,8 @@ import { onShow } from "@dcloudio/uni-app";
 import { api } from "../../api";
 import { isRetryable } from "../../api/request";
 import PhoneGate from "../../components/PhoneGate.vue";
+import CheckoutBillCard from "../../components/CheckoutBillCard.vue";
+import CheckoutSubmitBar from "../../components/CheckoutSubmitBar.vue";
 import { pickCurrentAddress } from "../../utils/currentAddress";
 import { useCartStore } from "../../stores/cart";
 import { useCampusStore } from "../../stores/campus";
@@ -247,7 +249,7 @@ async function doSubmit() {
 </script>
 <template>
   <view class="page checkout"
-    ><view v-if="loading" class="checkout__skeleton"
+    ><view v-if="loading" class="checkout-skeleton"
       ><view v-for="n in 4" :key="n" class="skeleton-block" /></view
     ><view v-else-if="error" class="retry card" @tap="load"
       ><text class="retry__title">加载失败</text
@@ -346,45 +348,22 @@ async function doSubmit() {
         maxlength="50"
         placeholder="选填，给配送员捎句话（50 字内）"
         placeholder-class="remark__placeholder"
-      /></view
-    ><view v-if="settlement" class="bill card"
-      ><view
-        ><text>商品金额</text
-        ><text>¥{{ fenToYuan(settlement.productAmount) }}</text></view
-      ><view
-        ><text>配送费</text
-        ><text>¥{{ fenToYuan(settlement.deliveryFee) }}</text></view
-      ><view class="bill__coupon"
-        ><text>{{ selectedCoupon?.coupon.name || "未使用优惠券" }}</text
-        ><text>−¥{{ fenToYuan(settlement.discount) }}</text></view
-      ><view class="bill__total"
-        ><text>合计</text
-        ><text>¥{{ fenToYuan(settlement.payableAmount) }}</text></view
-      ></view
-    ><view class="submit safe-bottom"
-      ><view
-        ><text class="muted">{{
-          belowThreshold ? "还差 ¥" + thresholdGap + " 起送" : "微信支付"
-        }}</text
-        ><text class="submit__price"
-          >¥{{
-            settlement ? fenToYuan(settlement.payableAmount) : "--"
-          }}</text
-        ></view
-      ><button
-        class="primary-btn"
-        :disabled="submitting || !address || belowThreshold"
-        @tap="submit"
-      >
-        {{
-          belowThreshold
-            ? "还差起送金额"
-            : submitting
-              ? "正在支付…"
-              : "确认支付"
-        }}
-      </button></view
-    ></template
+      /></view>
+    <CheckoutBillCard
+      v-if="settlement"
+      :product-amount="settlement.productAmount"
+      :delivery-fee="settlement.deliveryFee"
+      :discount="settlement.discount"
+      :payable-amount="settlement.payableAmount"
+      :coupon-label="selectedCoupon?.coupon.name || '未使用优惠券'"
+    />
+    <CheckoutSubmitBar
+      :hint="belowThreshold ? '还差 ¥' + thresholdGap + ' 起送' : '微信支付'"
+      :price-text="settlement ? fenToYuan(settlement.payableAmount) : '--'"
+      :button-text="belowThreshold ? '还差起送金额' : submitting ? '正在支付…' : '确认支付'"
+      :disabled="submitting || !address || belowThreshold"
+      @submit="submit"
+    /></template
     ></view
   >
   <!-- IKE3HT 方案C：未绑手机号授权弹层（可关闭，提交时兜底重弹） -->
@@ -411,7 +390,7 @@ async function doSubmit() {
   </view>
 </template>
 <style scoped lang="scss">
-@import "../../styles/theme.scss";
+@import "../../styles/checkout-shared.scss";
 .address {
   padding: 30rpx;
   border-left: 8rpx solid $primary;
@@ -422,39 +401,6 @@ async function doSubmit() {
   color: $primary-dark;
   font-size: 22rpx;
   font-weight: 800;
-}
-/* 无地址引导卡（IK9AWI → IKCIAG 红色醒目警示，替代原品牌绿） */
-.address--empty {
-  border-left-color: #d4380d;
-  background: linear-gradient(135deg, #fff1ec, #fff);
-}
-.address--empty .address__flag,
-.address--empty .address__room {
-  color: #d4380d;
-}
-.checkout__skeleton {
-  padding-top: 20rpx;
-}
-.skeleton-block {
-  height: 180rpx;
-  border-radius: 28rpx;
-  margin-bottom: 22rpx;
-  background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: checkout-pulse 1.2s infinite;
-}
-@keyframes checkout-pulse {
-  50% {
-    opacity: 0.55;
-  }
-}
-.retry {
-  padding: 90rpx 30rpx;
-  text-align: center;
-}
-.retry__title {
-  display: block;
-  font-weight: 900;
-  color: $primary-dark;
 }
 .address__room {
   display: block;
@@ -493,130 +439,6 @@ async function doSubmit() {
   font-size: 22rpx;
   color: $orange;
   font-weight: 800;
-}
-.remark {
-  padding: 8rpx 26rpx;
-}
-.remark__input {
-  min-height: 88rpx;
-  font-size: 28rpx;
-}
-.remark__placeholder {
-  color: #9aa39d;
-}
-.goods {
-  padding: 12rpx 24rpx;
-}
-.goods__line {
-  display: grid;
-  grid-template-columns: 80rpx 1fr auto;
-  align-items: center;
-  gap: 16rpx;
-  padding: 16rpx 0;
-  border-bottom: 2rpx solid $line;
-}
-.goods__line image {
-  width: 80rpx;
-  height: 80rpx;
-  background: $primary-soft;
-  border-radius: 18rpx;
-}
-.bill {
-  margin-top: 22rpx;
-  padding: 26rpx;
-}
-.coupon-list {
-  padding: 6rpx 26rpx;
-}
-.coupon-opt {
-  min-height: 104rpx;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20rpx;
-  border-bottom: 2rpx solid $line;
-}
-.coupon-opt:last-child {
-  border-bottom: none;
-}
-.coupon-opt__info {
-  display: flex;
-  flex-direction: column;
-  gap: 6rpx;
-}
-.coupon-opt__name {
-  font-weight: 800;
-}
-.coupon-opt__desc {
-  font-size: 22rpx;
-  color: #667069;
-}
-.coupon-opt__mark {
-  width: 44rpx;
-  height: 44rpx;
-  border: 2rpx solid $line;
-  border-radius: 50%;
-  color: #fff;
-  font-size: 24rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.coupon-opt--active {
-  .coupon-opt__name {
-    color: $primary-dark;
-  }
-  .coupon-opt__mark {
-    background: $primary;
-    border-color: $primary;
-  }
-}
-.coupon-opt--disabled {
-  opacity: 0.5;
-}
-.coupon-opt--empty {
-  color: #667069;
-  font-size: 24rpx;
-  justify-content: center;
-}
-.bill > view {
-  display: flex;
-  justify-content: space-between;
-  padding: 12rpx;
-}
-.bill__coupon {
-  color: $primary-dark;
-}
-.bill__total {
-  border-top: 2rpx dashed $line;
-  margin-top: 12rpx;
-  padding-top: 24rpx !important;
-  font-weight: 900;
-  font-size: 34rpx;
-}
-.submit {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: #fff;
-  padding: 18rpx 28rpx;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  box-shadow: 0 -10rpx 30rpx rgba(21, 75, 38, 0.09);
-  z-index: 20;
-}
-.submit__price {
-  display: block;
-  font-size: 40rpx;
-  font-weight: 900;
-  color: #ff4d18;
-}
-.submit .primary-btn {
-  width: 300rpx;
-  margin: 0;
 }
 /* ---------- 楼长缺失确认弹窗（IKGN4W）：贴合主题的自绘弹窗 ---------- */
 .tip-mask {

@@ -7,6 +7,8 @@ import { onLoad, onShow } from "@dcloudio/uni-app";
 import { ApiError } from "../../api/request";
 import { nightApi } from "../../api/night";
 import PhoneGate from "../../components/PhoneGate.vue";
+import CheckoutBillCard from "../../components/CheckoutBillCard.vue";
+import CheckoutSubmitBar from "../../components/CheckoutSubmitBar.vue";
 import { useNightCartStore } from "../../stores/nightCart";
 import { useSessionStore } from "../../stores/session";
 import { fenToYuan } from "../../utils/money";
@@ -432,34 +434,24 @@ function goStore() {
         maxlength="60"
         placeholder="选填，给楼长捎句话（60 字内）"
         placeholder-class="remark__placeholder"
-      /></view
-    ><!-- 账单：原价合计/券优惠/配送费/应付 -->
-    <view class="bill card"
-      ><view
-        ><text>商品金额<text v-if="store && store.nightDeliveryThreshold > 0">（¥{{ fenToYuan(store.nightDeliveryThreshold) }} 起送）</text></text
-        ><text>¥{{ fenToYuan(productAmount) }}</text></view
-      ><view
-        ><text>配送费</text
-        ><text>¥{{ fenToYuan(deliveryFee) }}</text></view
-      ><view class="bill__coupon"
-        ><text>{{ selectedCoupon?.coupon.name || "夜宵券优惠" }}</text
-        ><text>−¥{{ fenToYuan(effectiveDiscount) }}</text></view
-      ><view class="bill__total"
-        ><text>应付</text
-        ><text>¥{{ fenToYuan(payableAmount) }}</text></view
-      ></view
-    ><view class="submit safe-bottom"
-      ><view
-        ><text class="muted">楼长送到寝室 · 微信支付</text
-        ><text class="submit__price">¥{{ fenToYuan(payableAmount) }}</text></view
-      ><button
-        class="primary-btn"
-        :disabled="submitting || !currentAddress || !cartLines.length || (!!deliveryHint && !pendingIntent)"
-        @tap="submit"
-      >
-        {{ submitting ? "正在支付…" : pendingIntent ? "核对上次订单" : deliveryHint || "确认支付" }}
-      </button></view
-    ></template
+      /></view>
+    <!-- 账单：原价合计/券优惠/配送费/应付 -->
+    <CheckoutBillCard
+      :product-amount="productAmount"
+      :delivery-fee="deliveryFee"
+      :discount="effectiveDiscount"
+      :payable-amount="payableAmount"
+      :coupon-label="selectedCoupon?.coupon.name || '夜宵券优惠'"
+      total-label="应付"
+      :threshold-amount="store?.nightDeliveryThreshold || 0"
+    />
+    <CheckoutSubmitBar
+      hint="楼长送到寝室 · 微信支付"
+      :price-text="fenToYuan(payableAmount)"
+      :button-text="submitting ? '正在支付…' : pendingIntent ? '核对上次订单' : deliveryHint || '确认支付'"
+      :disabled="submitting || !currentAddress || !cartLines.length || (!!deliveryHint && !pendingIntent)"
+      @submit="submit"
+    /></template
     >
     <PhoneGate
       v-if="session.needsPhone && !gateDismissed"
@@ -469,34 +461,9 @@ function goStore() {
 </template>
 
 <style scoped lang="scss">
-@import "../../styles/theme.scss";
+@import "../../styles/checkout-shared.scss";
 .page.night-checkout {
   padding-bottom: calc(200rpx + env(safe-area-inset-bottom));
-}
-.checkout-skeleton {
-  padding-top: 20rpx;
-}
-.skeleton-block {
-  height: 180rpx;
-  border-radius: 28rpx;
-  margin-bottom: 22rpx;
-  background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: checkout-pulse 1.2s infinite;
-}
-@keyframes checkout-pulse {
-  50% {
-    opacity: 0.55;
-  }
-}
-.retry {
-  padding: 90rpx 30rpx;
-  text-align: center;
-}
-.retry__title {
-  display: block;
-  font-weight: 900;
-  color: $primary-dark;
-  margin-bottom: 8rpx;
 }
 .address {
   padding: 30rpx;
@@ -512,14 +479,6 @@ function goStore() {
 .address__head { display: flex; align-items: center; justify-content: space-between; }
 .address__manage { margin: -12rpx -12rpx -12rpx 0; padding: 0 12rpx; min-height: 44px; display: flex; align-items: center; color: #335e40; background: transparent; font-size: 24rpx; line-height: 1.4; }
 .address__manage::after { border: none; }
-.address--empty {
-  border-left-color: #d4380d;
-  background: linear-gradient(135deg, #fff1ec, #fff);
-}
-.address--empty .address__flag,
-.address--empty .address__room {
-  color: #d4380d;
-}
 .address__opt {
   display: flex;
   align-items: center;
@@ -598,86 +557,14 @@ function goStore() {
   font-size: 23rpx;
   font-weight: 700;
 }
-.goods {
-  padding: 12rpx 24rpx;
-}
-.goods__line {
-  display: grid;
-  grid-template-columns: 80rpx 1fr auto;
-  align-items: center;
-  gap: 16rpx;
-  padding: 16rpx 0;
-  border-bottom: 2rpx solid $line;
-}
 .goods__line:last-child {
   border-bottom: none;
 }
 .goods__line--invalid {
   opacity: 0.5;
 }
-.goods__line image {
-  width: 80rpx;
-  height: 80rpx;
-  background: $primary-soft;
-  border-radius: 18rpx;
-}
 .goods__name {
   font-size: 25rpx;
-}
-.coupon-list {
-  padding: 6rpx 26rpx;
-}
-.coupon-opt {
-  min-height: 104rpx;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20rpx;
-  border-bottom: 2rpx solid $line;
-}
-.coupon-opt:last-child {
-  border-bottom: none;
-}
-.coupon-opt__info {
-  display: flex;
-  flex-direction: column;
-  gap: 6rpx;
-}
-.coupon-opt__name {
-  font-weight: 800;
-}
-.coupon-opt__desc {
-  font-size: 22rpx;
-  color: #667069;
-}
-.coupon-opt__mark {
-  width: 44rpx;
-  height: 44rpx;
-  border: 2rpx solid $line;
-  border-radius: 50%;
-  color: #fff;
-  font-size: 24rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.coupon-opt--active {
-  .coupon-opt__name {
-    color: $primary-dark;
-  }
-  .coupon-opt__mark {
-    background: $primary;
-    border-color: $primary;
-  }
-}
-.coupon-opt--disabled {
-  opacity: 0.5;
-}
-.coupon-opt--empty {
-  color: #667069;
-  font-size: 24rpx;
-  justify-content: center;
 }
 .coupon-claim {
   margin-top: 18rpx;
@@ -720,57 +607,5 @@ function goStore() {
   color: $primary-dark;
   font-size: 23rpx;
   font-weight: 800;
-}
-.remark {
-  padding: 8rpx 26rpx;
-}
-.remark__input {
-  min-height: 88rpx;
-  font-size: 28rpx;
-}
-.remark__placeholder {
-  color: #9aa39d;
-}
-.bill {
-  margin-top: 22rpx;
-  padding: 26rpx;
-}
-.bill > view {
-  display: flex;
-  justify-content: space-between;
-  padding: 12rpx;
-}
-.bill__coupon {
-  color: $primary-dark;
-}
-.bill__total {
-  border-top: 2rpx dashed $line;
-  margin-top: 12rpx;
-  padding-top: 24rpx !important;
-  font-weight: 900;
-  font-size: 34rpx;
-}
-.submit {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: #fff;
-  padding: 18rpx 28rpx;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  box-shadow: 0 -10rpx 30rpx rgba(21, 75, 38, 0.09);
-  z-index: 20;
-}
-.submit__price {
-  display: block;
-  font-size: 40rpx;
-  font-weight: 900;
-  color: #ff4d18;
-}
-.submit .primary-btn {
-  width: 300rpx;
-  margin: 0;
 }
 </style>

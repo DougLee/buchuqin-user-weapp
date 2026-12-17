@@ -14,7 +14,7 @@ type TrackEvent = {
 
 const QUEUE_LIMIT = 10;
 const FLUSH_INTERVAL = 15000;
-let queue: TrackEvent[] = [];
+const queue: TrackEvent[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
 
 /** 记一条行为事件（targetId：商品 id / 搜索词 / 页面名；无目标留空） */

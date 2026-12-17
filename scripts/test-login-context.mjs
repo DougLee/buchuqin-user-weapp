@@ -15,17 +15,21 @@ const compiled = ts.transpileModule(mpSource, { compilerOptions: { target: ts.Sc
 function fixture(resolveCampus) {
   let token = '', loginCallback; const requests = [], applied = []; const exports = {};
   const state = { setToken(value) { exports.setAuthToken(value); }, replyLogin(value, user = { id: 'auto-user', campusId: 'campus', nickname: '自动登录用户' }) { loginCallback({ statusCode: 200, data: { code: 0, data: { token: value, user } } }); } };
+  const uni = { getStorageSync: () => token, setStorageSync: (_key, value) => { token = value; }, removeStorageSync: () => { token = ''; }, showToast() {}, login({ success }) { success({ code: 'memory-only-code' }); }, request(options) {
+    requests.push(options.url);
+    if (options.url.endsWith('/auth/wechat-login')) loginCallback = options.success;
+    else options.success({ statusCode: 200, data: { code: 0, data: { ok: true } } });
+  } };
+  const wxAuthExports = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../src/utils/wxAuth.ts', import.meta.url), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText, { exports: wxAuthExports, uni });
   vm.runInNewContext(compiled, { exports, require(name) {
     if (name === '../utils/authSession') return { applyAuthenticatedUser(user) { applied.push(user); } };
+    if (name === '../utils/wxAuth') return wxAuthExports;
     if (name === './base') return { BASE_URL: 'http://localhost/api/v1' };
     if (name === '../config/app') return { WECHAT_APP_ID: 'wx-test' };
     if (name === '../utils/bootCampus') return { resolveLoginCampus: () => resolveCampus(state), readSharedCampusId: () => '' };
     throw Error(name);
-  }, uni: { getStorageSync: () => token, setStorageSync: (_key, value) => { token = value; }, removeStorageSync: () => { token = ''; }, showToast() {}, login({ success }) { success({ code: 'memory-only-code' }); }, request(options) {
-    requests.push(options.url);
-    if (options.url.endsWith('/auth/wechat-login')) loginCallback = options.success;
-    else options.success({ statusCode: 200, data: { code: 0, data: { ok: true } } });
-  } } });
+  }, uni });
   return { request: exports.request, state, requests, applied, get token() { return token; } };
 }
 test('校区确认页先存本次合法token再解除等待，挂起原请求应直接继续', async () => {

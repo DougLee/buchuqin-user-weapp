@@ -11,6 +11,7 @@ test('昵称以当前用户服务端资料为准，历史全局缓存不串账�
   setActivePinia(createPinia()); const exports = {};
   vm.runInNewContext(compiled, { exports, require(name) {
     if (name === '../utils/authSession') return { registerAuthSession() {} };
+    if (name === '../utils/wxAuth') return {};
     if (name === 'pinia') return require('pinia');
     if (name === '../api') return { api: { updateProfile: async data => data } };
     if (name === './campus') return { useCampusStore: () => ({ $reset() {} }) };

@@ -148,7 +148,7 @@ async function load(silent = false) {
       ...bundle.mine.map((h) => ({ ...h, source: "shop" as const })),
       ...(hasParcel ? pCoupons.owned.map(mapParcelOwned) : []),
     ];
-  } catch (e) {
+  } catch {
     // ADR-0005(IKA00Q)：仅网络/服务故障进整页错误态，业务拒绝由 request 层 toast
     if (requestGeneration === generation && !silent) error.value = true;
   } finally {
@@ -448,11 +448,6 @@ async function claim(coupon: CouponCard) {
   border-radius: 28rpx;
   margin-bottom: 22rpx;
   background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: cp-pulse 1.2s infinite;
-}
-@keyframes cp-pulse {
-  50% {
-    opacity: 0.55;
-  }
+  animation: shimmer-pulse 1.2s infinite;
 }
 </style>

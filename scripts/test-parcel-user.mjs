@@ -64,6 +64,9 @@ function page(name, exposed, api, extra = {}, globals = {}) {
       preloadPayTemplates: async () => {},
       requestSubscribeAuth: () => {},
     },
+    "../../utils/wxAuth": {
+      wxLoginCode: async () => "",
+    },
     "./media": {
       choosePhoto: async () => "",
       uploadParcelPhoto: async () => "photo-id",

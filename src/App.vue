@@ -147,6 +147,27 @@ button:active,
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom);
 }
+@keyframes shimmer-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+.skeleton-block {
+  border-radius: 28rpx;
+  margin-bottom: 22rpx;
+  background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
+  animation: shimmer-pulse 1.2s infinite;
+}
+.retry {
+  padding: 90rpx 30rpx;
+  text-align: center;
+}
+.retry__title {
+  display: block;
+  font-weight: 900;
+  color: $primary-dark;
+  margin-bottom: 8rpx;
+}
 @media (min-width: 560px) {
   /* 宽屏下以手机宽度居中呈现 */
   html,

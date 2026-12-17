@@ -1,4 +1,5 @@
 import { applyAuthenticatedUser } from "../utils/authSession";
+import { wxLoginCode } from "../utils/wxAuth";
 import type { ApiResult, LoginResult } from "../types";
 import { WECHAT_APP_ID } from "../config/app";
 import { BASE_URL } from "./base";
@@ -68,18 +69,6 @@ function loginResultFrom(body: unknown): ResolvedLogin {
 // #ifdef MP-WEIXIN
 /** 后端 WX_APPID/WX_SECRET 未配置时返回 501"微信登录未配置"，需回退 test-login */
 class WechatLoginNotConfigured extends Error {}
-function wxLoginCode(): Promise<string> {
-  return new Promise((resolve, reject) =>
-    uni.login({
-      provider: "weixin",
-      success(res) {
-        if (res.code) resolve(res.code);
-        else reject(new Error("uni.login 未返回 code"));
-      },
-      fail: reject,
-    }),
-  );
-}
 async function wechatLogin(campusId?: string): Promise<ResolvedLogin> {
   const code = await wxLoginCode();
   // 双小程序凭证路由（IK8W5Q）：带上本端 appid，后端挑对应 secret；

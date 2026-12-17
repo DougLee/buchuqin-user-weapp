@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import OrderSupportGroup from "../../components/OrderSupportGroup.vue";
+import OrderTimelineCard from "../../components/OrderTimelineCard.vue";
 import { businessDate, businessTime } from "../../utils/businessDisplay";
 import { computed, onUnmounted, ref, watch } from "vue";
 import { onHide, onLoad, onShareAppMessage, onShow } from "@dcloudio/uni-app";
@@ -115,7 +116,15 @@ async function refresh() {
 /** 送货照片凭证（道哥 2026-10-16）：后端 package 整行透传，送达照/交接照
  *  两组分开渲染；图片为 COS 完整 URL，toAbsoluteUrl 兜底老的相对路径 */
 const ended = computed(() => ["cancelled", "refunded", "completed"].includes(order.value?.status || ""));
-const shownTimeline = computed(() => ended.value ? (order.value?.timeline || []).filter(step => step.done) : order.value?.timeline || []);
+const shownTimeline = computed(() =>
+  (ended.value ? (order.value?.timeline || []).filter(step => step.done) : order.value?.timeline || []).map(step => ({
+    key: step.key,
+    title: step.title,
+    description: step.description,
+    timeText: step.time ? businessTime(step.time) : "",
+    done: step.done,
+  })),
+);
 const proofGroups = computed(() => {
   const pkg = order.value?.package;
   const fmt = (iso?: string) =>
@@ -283,26 +292,8 @@ function backHome() {
               : "你的这一袋，正在校园里接力"
       }}</text></view
     ><OrderSupportGroup :qrcode="order.support?.groupQrcode" :tip="order.support?.groupTip" />
-    <view class="timeline card"
-      ><view
-        v-for="(step, i) in shownTimeline"
-        :key="step.key"
-        class="step"
-        :class="{ 'step--done': step.done }"
-        ><view class="step__rail"
-          ><view class="step__dot">{{ i + 1 }}</view
-          ><view
-            v-if="i < shownTimeline.length - 1"
-            class="step__line" /></view
-        ><view
-          ><text class="step__title">{{ step.title }}</text
-          ><text class="step__desc">{{ step.description }}</text
-          ><text v-if="step.time" class="step__time">{{
-            businessTime(step.time)
-          }}</text></view
-        ></view
-      ></view
-<!-- 送货照片凭证（道哥 2026-10-16）：进度走完看现场——送达照/交接照
+    <OrderTimelineCard :steps="shownTimeline" variant="day" />
+    <!-- 送货照片凭证（道哥 2026-10-16）：进度走完看现场——送达照/交接照
         两组数据驱动（有才渲染），点缩略图 uni.previewImage 看大图 -->
     <view v-if="proofGroups.length" class="proof card"
       ><view class="proof__head"
@@ -487,7 +478,7 @@ function backHome() {
   <CartOverlay />
 </template>
 <style scoped lang="scss">
-@import "../../styles/theme.scss";
+@import "../../styles/order-detail.scss";
 .status {
   background: linear-gradient(135deg, $primary-dark, $primary);
   color: #fff;
@@ -500,80 +491,10 @@ function backHome() {
   background: linear-gradient(135deg, #b3471e, #e0702f);
   box-shadow: 0 14rpx 32rpx rgba(208, 92, 34, 0.22);
 }
-.status__eyebrow,
-.status__title,
-.status__sub {
-  display: block;
-}
 .status__eyebrow {
+  display: block;
   color: #dfffe6;
   font-weight: 800;
-}
-.status__title {
-  font-size: 48rpx;
-  font-weight: 900;
-  margin: 18rpx 0;
-}
-.status__sub {
-  opacity: 0.86;
-}
-.timeline {
-  padding: 32rpx;
-}
-.step {
-  display: flex;
-  gap: 24rpx;
-  min-height: 132rpx;
-  color: #667069;
-}
-.step--done {
-  color: $ink;
-}
-.step__rail {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.step__dot {
-  width: 54rpx;
-  height: 54rpx;
-  border-radius: 50%;
-  border: 3rpx solid $line;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 900;
-}
-.step--done .step__dot {
-  background: $primary;
-  color: #fff;
-  border-color: $primary;
-}
-.step__line {
-  width: 3rpx;
-  flex: 1;
-  background: $line;
-}
-.step--done .step__line {
-  background: $primary;
-}
-.step__title,
-.step__desc {
-  display: block;
-}
-.step__title {
-  font-weight: 900;
-  font-size: 30rpx;
-}
-.step__desc {
-  font-size: 23rpx;
-  margin-top: 8rpx;
-}
-.step__time {
-  display: block;
-  font-size: 21rpx;
-  color: #9aa39d;
-  margin-top: 6rpx;
 }
 /* 送货凭证卡（道哥 2026-10-16）：品牌绿同族——胶囊徽章+缩略图网格+备注
    引用条；单图放大一档，点图 previewImage 看大图 */
@@ -673,25 +594,11 @@ function backHome() {
   font-size: 22rpx;
   color: #3d5745;
 }
-.address,
-.summary {
-  padding: 28rpx;
-  margin-top: 22rpx;
-}
 .address {
   border-left: 7rpx solid $primary;
 }
 .address__label {
-  display: block;
   color: $primary-dark;
-  font-size: 22rpx;
-  font-weight: 800;
-}
-.address__main {
-  display: block;
-  font-size: 34rpx;
-  font-weight: 900;
-  margin: 10rpx 0;
 }
 /* #107 配送人联系卡（校区开启+接口下发 deliveryChain 才渲染） */
 .chain {
@@ -753,90 +660,10 @@ function backHome() {
   color: $muted;
   font-size: 24rpx;
 }
-.summary > view {
-  display: flex;
-  justify-content: space-between;
-  padding: 12rpx 0;
-}
-/* 优惠券行（道哥 2026-11-02）：配色对齐 checkout .bill__coupon——品牌深绿，
-   优惠语义走主题绿不用红，与结算页账单视觉一致；主题变量取色不硬编码 */
-.summary__coupon {
-  color: $primary-dark;
-}
-.summary__total {
-  border-top: 2rpx dashed $line;
-  margin-top: 12rpx;
-  padding-top: 22rpx !important;
-  font-size: 34rpx;
-  font-weight: 900;
-  color: $primary-dark;
-}
 /* 吸底操作条（道哥 2026-10-11；2026-10-15 服务入口升级为按钮排）：条体最高
    约 210rpx（主按钮排+服务按钮排+安全区），底部留白多打余量防内容贴条 */
 .page.detail {
   padding-bottom: calc(320rpx + env(safe-area-inset-bottom));
-}
-.action-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 50;
-  background: #fff;
-  border-top: 2rpx solid rgba(32, 74, 45, 0.08);
-  box-shadow: 0 -6rpx 24rpx rgba(21, 75, 38, 0.06);
-  padding: 12rpx 28rpx calc(12rpx + env(safe-area-inset-bottom));
-}
-/* 售后/客服次级按钮（道哥 2026-10-15 加，2026-10-16 回归品牌绿）：
-   浅绿底深绿描边胶囊居中排在主按钮组下方，高度/字号比主按钮降一档
-   维持层级；可点高度 76rpx ≥72rpx、字号 26rpx ≥26rpx
-   （ui-ux-pro-max touch-target/legibility） */
-.action-bar__svc {
-  display: flex;
-  justify-content: center;
-  gap: 18rpx;
-  margin-top: 14rpx;
-}
-.svc-btn {
-  flex: 0 0 auto;
-  min-width: 220rpx;
-  min-height: 76rpx;
-  margin: 0;
-  padding: 0 26rpx;
-  border: 2rpx solid rgba(7, 136, 59, 0.35);
-  border-radius: 40rpx;
-  /* 品牌绿同源（道哥 2026-10-16：墨金不搭，回归项目清新绿体系）：
-     浅绿底+深绿描边胶囊——比 ghost 醒目、比主按钮降档，服务动作
-     介于两者层级；与 .bar-btn--soft 同族但带描边 */
-  background: $primary-soft;
-  color: $primary-dark;
-  font-size: 26rpx;
-  font-weight: 700;
-  line-height: 1.2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10rpx;
-  box-sizing: border-box;
-  box-shadow: 0 4rpx 14rpx rgba(7, 136, 59, 0.1);
-}
-.svc-btn::after {
-  border: none;
-}
-/* 按下反馈：微沉+底色加深一档 */
-.svc-btn:active {
-  transform: translateY(2rpx);
-  background: #ddf3da;
-}
-/* 纯 CSS 图标（不用 emoji/图片）：盾牌=售后保障 */
-.svc-icon {
-  flex: 0 0 auto;
-}
-.svc-icon--shield {
-  width: 22rpx;
-  height: 26rpx;
-  border: 3rpx solid currentColor;
-  border-radius: 5rpx 5rpx 11rpx 11rpx;
 }
 /* 对话气泡=联系客服：圆角矩形+左下小尾巴（补丁盖住气泡底边形成缺口，
    补丁色=按钮底色，随按钮配色同步改） */
@@ -860,80 +687,12 @@ function backHome() {
   border-bottom: 3rpx solid currentColor;
   transform: rotate(45deg);
 }
-.action-bar__row {
-  display: flex;
-  gap: 18rpx;
-}
-/* 吸底条按钮语义四色：绿=推进/资金、橙=人工介入、白底描边=逆向、浅绿=导航 */
-.bar-btn {
-  flex: 1;
-  min-height: 88rpx;
-  margin: 0;
-  padding: 0 20rpx;
-  border: 0;
-  border-radius: 44rpx;
-  font-size: 29rpx;
-  font-weight: 700;
-  line-height: 1.2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  background: transparent;
-}
-.bar-btn::after {
-  border: none;
-}
-.bar-btn--primary {
-  flex: 1.5;
-  background: linear-gradient(135deg, $primary-dark, $primary);
-  color: #fff;
-  box-shadow: 0 10rpx 24rpx rgba(7, 136, 59, 0.18);
-}
 /* 异常单客服：与 .status--exception 橙同系 */
 .bar-btn--warn {
   flex: 1.5;
   background: linear-gradient(135deg, #c85a22, $orange);
   color: #fff;
   box-shadow: 0 10rpx 24rpx rgba(208, 92, 34, 0.2);
-}
-.bar-btn--ghost {
-  background: #fff;
-  border: 2rpx solid $line;
-  color: #566159;
-}
-.bar-btn--soft {
-  background: $primary-soft;
-  color: $primary-dark;
-}
-.bar-btn[disabled] {
-  opacity: 0.65;
-}
-/* 三态（IK9AWK） */
-.detail-retry {
-  padding: 120rpx 30rpx;
-  text-align: center;
-}
-.detail-retry__title {
-  display: block;
-  font-weight: 900;
-  color: $primary-dark;
-  margin-bottom: 8rpx;
-}
-.detail-skeleton {
-  padding-top: 10rpx;
-}
-.skeleton-block {
-  height: 220rpx;
-  border-radius: 28rpx;
-  margin-bottom: 22rpx;
-  background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: detail-pulse 1.2s infinite;
-}
-@keyframes detail-pulse {
-  50% {
-    opacity: 0.55;
-  }
 }
 /* 履约中快捷售后弹窗（IK97FI）：底部弹出层 */
 .sheet-mask {

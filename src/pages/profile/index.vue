@@ -537,7 +537,7 @@ async function onGetPhone(e: { detail: { code?: string } }) {
   height: 200rpx;
   border-radius: 24rpx;
   background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: prof-pulse 1.2s infinite;
+  animation: shimmer-pulse 1.2s infinite;
 }
 .prof-skeleton__stats {
   display: grid;
@@ -549,17 +549,12 @@ async function onGetPhone(e: { detail: { code?: string } }) {
   height: 120rpx;
   border-radius: 20rpx;
   background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: prof-pulse 1.2s infinite;
+  animation: shimmer-pulse 1.2s infinite;
 }
 .prof-skeleton__row {
   height: 130rpx;
   margin-top: 22rpx;
   background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: prof-pulse 1.2s infinite;
-}
-@keyframes prof-pulse {
-  50% {
-    opacity: 0.55;
-  }
+  animation: shimmer-pulse 1.2s infinite;
 }
 </style>

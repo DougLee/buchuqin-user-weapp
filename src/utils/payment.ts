@@ -1,24 +1,9 @@
 import { api } from "../api";
 import { useCartStore } from "../stores/cart";
-import type { WechatPayParams } from "../types";
+import { executeWechatPay } from "./wechatPay";
 
 /** 缓存的订阅消息模板 ID（进页预载；首次支付前若未取到则本次跳过授权）。 */
 let cachedTemplateIds: string[] = [];
-
-function requestPayment(params: WechatPayParams): Promise<void> {
-  return new Promise((resolve, reject) =>
-    uni.requestPayment({
-      provider: "wxpay",
-      timeStamp: params.timeStamp,
-      nonceStr: params.nonceStr,
-      package: params.package,
-      signType: params.signType,
-      paySign: params.paySign,
-      success: () => resolve(),
-      fail: reject,
-    }),
-  );
-}
 
 /**
  * 预载订阅消息模板 ID（checkout / 订单列表 / 订单详情 onShow 调用）。
@@ -62,20 +47,14 @@ export async function startPayFlow(orderId: string): Promise<boolean> {
   // 顺手缓存本次下发的模板 ID，下次支付前即可正常请求授权
   if (prepay.subscribeTemplates?.length)
     cachedTemplateIds = prepay.subscribeTemplates.filter(Boolean);
-  try {
-    // #ifdef H5
-    if (import.meta.env.DEV && import.meta.env.VITE_NIGHT_LOCAL_PREVIEW === 'true' && prepay.payParams.appId === 'LOCAL_PREVIEW_ONLY') {
-      const choice = await uni.showModal({ title: '本机模拟支付', content: '仅验证测试数据的白天店订单流程，不会真实扣款。确认模拟支付？', confirmText: '模拟支付', cancelText: '取消' });
-      if (!choice.confirm) return false;
-      const response = await fetch('/__night-preview/day-pay', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId }) });
-      if (!response.ok) throw new Error('测试组织模拟确认失败');
-    } else
-    // #endif
-    await requestPayment(prepay.payParams);
-  } catch {
-    // 用户取消收银台或支付失败：订单仍为待支付，详情页可继续支付
-    return false;
-  }
+  const paidAtCashier = await executeWechatPay(prepay.payParams, {
+    orderId,
+    endpoint: "/__night-preview/day-pay",
+    content: "仅验证测试数据的白天店订单流程，不会真实扣款。确认模拟支付？",
+    errorMessage: "测试组织模拟确认失败",
+  });
+  // 用户取消收银台或支付失败：订单仍为待支付，详情页可继续支付
+  if (!paidAtCashier) return false;
   // IKA08U 重开：收银台成功 = 钱已付，订单必然落账（回调/查单兜底）。
   // 不等轮询结论立即清本地购物车——轮询瞬断时旧车曾被带回首屏悬浮条
   useCartStore().clearLocal();

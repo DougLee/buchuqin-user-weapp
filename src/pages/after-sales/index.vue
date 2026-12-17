@@ -152,18 +152,13 @@ async function load(reset = true) {
   border-radius: 24rpx;
   margin-bottom: 20rpx;
   background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: as-pulse 1.2s infinite;
+  animation: shimmer-pulse 1.2s infinite;
 }
 .as-skeleton__summary {
   height: 180rpx;
 }
 .as-skeleton__row {
   height: 130rpx;
-}
-@keyframes as-pulse {
-  50% {
-    opacity: 0.55;
-  }
 }
 .as-retry__title {
   display: block;

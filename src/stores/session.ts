@@ -1,4 +1,5 @@
 import { registerAuthSession } from "../utils/authSession";
+import { wxLoginCode } from "../utils/wxAuth";
 import { defineStore } from "pinia";
 import { api } from "../api";
 import { useCampusStore } from "./campus";
@@ -17,19 +18,6 @@ import {
   resolveLoginCampus,
 } from "../utils/bootCampus";
 import type { SessionUser } from "../types";
-// #ifdef MP-WEIXIN
-/** wx.login 取 code（小程序正式登录通道用） */
-function wxLoginCode(): Promise<string> {
-  return new Promise((resolve, reject) =>
-    uni.login({
-      provider: "weixin",
-      success: (res) =>
-        res.code ? resolve(res.code) : reject(new Error("uni.login 未返回 code")),
-      fail: reject,
-    }),
-  );
-}
-// #endif
 /** 并发登录去重句柄（IKC7WB）：模块级变量，不进 Pinia state（Promise 不可序列化） */
 let loginInFlight: Promise<void> | null = null;
 
