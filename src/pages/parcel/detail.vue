@@ -329,19 +329,58 @@ async function loadEntry() {
   } catch {}
 }
 
+const isTerminalStatus = (status?: string) => status === "completed" || status === "closed";
+const needsClock = (o?: ParcelOrder) =>
+  !!o &&
+  !isTerminalStatus(o.status) &&
+  (o.status === "pending_payment" ||
+    o.status === "waiting" ||
+    (o.status === "accepted" && !o.pickedAt && !!o.interventionAt));
+
+function stopTimers() {
+  if (clock !== undefined) {
+    clearInterval(clock);
+    clock = undefined;
+  }
+  if (poll !== undefined) {
+    clearInterval(poll);
+    poll = undefined;
+  }
+}
+
+function syncTimers() {
+  if (!visible || (order.value && isTerminalStatus(order.value.status))) {
+    stopTimers();
+    return;
+  }
+  if (poll === undefined) {
+    poll = setInterval(() => { if (!busy.value) void reload(); }, 10000);
+  }
+  if (needsClock(order.value)) {
+    if (clock === undefined) {
+      now.value = Date.now();
+      clock = setInterval(() => { now.value = Date.now(); }, 1000);
+    }
+  } else if (clock !== undefined) {
+    clearInterval(clock);
+    clock = undefined;
+  }
+}
+
+watch(() => `${order.value?.status || ""}:${order.value?.pickedAt || ""}:${order.value?.interventionAt || ""}`, syncTimers);
+
 onShow(() => {
   visible = true;
   void preloadPayTemplates();
   now.value = Date.now();
   void reload(true);
   void loadEntry();
-  clock = setInterval(() => { now.value = Date.now(); }, 1000);
-  poll = setInterval(() => { if (!busy.value) void reload(); }, 10000);
+  syncTimers();
 });
 
 function hide() {
   visible = false; entryVersion++; invalidateRead(); current.value = false; clearPhoto();
-  clearInterval(clock); clearInterval(poll);
+  stopTimers();
 }
 onHide(hide);
 onUnload(hide);

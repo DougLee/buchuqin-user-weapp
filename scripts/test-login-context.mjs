@@ -14,7 +14,7 @@ const mpSource = raw.split('\n').filter(line => {
 const compiled = ts.transpileModule(mpSource, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText;
 function fixture(resolveCampus) {
   let token = '', loginCallback; const requests = [], applied = []; const exports = {};
-  const state = { setToken(value) { token = value; }, replyLogin(value, user = { id: 'auto-user', campusId: 'campus', nickname: '自动登录用户' }) { loginCallback({ statusCode: 200, data: { code: 0, data: { token: value, user } } }); } };
+  const state = { setToken(value) { exports.setAuthToken(value); }, replyLogin(value, user = { id: 'auto-user', campusId: 'campus', nickname: '自动登录用户' }) { loginCallback({ statusCode: 200, data: { code: 0, data: { token: value, user } } }); } };
   vm.runInNewContext(compiled, { exports, require(name) {
     if (name === '../utils/authSession') return { applyAuthenticatedUser(user) { applied.push(user); } };
     if (name === './base') return { BASE_URL: 'http://localhost/api/v1' };

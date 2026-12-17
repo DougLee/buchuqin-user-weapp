@@ -1,16 +1,15 @@
 <script setup lang="ts">
 import { nightStoreLink, nightTimelineQuery } from "../../utils/nightLink";
 import { resolveNightBuildingId, resolveBusinessType, createBusinessRequestScope } from "../../utils/businessContext";
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, onUnmounted, ref, shallowRef } from "vue";
 import { onLoad, onPageScroll, onShow } from "@dcloudio/uni-app";
 import { api } from "../../api";
 import { track } from "../../utils/track";
-import { isRetryable } from "../../api/request";
+import { getAuthToken, isRetryable } from "../../api/request";
 import { useCartStore } from "../../stores/cart";
 import { useCampusStore } from "../../stores/campus";
 import { fenToYuan } from "../../utils/money";
 import { nightDeliveryHint } from "../../utils/nightCartValidation";
-import { categoryImage } from "../../utils/categoryImage";
 import type { Category, Product } from "../../types";
 import { setSharedCampusId } from "../../utils/bootCampus";
 import { useSessionStore } from "../../stores/session";
@@ -188,12 +187,23 @@ async function loadNight() {
     if (current.isLatest()) { if (!current()) error.value = true; loading.value = false; if (!nightMode.value) void ensureScrollable(); }
   }
 }
+/** O(1) 购物车数量索引，避免卡片渲染时每次对 cart.items 线性 find */
+const dayQtyMap = computed(() => {
+  const map = new Map<string, number>();
+  for (const item of cart.cart.items) {
+    map.set(item.product.id, item.quantity);
+  }
+  for (const [id, qty] of Object.entries(cart.pending)) {
+    map.set(id, qty);
+  }
+  return map;
+});
 /** 加购数量/写入分流：白天=day cart；夜宵=nightCart（按店分桶）。
  *  第三参秒杀标记仅白天语义（夜宵无秒杀段，透传 false） */
 function qtyOf(p: Product) {
   return nightMode.value
     ? nightCart.quantityOf(nightStoreId.value, p.id)
-    : cart.quantity(p.id);
+    : (dayQtyMap.value.get(p.id) ?? 0);
 }
 function setQty(p: Product, qty: number, seckill = false) {
   if (nightMode.value) {
@@ -242,7 +252,7 @@ interface CatSeg {
   catName: string;
   items: Product[];
 }
-const sections = ref<CatSeg[]>([]);
+const sections = shallowRef<CatSeg[]>([]);
 
 /** 渐进渲染（2026-09-19 道哥验收纠偏）：**以段为单位生长**——进页面只渲染
  *  首段（身处首分类，不是全目录摊开），滚近尾部续下一段（「滚到分类底部继续
@@ -292,12 +302,17 @@ const products = computed<Product[]>(() =>
 /** IKR861：load 序号——防抖窗口内连续输入/点击分类时，仅最新一次请求结果
  *  落 sections（旧请求晚到不覆盖新状态，防搜索结果盖掉已切换的分类流） */
 let loadSeq = 0;
-async function load() {
+async function load(opts: { silent?: boolean } = {}) {
   const seq = ++loadSeq;
-  loading.value = true;
+  const silent = !!opts.silent && sections.value.length > 0;
+  if (!silent) {
+    loading.value = true;
+    renderSegs.value = 1; // 段制渐进：随数据集重置为首段
+  }
   error.value = false;
-  renderSegs.value = 1; // 段制渐进：随数据集重置为首段
   try {
+    const prefetchedProducts = productsPrefetch;
+    productsPrefetch = null;
     const rowsP = MOCK
       ? Promise.resolve(mockAll())
       // IKR861：搜索态=分类内搜索——但仅限用户**主动**点过的分类
@@ -309,7 +324,7 @@ async function load() {
             userPickedCat && active.value !== "all" ? active.value : "all",
             keyword.value,
           )
-        : api.products("all");
+        : (prefetchedProducts ?? api.products("all"));
     if (keyword.value) {
       // 搜索态（IKAHBJ）：结果平铺单段，不参与滚动联动、不插秒杀段（保持现状）
       const rows = await rowsP;
@@ -318,18 +333,22 @@ async function load() {
     } else {
       // 秒杀复用 onShow 预取（分类接口并行时就拉，侧栏秒杀项与分类项同拍出现）；
       // 预取缺席（异常路径）再自拉兜底
+      const prefetchedSeckill = seckillPrefetch;
+      seckillPrefetch = null;
       const secsP = MOCK
         ? Promise.resolve(mockAll().slice(0, 2))
-        : seckillPrefetch ?? (seckillPrefetch = api.seckillProducts().catch(() => [] as Product[]));
+        : (prefetchedSeckill ?? api.seckillProducts().catch(() => [] as Product[]));
       // 推荐专区（道哥 2026-09-24）：仅运营勾选的 featured 商品，并行拉取同秒杀模式；
       // 拉不到不插段不挡流（同秒杀容错口径）
+      const prefetchedFeatured = featuredPrefetch;
+      featuredPrefetch = null;
       const featP = MOCK
         ? Promise.resolve([])
-        : featuredPrefetch ?? (featuredPrefetch = api.featuredProducts().catch(() => [] as Product[]));
+        : (prefetchedFeatured ?? api.featuredProducts().catch(() => [] as Product[]));
       const [rows, secs, feats] = await Promise.all([rowsP, secsP, featP]);
       if (seq !== loadSeq) return;
       const order = categories.value.filter(
-        (c) => c.id !== "all" && c.id !== "seckill",
+        (c) => c.id !== "all" && c.id !== "seckill" && c.id !== "featured",
       );
       const byCat = new Map<string, Product[]>();
       rows.forEach((p) => {
@@ -352,8 +371,8 @@ async function load() {
       sections.value = [...specialSegs, ...catSegs];
     }
   } catch (e) {
-    // ADR-0005(IKA00Q)：仅网络/服务故障进整页错误态，业务拒绝由 request 层 toast
-    if (seq === loadSeq && isRetryable(e)) error.value = true;
+    // ADR-0005(IKA00Q)：仅网络/服务故障进整页错误态，业务拒绝由 request 层 toast；静默刷新保留旧数据
+    if (seq === loadSeq && !silent && isRetryable(e)) error.value = true;
   } finally {
     if (seq === loadSeq) { syncSeckillSide(); loading.value = false; void ensureScrollable(); }
   }
@@ -382,19 +401,32 @@ function syncSeckillSide() {
   else if (hasFeat && fIdx >= 0) categories.value[fIdx].name = featuredName.value;
 }
 
+let cachedWindowHeight = 0;
+function getWindowHeight(): number {
+  if (!cachedWindowHeight) {
+    // #ifdef H5
+    cachedWindowHeight = window.innerHeight || 667;
+    // #endif
+    // #ifndef H5
+    cachedWindowHeight = uni.getSystemInfoSync().windowHeight || 667;
+    // #endif
+  }
+  return cachedWindowHeight;
+}
+
 /** 严格段制的物理兜底：首段太短（<1.2 屏）时页面滚不动、续段永远触发不了——
  *  静默续段到刚好超出 1.2 屏（下一段只露头，滚动功能可用，初始视觉仍以首段为主） */
 async function ensureScrollable() {
+  const viewport = getWindowHeight();
   // #ifdef H5
   for (let i = 0; i < sections.value.length; i++) {
     if (allRendered.value) return;
-    if (document.body.scrollHeight > window.innerHeight * 1.2) return;
+    if (document.body.scrollHeight > viewport * 1.2) return;
     extendRender();
     await nextTick();
   }
   // #endif
   // #ifndef H5
-  const viewport = uni.getSystemInfoSync().windowHeight;
   for (let i = 0; i < sections.value.length; i++) {
     if (allRendered.value) return;
     const h = await new Promise<number>((resolve) => {
@@ -416,6 +448,9 @@ async function ensureScrollable() {
 let seckillPrefetch: Promise<Product[]> | null = null;
 /** 推荐专区预取（IKI 道哥 2026-09-24）：仅勾选 featured 商品，空=不插段 */
 let featuredPrefetch: Promise<Product[]> | null = null;
+/** 全量商品预取：与 cart.load / categories 并行发起 */
+let productsPrefetch: Promise<Product[]> | null = null;
+let lastDayOwner = "";
 
 /** 搜索（IKAHBJ 改 IKR861）：在当前选中分类内检索——高亮保持不动，
  *  「全部」态搜索=全品类。原「强制切 all」会让选中的类别高亮丢失
@@ -516,13 +551,15 @@ async function loadCategoryPage() {
     if (sections.value.length) active.value = sections.value[0].catId;
     return;
   }
-  // IKH0H9 体验：二次进入（tab 切回）时旧渲染流还挂在页面上，要等 cart.load
-  // 网络返回才进骨架——期间右侧露出旧的多段内容（观感「先全部再变秒杀」）。
-  // 一进来立即盖骨架并清旧流，onShow 全程只见骨架 → 新首段。
-  loading.value = true;
-  sections.value = [];
-  renderSegs.value = 1;
-  userPickedCat = false; // 新一次进入：分类意图清零（搜索默认全品类）
+  // 切号/切校区时必须清空旧缓存，避免跨校区商品短暂露出
+  const dayOwner = `${getAuthToken()}:${useSessionStore().user?.campusId || ""}`;
+  if (lastDayOwner && lastDayOwner !== dayOwner) {
+    sections.value = [];
+    categories.value = [];
+    active.value = "all";
+    renderSegs.value = 1;
+  }
+  lastDayOwner = dayOwner;
   const kw = (uni.getStorageSync("searchKeyword") as string) || "";
   if (kw) {
     keyword.value = kw;
@@ -532,13 +569,37 @@ async function loadCategoryPage() {
   uni.removeStorageSync("searchKeyword");
   const pickCat = (uni.getStorageSync("categoryPick") as string) || "";
   uni.removeStorageSync("categoryPick");
-  await cart.load();
-  if (generation !== contextGeneration) return;
+  if (pickCat) {
+    keyword.value = "";
+    draft.value = "";
+    userPickedCat = true; // 分类深链=用户明确分类意图（首页分类条进来）
+  } else {
+    userPickedCat = false; // 新一次进入：分类意图清零（搜索默认全品类）
+  }
+  // Stale-while-revalidate：已有分类流且无新搜索/深链时保留现有内容静默刷新，避免 tab 返回闪骨架
+  const canKeep =
+    !kw &&
+    !pickCat &&
+    !keyword.value &&
+    sections.value.length > 0 &&
+    sections.value[0]?.catId !== "search";
+  if (!canKeep) {
+    loading.value = true;
+    sections.value = [];
+    renderSegs.value = 1;
+  }
+  // cart.load()、categories()、products("all")、seckill、featured 全量并行发起
+  const cartP = cart.load().catch(() => {});
   void campusStore.refresh();
-  // 秒杀与分类接口并行预取——侧栏秒杀项与分类项同拍出现（IKH0H9 体验修复）
   seckillPrefetch = api.seckillProducts().catch(() => [] as Product[]);
-  // 推荐专区预取（同秒杀模式，道哥 2026-09-24）：拉不到不插段
   featuredPrefetch = api.featuredProducts().catch(() => [] as Product[]);
+  if (!keyword.value) {
+    const p = api.products("all");
+    p.catch(() => {});
+    productsPrefetch = p;
+  } else {
+    productsPrefetch = null;
+  }
   try {
     const loadedCategories = await api.categories();
     if (generation !== contextGeneration) return;
@@ -550,8 +611,8 @@ async function loadCategoryPage() {
       if (generation !== contextGeneration) return;
       categories.value = home.categories;
     } catch {
-      // IKH0H9：双败不再伪造「全部」项——侧栏空、流按 categoryId 分组，错误态另由 load 兜
-      if (generation === contextGeneration) categories.value = [];
+      // IKH0H9：双败不再伪造「全部」项——静默刷新保留旧侧栏，首屏清空由 load 兜错误态
+      if (generation === contextGeneration && !canKeep) categories.value = [];
     }
   }
   // 预取已到则秒杀项即刻注入（与分类项同帧渲染）；未到则等 load 尾部 syncSeckillSide 兜
@@ -576,23 +637,21 @@ async function loadCategoryPage() {
       }
     });
   }
-  if (pickCat) {
-    keyword.value = "";
-    draft.value = "";
-    userPickedCat = true; // 分类深链=用户明确分类意图（首页分类条进来）
-  }
-  await load();
+  await load({ silent: canKeep });
+  await cartP;
+  if (generation !== contextGeneration) return;
   // IKH0H9：深链在 load 后校验（侧栏秒杀项此时才随秒杀段注入，'seckill' 深链同款生效）；
-  // 无深链/深链失效时初始高亮=首段（秒杀段或首个分类），与顶部回落锚一致
+  // 静默刷新且原高亮分类仍在时保留原高亮；否则高亮首段（秒杀段或首个分类）
   if (pickCat && categories.value.some((c) => c.id === pickCat)) {
     active.value = pickCat;
   } else if (
+    canKeep &&
+    active.value !== "all" &&
+    sections.value.some((s) => s.catId === active.value)
+  ) {
+    // keep current active category on silent tab return
+  } else if (
     sections.value.length &&
-    // IKR861（道哥 2026-10-29 实测）：搜索深链的首段是搜索伪段（catId='search'），
-    // 不是合法高亮目标——覆盖成 'search' 后用户删光搜索词，load 恢复全品类
-    // 分组流（sections 不再含 search 段），active 悬空 → viewSecs 误入空分类
-    // 空态整页空白。此时保持搜索分支预设的 'all' 不动；秒杀/推荐伪段是侧栏
-    // 合法项（有段即注入），仍按原逻辑作为首段高亮，不受影响
     sections.value[0].catId !== "search"
   ) {
     active.value = sections.value[0].catId;
@@ -643,6 +702,7 @@ const ANCHOR = 50;
 
 /** 点击直达锁：直达期间挂锁禁联动（滚动途中位置不代表意图），到位后按终点校准 */
 let clickLock = false;
+let clickLockTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** 平滑滚到分类段头：落点=段头顶停在锚线处。
  *  H5 直用原生 DOM 量取——uni SelectorQuery 的 boundingClientRect 在
@@ -669,7 +729,9 @@ async function scrollToCat(id: string) {
     });
   // #endif
   // MP 滚动动画 200ms，动画结束再按终点位置校准高亮并解锁
-  setTimeout(() => {
+  if (clickLockTimer) clearTimeout(clickLockTimer);
+  clickLockTimer = setTimeout(() => {
+    clickLockTimer = null;
     measureAndApply();
     clickLock = false;
   }, 260);
@@ -677,58 +739,75 @@ async function scrollToCat(id: string) {
 
 /** 滚动联动高亮（IKG8PC 终版）：段头越过锚线即切换；
  *  顶部区域（第一段头尚未越过）=首段（IKH0H9）。搜索态/空分类空态/骨架态停用。
- *  点击直达期间挂锁。H5 原生量取（SelectorQuery 失真坑见 scrollToCat）。 */
+ *  点击直达期间挂锁。合并 #render-tail 与各段头为单次 SelectorQuery。 */
 let segSyncAt = 0;
 let lastScrollTop = 0;
+function canMeasureCats(): boolean {
+  if (loading.value || keyword.value || !sections.value.length) return false;
+  if (
+    active.value !== "all" &&
+    !sections.value.some((s) => s.catId === active.value)
+  )
+    return false;
+  return true;
+}
 function onFlowScroll(scrollTop: number) {
   if (nightMode.value) return;
   lastScrollTop = scrollTop;
   const now = Date.now();
   if (now - segSyncAt < 150) return;
   segSyncAt = now;
-  extendRenderIfNeeded();
-  if (clickLock) return;
-  measureAndApply();
-}
-/** 渐进渲染扩段：渲染尾（#render-tail）进入视口（滚到当前分类底部）即续下一段
- *  ——严格段制（2026-09-19 道哥验收纠偏：初始只显示首分类，滚到底续下一段，
- *  本地瞬时渲染零网络）。注意尾后有底部补偿 padding，滚到极限尾也不贴顶，
- *  阈值必须用「进入视口」而非贴顶，否则物理不可达。 */
-function extendRenderIfNeeded() {
-  if (allRendered.value) return;
-  const viewport = uni.getSystemInfoSync().windowHeight;
+  const needTail = !allRendered.value;
+  const needCats = !clickLock && canMeasureCats();
+  if (!needTail && !needCats) return;
+  const viewport = getWindowHeight();
   // #ifdef H5
-  const tail = document.querySelector("#render-tail");
-  if (tail && tail.getBoundingClientRect().top < viewport) extendRender();
+  if (needTail) {
+    const tail = document.querySelector("#render-tail");
+    if (tail && tail.getBoundingClientRect().top < viewport) extendRender();
+  }
+  if (needCats) {
+    let cur = -1;
+    viewSecs.value.forEach((s, i) => {
+      const el = document.querySelector(`#cat-${s.catId}`);
+      if (el && el.getBoundingClientRect().top <= ANCHOR + 24) cur = i;
+    });
+    applyActive(cur);
+  }
   // #endif
   // #ifndef H5
-  uni
-    .createSelectorQuery()
-    .select("#render-tail")
-    .boundingClientRect((r) => {
-      if (
-        r &&
-        (r as UniApp.NodeInfo).top != null &&
-        (r as UniApp.NodeInfo).top! < viewport
-      )
+  const q = uni.createSelectorQuery();
+  if (needTail) q.select("#render-tail").boundingClientRect();
+  const rendered = needCats ? viewSecs.value : [];
+  rendered.forEach((s) => q.select(`#cat-${s.catId}`).boundingClientRect());
+  q.exec((rects: Array<{ top?: number } | null>) => {
+    if (!Array.isArray(rects)) return;
+    let offset = 0;
+    if (needTail) {
+      const tailRect = rects[0];
+      offset = 1;
+      if (tailRect && tailRect.top != null && tailRect.top < viewport) {
         extendRender();
-    })
-    .exec();
+      }
+    }
+    if (needCats) {
+      let cur = -1;
+      for (let i = 0; i < rendered.length; i++) {
+        const r = rects[offset + i];
+        if (r && (r.top ?? 9e9) <= ANCHOR + 24) cur = i;
+      }
+      applyActive(cur);
+    }
+  });
   // #endif
 }
-/** 按当前各段头位置设定高亮（滚动联动与点击直达终点校准共用）。
- *  仅在「完整流视图」下运行：搜索态/秒杀视角/空分类空态下 DOM 里
- *  没有完整流的段，量取无意义且会把刚选中的视角顶掉。 */
+/** 按当前各段头位置设定高亮（点击直达终点校准使用） */
 function measureAndApply() {
-  if (loading.value || keyword.value || !sections.value.length) return;
-  if (
-    active.value !== "all" &&
-    !sections.value.some((s) => s.catId === active.value)
-  )
-    return;
+  if (!canMeasureCats()) return;
+  const rendered = viewSecs.value;
   // #ifdef H5
   let cur = -1;
-  sections.value.forEach((s, i) => {
+  rendered.forEach((s, i) => {
     const el = document.querySelector(`#cat-${s.catId}`);
     if (el && el.getBoundingClientRect().top <= ANCHOR + 24) cur = i;
   });
@@ -736,12 +815,13 @@ function measureAndApply() {
   // #endif
   // #ifndef H5
   const q = uni.createSelectorQuery();
-  sections.value.forEach((s) =>
+  rendered.forEach((s) =>
     q.select(`#cat-${s.catId}`).boundingClientRect(),
   );
-  q.exec((rects) => {
+  q.exec((rects: Array<{ top?: number } | null>) => {
+    if (!Array.isArray(rects)) return;
     let cur = -1;
-    rects.forEach((r: { top?: number } | null, i: number) => {
+    rects.forEach((r, i) => {
       if (r && (r.top ?? 9e9) <= ANCHOR + 24) cur = i;
     });
     applyActive(cur);
@@ -759,20 +839,23 @@ onPageScroll((e) => onFlowScroll(e.scrollTop));
 // H5 滚动层随渲染状态漂移（documentElement 或 body），读侧双兼容
 const h5ScrollTop = () =>
   document.documentElement.scrollTop || document.body.scrollTop || 0;
-document.addEventListener("scroll", () => onFlowScroll(h5ScrollTop()), {
-  passive: true,
-});
-document.body.addEventListener("scroll", () => onFlowScroll(h5ScrollTop()), {
-  passive: true,
-});
-// uni-h5 页面结构下 scroll 事件传递不可靠——短轮询兜底驱动（开销微小）
-setInterval(() => onFlowScroll(h5ScrollTop()), 300);
+const onH5Scroll = () => onFlowScroll(h5ScrollTop());
+document.addEventListener("scroll", onH5Scroll, { passive: true });
+document.body.addEventListener("scroll", onH5Scroll, { passive: true });
+// uni-h5 页面结构下 scroll 事件传递不可靠——短轮询兜底驱动（卸载时清理）
+const h5ScrollTimer = setInterval(onH5Scroll, 300);
 // #endif
+onUnmounted(() => {
+  if (searchDebounce) clearTimeout(searchDebounce);
+  if (clickLockTimer) clearTimeout(clickLockTimer);
+  // #ifdef H5
+  document.removeEventListener("scroll", onH5Scroll);
+  document.body.removeEventListener("scroll", onH5Scroll);
+  clearInterval(h5ScrollTimer);
+  // #endif
+});
 
-/** 快捷分类 / 商品详情跳转 / 搜索态标题 */
-const quickCats = computed(() =>
-  categories.value.filter((c) => c.id !== "all" && c.id !== "seckill"),
-);
+/** 商品详情跳转 */
 const open = (id: string) => {
   // IKQX2A：跳详情前打返回标记（onShow 消费，跳过分类重置）
   backFromDetail = true;
@@ -802,25 +885,6 @@ const open = (id: string) => {
           ><text>✕</text></view
         ></view
       ><button @tap="search">搜索</button></view
-    ><!-- IKDBFT：快捷分类横滑条（首页分类条同款下移），点击页内联动选中 -->
-    <!-- 2026-09-05 道哥决策暂时下线，此区域预留广告位（方案待定）；恢复 = 删除 v-if="false" --><view
-      v-if="false"
-      scroll-x
-      class="quick card"
-      enhanced
-      :show-scrollbar="false"
-      ><view class="quick__row"
-        ><view
-          v-for="c in quickCats"
-          :key="c.id"
-          class="quick__item"
-          :class="{ 'quick__item--active': active === c.id }"
-          @tap="pick(c.id)"
-          ><view class="quick__icon"
-            ><image :src="categoryImage(c)" mode="aspectFit" /></view
-          ><text class="quick__name">{{ c.name }}</text></view
-        ></view
-      ></view
     ><view class="body"
       ><view scroll-y class="side"
         ><view

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { preloadPayTemplates } from "../../utils/payment";
 import OrderSupportGroup from "../../components/OrderSupportGroup.vue";
-import { onUnmounted, ref } from "vue";
-import { onLoad, onShareAppMessage, onShow } from "@dcloudio/uni-app";
+import { onUnmounted, ref, watch } from "vue";
+import { onHide, onLoad, onShareAppMessage, onShow } from "@dcloudio/uni-app";
 import { ApiError } from "../../api/request";
 import { nightApi } from "../../api/night";
 import { useSessionStore } from "../../stores/session";
@@ -51,13 +51,51 @@ const error = ref(false);
 const errorText = ref('网络异常，请点击重试');
 let refreshGeneration = 0;
 const nowTick = ref(Date.now());
-const payTimer = setInterval(() => (nowTick.value = Date.now()), 30_000);
-onUnmounted(() => clearInterval(payTimer));
+let pageVisible = false;
+let payTimer: ReturnType<typeof setInterval> | undefined;
+function shouldTickPay() {
+  return (
+    order.value?.status === "pending-payment" &&
+    !!order.value.timeoutAt &&
+    Date.parse(order.value.timeoutAt) > Date.now()
+  );
+}
+function stopPayTimer() {
+  if (payTimer !== undefined) {
+    clearInterval(payTimer);
+    payTimer = undefined;
+  }
+}
+function syncPayTimer() {
+  if (!pageVisible || !shouldTickPay()) {
+    stopPayTimer();
+    return;
+  }
+  if (payTimer === undefined) {
+    nowTick.value = Date.now();
+    payTimer = setInterval(() => {
+      nowTick.value = Date.now();
+      if (!shouldTickPay()) stopPayTimer();
+    }, 1000);
+  }
+}
+watch(() => `${order.value?.status || ""}:${order.value?.timeoutAt || ""}`, syncPayTimer);
+onHide(() => {
+  pageVisible = false;
+  stopPayTimer();
+});
+onUnmounted(() => {
+  pageVisible = false;
+  stopPayTimer();
+});
 
 onLoad((q) => {
   orderId.value = String(q?.id || "");
 });
 onShow(() => {
+  pageVisible = true;
+  nowTick.value = Date.now();
+  syncPayTimer();
   void preloadPayTemplates();
   refresh();
 });

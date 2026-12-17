@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { useNightCartStore } from "../stores/nightCart";
 import { readNightBuilding, resolveBusinessType, type BusinessType } from "../utils/businessContext";
 import { onShow } from "@dcloudio/uni-app";
+import { getAuthToken } from "../api/request";
 import { useCartStore } from "../stores/cart";
 import { useSessionStore } from "../stores/session";
 /**
@@ -24,6 +25,7 @@ const props = defineProps<{ current: number }>();
 const cart = useCartStore(), nightCart = useNightCartStore();
 const businessType = ref<BusinessType | null>(null), buildingId = ref('');
 let generation = 0;
+let lastIdentity = "";
 const totalQuantity = computed(() => businessType.value === 'day' ? cart.cart.totalQuantity : businessType.value === 'night' ? Object.values(nightCart.carts).filter(bucket => bucket.buildingId === buildingId.value).reduce((count, bucket) => count + bucket.items.reduce((sum, line) => sum + line.quantity, 0), 0) : 0);
 // IKDETO：「我的」tab 红点——存在未使用的新人券（首页 onShow 拉取更新）
 const session = useSessionStore();
@@ -35,14 +37,24 @@ function go(index: number) {
 onShow(async () => {
   uni.hideTabBar({ animation: false, fail: () => {} });
   const current = ++generation;
-  businessType.value = null;
+  const prevToken = getAuthToken();
+  if (lastIdentity && lastIdentity !== prevToken) {
+    businessType.value = null;
+  }
   try {
     await session.ensureLogin();
-    const identity = uni.getStorageSync('token'), type = await resolveBusinessType();
-    if (type === 'day') await cart.load();
-    if (current !== generation || identity !== uni.getStorageSync('token')) return;
-    businessType.value = type; buildingId.value = readNightBuilding();
-  } catch { /* Unknown context has no badge from another channel. */ }
+    const identity = getAuthToken();
+    const type = await resolveBusinessType();
+    if (type === "day" && !cart.loaded) await cart.load();
+    if (current !== generation || identity !== getAuthToken()) return;
+    lastIdentity = identity;
+    businessType.value = type;
+    buildingId.value = readNightBuilding();
+  } catch {
+    if (current === generation && getAuthToken() !== lastIdentity) {
+      businessType.value = null;
+    }
+  }
 });
 </script>
 <template>

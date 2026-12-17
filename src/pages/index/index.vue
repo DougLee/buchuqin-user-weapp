@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, getCurrentInstance, onUnmounted, ref } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import {
   onLoad,
   onHide,
@@ -28,7 +28,6 @@ import { useSessionStore } from "../../stores/session";
 import { bannerClickable, openBannerTarget } from "../../utils/bannerLink";
 import { resolveNightBuildingId } from "../../utils/businessContext";
 import { pickCurrentAddress } from "../../utils/currentAddress";
-import { categoryImage } from "../../utils/categoryImage";
 import { fenToYuan } from "../../utils/money";
 import { PROMO_TITLE } from "../../utils/promotion";
 import type {
@@ -211,7 +210,6 @@ const cart = useCartStore(),
   loading = ref(true);
 /** IKHM1P：文字超宽才滚动（约 20 字超出单行视口；短文本静态展示） */
 const noticeScrolls = computed(() => notice.value.length > 20);
-/** 分类图标：共享 categoryImage（IK9VD3），商品页侧栏同款回退，两边恒一致 */
 /** 地址栏：默认地址的楼栋+寝室；无地址时引导去选择 */
 const addressText = computed(() =>
   defaultAddress.value
@@ -247,7 +245,7 @@ function clearHomeData() {
   nightStoreId.value = ""; nightBuildingId.value = "";
   nightProducts.value = []; nightDetail.value = undefined;
 }
-async function loadHome() {
+async function loadHome(forceRefresh = true, refreshAddresses = forceRefresh) {
   const current = ++homeGeneration;
   closeHomeOverlays();
   const owner = `${uni.getStorageSync("token") || ""}:${uni.getStorageSync("nightCartOwner") || ""}:${uni.getStorageSync("selectedAddressId") || ""}`;
@@ -267,14 +265,20 @@ async function loadHome() {
   // 只复用新鲜缓存，过期必须确认新渠道后加载商品
   const identity = String(uni.getStorageSync("token") || "");
   const alive = () => current === homeGeneration && identity === String(uni.getStorageSync("token") || "");
-  const entry = await businessStore.refresh();
+  const entry = forceRefresh ? await businessStore.refresh() : await businessStore.ensureEntry();
   if (!alive()) return;
   if (nightMode.value !== (entry.inNightSession === true)) clearHomeData();
   nightMode.value = entry.inNightSession === true;
-  const [home, addresses] = await Promise.all([api.home(nightMode.value ? "night" : "day"), nightApi.addresses()]);
+  const needAddresses = refreshAddresses || !defaultAddress.value;
+  const [home, addresses] = await Promise.all([
+    api.home(nightMode.value ? "night" : "day"),
+    needAddresses
+      ? nightApi.addresses()
+      : Promise.resolve(defaultAddress.value ? [defaultAddress.value] : []),
+  ]);
   if (!alive()) return;
   // 当前地址统一走 pickCurrentAddress（道哥 2026-09-09：切地址后首页跟随）
-  defaultAddress.value = pickCurrentAddress(addresses);
+  if (needAddresses) defaultAddress.value = pickCurrentAddress(addresses);
   // IKTZ7J：夜场按当前地址定店（复用刚拉的地址列表，避免二次请求）；
   // IKTU033：首页排序=楼长推荐优先（服务端 storeProducts 排序），前端 ≤18
   if (nightMode.value) await loadNightStore(alive, await resolveNightBuildingId(addresses));
@@ -297,15 +301,18 @@ async function loadHome() {
   maybeShowWelcomeGift();
   // IKQYUD：迎新弹窗在场时群码让位（避免叠加双弹），当日标记由 maybe 内部守卫
   if (!giftOpen.value) maybeShowGroupAd();
-  // IKCNRB：数据渲染后量宽判溢出（决定右缘指示是否显示）
-  setTimeout(measureCategoryOverflow, 200);
   } catch {
     if (current === homeGeneration) homeError.value = true;
   } finally {
     if (current === homeGeneration) loading.value = false;
   }
 }
-onShow(loadHome);
+let addressDirty = false;
+onShow(() => {
+  const dirty = addressDirty;
+  addressDirty = false;
+  void loadHome(false, dirty);
+});
 const parcelEntryEnabled = ref(false);
 const parcelWaitingCount = ref(0);
 const parcelMaxReward = ref(0);
@@ -329,11 +336,16 @@ function openParcelHall() {
   uni.navigateTo({ url: "/pages/parcel/hall" });
 }
 let parcelEntryRequest = 0;
+watch(
+  () => `${session.user?.id || ""}:${session.user?.campusId || ""}`,
+  () => {
+    parcelEntryEnabled.value = false;
+    parcelWaitingCount.value = 0;
+    parcelMaxReward.value = 0;
+  },
+);
 async function loadParcelEntry() {
   const current = ++parcelEntryRequest;
-  parcelEntryEnabled.value = false;
-  parcelWaitingCount.value = 0;
-  parcelMaxReward.value = 0;
   try {
     await useSessionStore().ensureLogin();
     const identity = String(uni.getStorageSync("token") || "");
@@ -351,21 +363,18 @@ async function loadParcelEntry() {
   } catch { /* A parcel outage must not interrupt shopping. */ }
 }
 function reloadHome() {
-  void loadHome();
+  void loadHome(true);
   void loadParcelEntry();
 }
 onShow(loadParcelEntry);
 onHide(() => {
   parcelEntryRequest++;
-  parcelEntryEnabled.value = false;
-  parcelWaitingCount.value = 0;
-  parcelMaxReward.value = 0;
 });
 onHide(() => { homeGeneration++; closeHomeOverlays(); });
 // IKX23R 首页下拉刷新：用户主动保底刷新手段
 onPullDownRefresh(async () => {
   try {
-    await Promise.all([loadHome(), loadParcelEntry()]);
+    await Promise.all([loadHome(true), loadParcelEntry()]);
   } finally {
     uni.stopPullDownRefresh();
   }
@@ -379,7 +388,7 @@ onShow(() => {
   statePollTimer = setInterval(async () => {
     try {
       const entry = await businessStore.ensureEntry();
-      if ((entry.inNightSession === true) !== nightMode.value) await loadHome();
+      if ((entry.inNightSession === true) !== nightMode.value) await loadHome(false);
     } catch { /* 刷新失败保留当前态，下轮再试 */ }
   }, 60_000);
 });
@@ -399,19 +408,27 @@ const homeBlocksError = ref(false), signupLoaded = ref(false);
 async function loadHomeBlocks(generation: number, night: boolean) {
   homeBlocksError.value = false; signupLoaded.value = false;
   const current = () => generation === homeGeneration && night === nightMode.value;
-  try {
+  await Promise.all([
     // IKTZ7J 道哥 2026-11-09：双卡视觉与白天一致——夜场同样按转盘配置渲染，
     // 不再强制隐藏抽奖卡（点击仍受 P08 夜场抽奖未开放约束，见 goWheel）
-    const active = (await api.wheel()).active;
-    if (current()) wheelActive.value = active;
-  } catch { if (current()) wheelActive.value = false; }
-  try {
-    const bundle = await (night ? nightApi.coupons() : api.coupons());
-    if (!current()) return;
-    signupCoupons.value = usableSignupGifts([...bundle.mine]);
-    signupLoaded.value = true;
-    session.setSignupCouponState(night ? 'night' : 'day', signupCoupons.value.length > 0);
-  } catch { if (current()) { signupCoupons.value = []; homeBlocksError.value = true; session.setSignupCouponState(night ? 'night' : 'day'); } }
+    api.wheel()
+      .then((res) => { if (current()) wheelActive.value = res.active; })
+      .catch(() => { if (current()) wheelActive.value = false; }),
+    (night ? nightApi.coupons() : api.coupons())
+      .then((bundle) => {
+        if (!current()) return;
+        signupCoupons.value = usableSignupGifts([...bundle.mine]);
+        signupLoaded.value = true;
+        session.setSignupCouponState(night ? "night" : "day", signupCoupons.value.length > 0);
+      })
+      .catch(() => {
+        if (current()) {
+          signupCoupons.value = [];
+          homeBlocksError.value = true;
+          session.setSignupCouponState(night ? "night" : "day");
+        }
+      }),
+  ]);
 }
 /* ---------- IKDETO 迎新礼包：注册当次弹一次（storage 防重） ---------- */
 const signupCoupons = ref<SignupGiftRow[]>([]),
@@ -460,8 +477,10 @@ function goWheel() {
   wheelOpen.value = true;
 }
 /* ---------- 促销模块卡（IKAHFG/ADR-0006）：秒杀/临期各一块，倒计时走秒级跳动 ---------- */
-/** 倒计时心跳：模块卡存在才渲染时间，秒级刷新；页面卸载即清 */
-const now = useVisibleNow();
+/** 倒计时心跳：存在未过期促销才启动秒级刷新；离开页面即停 */
+const now = useVisibleNow(() =>
+  promotions.value.some((x) => Date.parse(x.endsAt) > Date.now()),
+);
 /** 按 type 分组渲染（同组共用标题），组倒计时取最早结束的活动。
  *  IKB3NR：条目/分组按剩余时间过滤——归零那一秒本地即回落，不等下次 onShow。 */
 const promoGroups = computed(() => {
@@ -495,10 +514,12 @@ const promoGroups = computed(() => {
 const SECKILL_PAGE_SIZE = 4;
 const SECKILL_ROTATE_MS = 3000;
 const seckillOffset = ref(0);
-const seckillWindow = computed(() => {
+const seckillItems = computed(() => {
   const g = promoGroups.value.find((x) => x.type === "seckill");
-  if (!g) return [];
-  const items = g.items;
+  return g ? g.items : [];
+});
+const seckillWindow = computed(() => {
+  const items = seckillItems.value;
   if (items.length <= SECKILL_PAGE_SIZE) return items;
   const out: HomePromotion[] = [];
   for (let i = 0; i < SECKILL_PAGE_SIZE; i++)
@@ -508,14 +529,25 @@ const seckillWindow = computed(() => {
 function nextSeckillBatch() {
   seckillOffset.value += SECKILL_PAGE_SIZE;
 }
+let pageVisible = false;
 let seckillTicker: ReturnType<typeof setInterval> | undefined;
 function stopSeckillRotation() {
   if (seckillTicker !== undefined) clearInterval(seckillTicker);
   seckillTicker = undefined;
 }
-onShow(() => { stopSeckillRotation(); seckillTicker = setInterval(nextSeckillBatch, SECKILL_ROTATE_MS); });
-onHide(stopSeckillRotation);
-onUnmounted(stopSeckillRotation);
+function syncSeckillRotation() {
+  if (!pageVisible || seckillItems.value.length <= SECKILL_PAGE_SIZE) {
+    stopSeckillRotation();
+    return;
+  }
+  if (seckillTicker === undefined) {
+    seckillTicker = setInterval(nextSeckillBatch, SECKILL_ROTATE_MS);
+  }
+}
+watch(() => seckillItems.value.length > SECKILL_PAGE_SIZE, syncSeckillRotation);
+onShow(() => { pageVisible = true; syncSeckillRotation(); });
+onHide(() => { pageVisible = false; stopSeckillRotation(); });
+onUnmounted(() => { pageVisible = false; stopSeckillRotation(); });
 /** Banner 主题：预置键映射渐变，自定义 hex 走内联底色。 */
 const BANNER_THEMES: Record<string, string> = {
   green: "linear-gradient(120deg, #07883b 0%, #25b95a 60%, #41ce69 100%)",
@@ -527,6 +559,7 @@ function goCampus() {
   uni.navigateTo({ url: "/pages/campus/index" });
 }
 function goAddress() {
+  addressDirty = true;
   uni.navigateTo({ url: "/pages/address/index" });
 }
 function bannerStyle(banner: Banner) {
@@ -588,38 +621,6 @@ onShareTimeline(() => {
   }
   return { title: '不出寝，零食送到寝室' };
 });
-/** 首页分类横滑条：与商品页侧栏同源同序，含「全部」（DB 配图）；
- *  横滑一行浏览全部分类（2026-08-22 需求），不再按 6 列折行，仅留防御上限 */
-const rowCategories = computed(() => categories.value.slice(0, 24));
-/* ---------- IKCNRB：分类横滑可滑动感知——右缘「›」指示（滑到最右淡出） ---------- */
-const categoryOverflow = ref(false);
-const categoryCanScrollRight = ref(false);
-let categoryViewportW = 0;
-/** 量宽判定内容是否溢出（溢出才显示右缘指示） */
-function measureCategoryOverflow() {
-  const instance = getCurrentInstance()?.proxy;
-  if (!instance) return;
-  uni
-    .createSelectorQuery()
-    .in(instance)
-    .select(".categories__scroll")
-    .boundingClientRect()
-    .select(".categories__row")
-    .boundingClientRect()
-    .exec((res) => {
-      if (!res?.[0] || !res?.[1]) return;
-      categoryViewportW = res[0].width ?? 0;
-      categoryOverflow.value = (res[1].width ?? 0) > categoryViewportW + 8;
-      if (categoryOverflow.value) categoryCanScrollRight.value = true;
-    });
-}
-function onCategoryScroll(event: {
-  detail: { scrollLeft: number; scrollWidth: number };
-}) {
-  const { scrollLeft, scrollWidth } = event.detail;
-  const max = scrollWidth - categoryViewportW;
-  categoryCanScrollRight.value = scrollLeft < max - 8;
-}
 /** 计数器减件（IK9AWL）：ProductCard 数量>0 时展开 − n ＋ */
 const remove = (p: Product) => cart.set(p, cart.quantity(p.id) - 1);
 const open = (id: string) =>
@@ -635,14 +636,6 @@ function goPromoCategory(type: string) {
     return;
   }
   if (type === "seckill") uni.setStorageSync("categoryPick", "seckill");
-  goCategory();
-}
-/**
- * 金刚区点击带分类 id 跳商品页（IK9SOB）：switchTab 不支持 query，
- * 与搜索词同走 storage 传递；商品页 onShow 消费后选中对应分类。
- */
-function pickCategory(item: Category) {
-  uni.setStorageSync("categoryPick", item.id);
   goCategory();
 }
 /** 首页真搜索（IK9AWP）：确认后带关键词去分类页（switchTab 不支持参数，走 storage 传递） */
@@ -675,7 +668,7 @@ function search() {
     </view>
     <!-- IKU0KH 对齐配送端骨架屏标准：加载态=页内结构骨架（非文案卡） -->
     <view v-show="!homeError">
-    <view v-if="homeBlocksError" class="card" style="padding: 16px; margin-bottom: 16px"><text>优惠券暂时加载失败，购物车已保留</text><button @tap="loadHome">重新加载优惠信息</button></view>
+    <view v-if="homeBlocksError" class="card" style="padding: 16px; margin-bottom: 16px"><text>优惠券暂时加载失败，购物车已保留</text><button @tap="loadHome(true)">重新加载优惠信息</button></view>
     <!-- IKTZ7J 打烊横幅：夜场由店头承担身份与营业状态，打烊横幅仅白天渲染 -->
     <view v-if="!nightMode && campusStore.closedNow" class="closed-banner"
       ><text class="closed-banner__dot">●</text
@@ -858,44 +851,6 @@ function search() {
         </view>
       </template>
     </view>
-    <!-- 分类横滑条（2026-08-22）：单行展示，左右滑动看更多。
-         IKCNRB：可滑动感知——右缘渐隐+「›」指示，滑到最右淡出
-         IKDBFT（2026-09-04）：首页分类条下线（道哥），同款移至商品页搜索框下方；
-         整块保留，恢复 = 删除 v-if="false" -->
-    <view v-if="false" class="categories card"
-      ><scroll-view
-        scroll-x
-        class="categories__scroll"
-        enhanced
-        :show-scrollbar="false"
-        @scroll="onCategoryScroll"
-        ><view class="categories__row"
-          ><!-- 加载占位（2026-08-24）：骨架圆+名条与真条同构，数据到达零跳变 --><template
-            v-if="loading"
-            ><view v-for="n in 8" :key="n" class="category category--skeleton"
-              ><view class="category__image" /><text class="category__name"
-                >　</text
-              ></view
-            ></template
-          ><template v-else
-            ><view
-              v-for="item in rowCategories"
-              :key="item.id"
-              class="category"
-              @tap="pickCategory(item)"
-              ><view class="category__image"
-                ><image :src="categoryImage(item)" mode="aspectFit" /></view
-              ><text class="category__name">{{ item.name }}</text></view
-            ></template
-          ></view
-        ></scroll-view
-      ><!-- 右缘滑动指示：纯视觉不拦截手势（pointer-events:none） --><view
-        v-if="categoryOverflow"
-        class="categories__hint"
-        :class="{ 'categories__hint--end': !categoryCanScrollRight }"
-        ><text class="categories__hint-arrow">›</text></view
-      ></view
-    >
     <!-- 促销模块卡（IKAHFG/ADR-0006）：秒杀/临期分组，横滑，无活动不占位。
          IKBW0K：倒计时移除（多活动结束时间不一，单一倒计时失真）；整卡改为
          分类页「限时秒杀」入口——点击秒杀商品/版块均跳分类页特殊分类 -->
@@ -912,12 +867,11 @@ function search() {
           :class="{ 'promo__title--hot': g.type === 'seckill' }"
           >{{ g.title }}</text
         ></view
-      ><!-- IKCN5W：一行 4 个（去商品名，图即锚点）；:key=offset 换批时整组
-           重建触发从下往上入场动画（四项同步，无错峰） -->
-      <view v-if="g.type === 'seckill'" class="promo__grid" :key="seckillOffset"
+      ><!-- IKCN5W：一行 4 个（去商品名，图即锚点）；仅当超过 4 个轮播时换批重建触发动画 -->
+      <view v-if="g.type === 'seckill'" class="promo__grid" :key="seckillItems.length > SECKILL_PAGE_SIZE ? seckillOffset : 0"
         ><view
           v-for="item in seckillWindow"
-          :key="seckillOffset + '-' + item.id"
+          :key="(seckillItems.length > SECKILL_PAGE_SIZE ? seckillOffset + '-' : '') + item.id"
           class="promo__item promo__item--grid"
           ><image
             class="promo__image promo__image--grid"

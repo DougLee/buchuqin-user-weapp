@@ -51,6 +51,7 @@ function post(
       url: `${BASE_URL}${path}`,
       method: "POST",
       data,
+      timeout: 15000,
       header: { "content-type": "application/json" },
       success(res) {
         resolve({ status: res.statusCode, body: res.data });
@@ -106,7 +107,7 @@ function loginFlow(allowConfirmPage: boolean): Promise<ResolvedLogin> {
     // IKSN19 校区门：登录前先定校区（storage 缓存 → 单校区直落 → 多校区确认页 → 失败兜底）。
     // 确认页内登录成功时 storage 已落 token，这里复查直接复用，不再二次打登录接口
     const campusId = await resolveLoginCampus({ allowConfirmPage });
-    const existing = uni.getStorageSync("token") as string;
+    const existing = getAuthToken();
     if (existing) return { token: existing };
     // 兜底登录（列表拉取失败/未经确认离开）：分享校区仍按 IKGZSU 语义带上
     return wechatLogin(campusId || readSharedCampusId() || undefined);
@@ -123,25 +124,46 @@ function loginFlow(allowConfirmPage: boolean): Promise<ResolvedLogin> {
 }
 /** 真正的登录通道：401 不能靠"重登"自愈（会死循环）；profile 等带鉴权接口允许自动重登 */
 const LOGIN_CHANNELS = ["/auth/wechat-login"];
+/** 内存 token 缓存：首次回退读 storage 一次，后续由 setAuthToken/clearAuthToken 同步，避免每次请求 3 次同步 IPC */
+let cachedToken: string | undefined;
+export function getAuthToken(): string {
+  if (cachedToken === undefined) {
+    cachedToken = String(uni.getStorageSync("token") || "");
+  }
+  return cachedToken;
+}
+export function setAuthToken(token: string) {
+  const next = String(token || "");
+  cachedToken = next;
+  if (next) uni.setStorageSync("token", next);
+  else uni.removeStorageSync("token");
+}
+export function clearAuthToken() {
+  cachedToken = "";
+  uni.removeStorageSync("token");
+}
+/** GET 在途并发去重：相同 token + URL 的并发 GET 折叠为 1 次 HTTP 请求 */
+const inFlightGet = new Map<string, Promise<unknown>>();
+const REQUEST_TIMEOUT_MS = 15000;
 let loginPromise: Promise<string> | undefined;
 /** IKLE1K：登录失败冷却——防 token 失效后多请求连环触发重登撞限流 */
 let loginFailedAt = 0;
 const LOGIN_COOLDOWN_MS = 5000;
 async function ensureToken(path: string, force = false) {
-  const cached = uni.getStorageSync("token") as string;
+  const cached = getAuthToken();
   if (!force && (cached || path.startsWith("/auth/"))) return cached;
   if (force && Date.now() - loginFailedAt < LOGIN_COOLDOWN_MS) {
     uni.showToast({ title: "登录失败，请稍后重试", icon: "none" });
     throw new ApiError("登录失败，请稍后重试", "network");
   }
-  if (force) uni.removeStorageSync("token");
-  const expectedToken = String(uni.getStorageSync("token") || "");
+  if (force) clearAuthToken();
+  const expectedToken = getAuthToken();
   loginPromise ??= loginFlow(!force).then((login) => {
     const token = login.token;
-    const currentToken = String(uni.getStorageSync("token") || "");
+    const currentToken = getAuthToken();
     // The campus confirmation gate may already have saved this exact login result.
     if (currentToken !== expectedToken && currentToken !== token) throw new ApiError("身份或校区已变化，请重试", "network");
-    if (currentToken !== token) uni.setStorageSync("token", token);
+    if (currentToken !== token) setAuthToken(token);
     if (login.user) applyAuthenticatedUser(login.user);
     return token;
   }).catch((error) => {
@@ -157,20 +179,28 @@ export async function request<T>(
   // silent 是本层约定，不透传给 uni.request（IKD6FH）
   const { silent, ...rest } = options;
   const token = await ensureToken(path);
-  if (String(uni.getStorageSync("token") || "") !== String(token || "")) throw new ApiError("身份或校区已变化，请重试", "network");
+  if (getAuthToken() !== String(token || "")) throw new ApiError("身份或校区已变化，请重试", "network");
+  const url = `${BASE_URL}${path}`;
+  const method = String(rest.method || "GET").toUpperCase();
+  const dedupeKey = method === "GET" && rest.data === undefined ? `${token}:${url}` : "";
+  if (dedupeKey) {
+    const existing = inFlightGet.get(dedupeKey);
+    if (existing) return existing as Promise<T>;
+  }
   const send = (authToken: string, retried: boolean) =>
     new Promise<T>((resolve, reject) => {
       uni.request({
         ...(rest as UniApp.RequestOptions),
-        url: `${BASE_URL}${path}`,
+        timeout: rest.timeout ?? REQUEST_TIMEOUT_MS,
+        url,
         header: {
           "content-type": "application/json",
           ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
           ...(rest.header || {}),
         },
         success: async (res) => {
-          if (String(uni.getStorageSync('token') || '') !== String(authToken || '')) {
-            reject(new ApiError('身份或校区已变化，请重试', 'network'));
+          if (getAuthToken() !== String(authToken || "")) {
+            reject(new ApiError("身份或校区已变化，请重试", "network"));
             return;
           }
           // token 过期/失效：清缓存强制重登一次后重试
@@ -241,7 +271,13 @@ export async function request<T>(
         },
       });
     });
-  return send(token, false);
+  const run = send(token, false);
+  if (!dedupeKey) return run;
+  const tracked = run.finally(() => {
+    if (inFlightGet.get(dedupeKey) === tracked) inFlightGet.delete(dedupeKey);
+  });
+  inFlightGet.set(dedupeKey, tracked);
+  return tracked;
 }
 interface UploadResult {
   url: string;
@@ -252,7 +288,7 @@ export async function uploadImage(filePath: string): Promise<string> {
   const url = `${BASE_URL}/files/images`;
   // #ifdef H5
   const blob = await (await fetch(filePath)).blob();
-  if (String(uni.getStorageSync("token") || "") !== String(token || "")) throw new ApiError("身份或校区已变化，请重试", "network");
+  if (getAuthToken() !== String(token || "")) throw new ApiError("身份或校区已变化，请重试", "network");
   const form = new FormData();
   form.append("file", blob, "proof.jpg");
   const response = await fetch(url, {
@@ -261,7 +297,7 @@ export async function uploadImage(filePath: string): Promise<string> {
     body: form,
   });
   const body = (await response.json()) as ApiResult<UploadResult>;
-  if (String(uni.getStorageSync("token") || "") !== String(token || "")) throw new ApiError("身份或校区已变化，请重试", "network");
+  if (getAuthToken() !== String(token || "")) throw new ApiError("身份或校区已变化，请重试", "network");
   if (!response.ok || body.code !== 0) {
     uni.showToast({ title: body.message || "图片上传失败", icon: "none" });
     throw new Error(body.message || "图片上传失败");
@@ -276,8 +312,8 @@ export async function uploadImage(filePath: string): Promise<string> {
       name: "file",
       header: token ? { Authorization: `Bearer ${token}` } : {},
       success(res) {
-        if (String(uni.getStorageSync('token') || '') !== String(token || '')) {
-          reject(new ApiError('身份或校区已变化，请重试', 'network')); return;
+        if (getAuthToken() !== String(token || "")) {
+          reject(new ApiError("身份或校区已变化，请重试", "network")); return;
         }
         try {
           const body = JSON.parse(res.data) as ApiResult<UploadResult>;

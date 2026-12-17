@@ -5,7 +5,11 @@ import { useCampusStore } from "./campus";
 import { useCartStore } from "./cart";
 import { useBusinessStore } from "./business";
 import { useNightCartStore } from "./nightCart";
-import { uploadImage } from "../api/request";
+import { setAuthToken, uploadImage } from "../api/request";
+function saveToken(token: string) {
+  if (typeof setAuthToken === "function") setAuthToken(token);
+  else uni.setStorageSync("token", token);
+}
 import {
   finishBootConfirm,
   readSharedCampusId,
@@ -89,7 +93,7 @@ export const useSessionStore = defineStore("session", {
           // 兜底再读 storage 中转键（IKSN19：request 层与校区门同一来源）
           campusId || sharedCampus || readSharedCampusId() || undefined,
         );
-        uni.setStorageSync("token", result.token);
+        saveToken(result.token);
         this.applyUser(result.user);
         // IKDETO：注册当次置位（首页 onShow 消费后自清，只弹一次）
         this.justSignedUp = result.isNewUser === true;
@@ -123,7 +127,7 @@ export const useSessionStore = defineStore("session", {
       const result = await api.selectCampus(campusId);
       // IKSN19-D：所选校区持久化，后续 token 过期静默重登显式落同校区
       rememberSelectedCampusId(campusId);
-      uni.setStorageSync("token", result.token);
+      saveToken(result.token);
       this.applyUser(result.user);
     },
     /**
@@ -135,7 +139,7 @@ export const useSessionStore = defineStore("session", {
     async confirmFirstLogin(campusId: string) {
       const result = await api.wechatLogin(await wxLoginCode(), campusId);
       rememberSelectedCampusId(campusId);
-      uni.setStorageSync("token", result.token);
+      saveToken(result.token);
       this.applyUser(result.user);
       this.justSignedUp = result.isNewUser === true;
       this.pendingCampus = "";

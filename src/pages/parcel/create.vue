@@ -552,12 +552,18 @@ async function submit() {
       const shotIds: string[] = [];
       if (shots.value.length) {
         try {
-          for (const p of shots.value) {
-            let sid = uploadedShotIds.get(p);
-            if (!sid) {
-              sid = await uploadParcelPhoto(null, p, "screenshot");
-              uploadedShotIds.set(p, sid);
-            }
+          const uniquePaths = [...new Set(shots.value)];
+          const resolved = await Promise.all(
+            uniquePaths.map(async (p) => {
+              let sid = uploadedShotIds.get(p);
+              if (!sid) {
+                sid = await uploadParcelPhoto(null, p, "screenshot");
+                uploadedShotIds.set(p, sid);
+              }
+              return sid;
+            }),
+          );
+          for (const sid of resolved) {
             if (!shotIds.includes(sid)) shotIds.push(sid);
           }
           screenshotId = shotIds[0] || "";

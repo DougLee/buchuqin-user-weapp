@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import OrderSupportGroup from "../../components/OrderSupportGroup.vue";
 import { businessDate, businessTime } from "../../utils/businessDisplay";
-import { computed, onUnmounted, ref } from "vue";
-import { onLoad, onShareAppMessage, onShow } from "@dcloudio/uni-app";
+import { computed, onUnmounted, ref, watch } from "vue";
+import { onHide, onLoad, onShareAppMessage, onShow } from "@dcloudio/uni-app";
 import { api } from "../../api";
 import { useCartStore } from "../../stores/cart";
 import { useSessionStore } from "../../stores/session";
@@ -32,10 +32,36 @@ onShareAppMessage(() => {
     path: "/pages/index/index",
   };
 });
-/** IKRSJ3 #115：delivered 态显示 48h 自动确认倒计时（分钟粒度，30s 刷新） */
+/** IKRSJ3 #115：仅 delivered 态且页面可见时启用 48h 自动确认倒计时（分钟粒度，30s 刷新），终态/后台暂停 */
 const nowTick = ref(Date.now());
-const autoTimer = setInterval(() => (nowTick.value = Date.now()), 30_000);
-onUnmounted(() => clearInterval(autoTimer));
+let pageVisible = false;
+let autoTimer: ReturnType<typeof setInterval> | undefined;
+function stopAutoTimer() {
+  if (autoTimer !== undefined) {
+    clearInterval(autoTimer);
+    autoTimer = undefined;
+  }
+}
+function syncAutoTimer() {
+  if (!pageVisible || order.value?.status !== "delivered") {
+    stopAutoTimer();
+    return;
+  }
+  if (autoTimer === undefined) {
+    nowTick.value = Date.now();
+    autoTimer = setInterval(() => {
+      nowTick.value = Date.now();
+    }, 30_000);
+  }
+}
+onHide(() => {
+  pageVisible = false;
+  stopAutoTimer();
+});
+onUnmounted(() => {
+  pageVisible = false;
+  stopAutoTimer();
+});
 const autoConfirmHint = computed(() => {
   if (order.value?.status !== "delivered") return "";
   const deliveredIso = (order.value.timeline ?? [])
@@ -64,9 +90,13 @@ onLoad((q) => {
   orderId.value = String(q?.id || "");
 });
 onShow(() => {
+  pageVisible = true;
+  nowTick.value = Date.now();
+  syncAutoTimer();
   void preloadPayTemplates();
   refresh();
 });
+watch(() => order.value?.status, syncAutoTimer);
 async function refresh() {
   if (!orderId.value) return;
   loading.value = !order.value;

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from "vue";
+import { computed, ref } from "vue";
 import { onShareAppMessage, onShareTimeline, onLoad } from "@dcloudio/uni-app";
 import { api } from "../../api";
 import { setSharedCampusId } from "../../utils/bootCampus";
+import { useVisibleNow } from "../../utils/visibleNow";
 import { track } from "../../utils/track";
 import { isRetryable } from "../../api/request";
 import PhoneGate from "../../components/PhoneGate.vue";
@@ -25,10 +26,10 @@ const product = ref<Product>(),
   productId = ref(""),
   loading = ref(true),
   error = ref(false);
-/* 促销倒计时（IKAHFG/ADR-0006）：详情页秒级跳动，离开页面即清 */
-const now = ref(Date.now());
-const promoTicker = setInterval(() => (now.value = Date.now()), 1000);
-onUnmounted(() => clearInterval(promoTicker));
+/* 促销倒计时（IKAHFG/ADR-0006）：仅存在未结束促销且页面可见时秒级跳动，切后台/结束即停 */
+const now = useVisibleNow(
+  () => !!product.value?.promotion?.endsAt && Date.parse(product.value.promotion.endsAt) > Date.now(),
+);
 onLoad(async (q) => {
   productId.value = String(q?.id || "");
   shareCampus.value = String(q?.campus || "");
