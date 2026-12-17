@@ -5,13 +5,13 @@ import { api } from "../../api";
 import { nightApi } from "../../api/night";
 import { businessUrl, resolveBusinessType, type BusinessType } from "../../utils/businessContext";
 import ProofImagePicker from "../../components/ProofImagePicker.vue";
+import { AFTER_SALE_TYPES } from "../../utils/afterSale";
+import ServiceSheet from "../../components/ServiceSheet.vue";
+import { setupDefaultShare } from "../../utils/share";
 const businessType = ref<BusinessType>('day');
 const orderLoaded = ref(false), loadError = ref(false);
 const contact = ref<{ phone: string; qrcode: string; kfUrl: string; corpId: string }>({ phone: '', qrcode: '', kfUrl: '', corpId: '' });
 let requestedType: unknown = 'day', loadGeneration = 0;
-import { AFTER_SALE_TYPES } from "../../utils/afterSale";
-import ServiceSheet from "../../components/ServiceSheet.vue";
-import { setupDefaultShare } from "../../utils/share";
 setupDefaultShare();
 const orderId = ref(""),
   /** IKKTWM 售后页浮动客服入口（道哥 2026-10-11） */

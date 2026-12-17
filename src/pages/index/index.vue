@@ -33,7 +33,6 @@ import { PROMO_TITLE } from "../../utils/promotion";
 import type {
   Address,
   Banner,
-  Category,
   HomePromotion,
   Product,
 } from "../../types";
@@ -199,7 +198,6 @@ const cart = useCartStore(),
   // IKAJT2：校区名接口下发（home().campus.name），空串时模板兜底「选择校区」
   campus = ref(""),
   defaultAddress = ref<Address | null>(null),
-  categories = ref<Category[]>([]),
   products = ref<Product[]>([]),
   /** 首页轮播（IK9RX2）：DB 数据为准，本地渐变仅为兜底占位（后台无 Banner 时极简展示） */
   banners = ref<Banner[]>([]),
@@ -240,7 +238,7 @@ onLoad((q) => {
 let homeOwner = "";
 function clearHomeData() {
   nightCardMap.clear();
-  products.value = []; banners.value = []; promotions.value = []; categories.value = [];
+  products.value = []; banners.value = []; promotions.value = [];
   defaultAddress.value = null;
   nightStoreId.value = ""; nightBuildingId.value = "";
   nightProducts.value = []; nightDetail.value = undefined;
@@ -287,7 +285,6 @@ async function loadHome(forceRefresh = true, refreshAddresses = forceRefresh) {
   notice.value = home.notice ?? "";
   // IKG1C：闭店五字段并入共享 campus 状态（详情/分类页从这里取，避免各自再拉）
   campusStore.apply(home.campus);
-  categories.value = home.categories;
   banners.value = home.banners;
   products.value = home.hotProducts;
   promotions.value = home.promotions ?? [];
@@ -456,12 +453,6 @@ function maybeShowGroupAd() {
 }
 function onGiftUse() {
   giftOpen.value = false;
-  uni.switchTab({ url: "/pages/category/index" });
-}
-/** IKDERY：右卡（福利群）恒渲染（未配置走筹备中态），左卡仍随转盘配置显隐 */
-/** IKDERY：筹备中弹窗「先去逛逛」——关弹窗直达分类页 */
-function goBrowseFromGroup() {
-  groupOpen.value = false;
   uni.switchTab({ url: "/pages/category/index" });
 }
 /** IKDB7W：点击入口原地弹层抽奖（不跳转）；pages/wheel 薄壳仅作分享落地。
@@ -978,48 +969,23 @@ function search() {
   </view><!-- ↑ IKTZ7J 首页日夜同构完成：区块/卡片/交互完全一致，仅数据源按渠道 -->
   </view>
 
-  <!-- 进群弹窗（IKD6FA 复用 IKAJSZ）：show-menu-by-longpress 长按识别；
-       IKDERY 未配置态：气泡占位 + 筹备中文案 + 去逛逛引导 -->
-  <view v-if="groupOpen" class="group-mask" @tap="groupOpen = false"
+  <!-- 进群弹窗（IKD6FA 复用 IKAJSZ）：show-menu-by-longpress 长按识别 -->
+  <view v-if="groupOpen && group" class="group-mask" @tap="groupOpen = false"
     ><view class="group-pop" @tap.stop
-      ><!-- 已配置态：二维码 + 长按识别 -->
-      <template v-if="group"
-        ><text class="group-pop__title">售后福利群</text
-        ><image
-          class="group-pop__qr"
-          :src="group"
-          mode="widthFix"
-          show-menu-by-longpress
-        ></image
-        ><!-- IKRSJ3 #114：文案校区可配（groupQrcodeTip），空=默认。注释后直接开新标签，游离 > 六复现 -->
-        <text class="group-pop__tip">{{
-          campusStore.groupQrcodeTip || "长按识别二维码，加入群聊"
-        }}</text
-        ><button class="group-pop__close" @tap="groupOpen = false">
-          我知道了
-        </button></template
-      ><!-- 未配置态（IKDERY）：CSS 对话气泡占位 -->
-      <template v-else
-        ><text class="group-pop__title">售后福利群</text
-        ><view class="group-pop__placeholder"
-          ><view class="group-pop__bubble"
-            ><view class="group-pop__bubble-dots"
-              ><view /><view /><view /></view></view></view
-        ><text class="group-pop__empty-title">福利群筹备中</text
-        ><text class="group-pop__tip"
-          >{{
-            campusStore.groupQrcodeTip ||
-            "楼栋专属福利与优惠早知道，群码上线后第一时间开放"
-          }}</text
-        ><view class="group-pop__btns"
-          ><button class="group-pop__close" @tap="groupOpen = false">
-            我知道了
-          </button>
-          <button class="group-pop__primary" @tap="goBrowseFromGroup">
-            先去逛逛
-          </button></view
-        ></template
-      ></view
+      ><text class="group-pop__title">售后福利群</text
+      ><image
+        class="group-pop__qr"
+        :src="group"
+        mode="widthFix"
+        show-menu-by-longpress
+      ></image
+      ><!-- IKRSJ3 #114：文案校区可配（groupQrcodeTip），空=默认。注释后直接开新标签，游离 > 六复现 -->
+      <text class="group-pop__tip">{{
+        campusStore.groupQrcodeTip || "长按识别二维码，加入群聊"
+      }}</text
+      ><button class="group-pop__close" @tap="groupOpen = false">
+        我知道了
+      </button></view
     ></view
   >
   <!-- IKDETO 迎新礼包：注册当次弹一次 -->
@@ -1077,10 +1043,10 @@ function search() {
 </template>
 
 <style scoped lang="scss">
+@import "../../styles/theme.scss";
 .home-error { margin: 20px 0; padding: 24px; display: flex; flex-direction: column; gap: 12px; color: #173d2e; }
 .home-error__hint { color: #52675e; font-size: 14px; line-height: 1.6; }
 .home-error button { min-height: 44px; margin: 4px 0 0; background: #e2f5e9; color: #174c34; font-size: 15px; }
-@import "../../styles/theme.scss";
 .home {
   padding-top: calc(30rpx + env(safe-area-inset-top));
   /* 底部补偿（2026-08-23）：推荐网格末行不压在自绘 TabBar 下 */
@@ -1287,15 +1253,6 @@ function search() {
 .hero__slide--link:active {
   opacity: 0.92;
 }
-.hero__slide--green {
-  background: linear-gradient(120deg, #07883b 0%, #25b95a 60%, #41ce69 100%);
-}
-.hero__slide--orange {
-  background: linear-gradient(120deg, #e25c05 0%, #ff7a21 60%, #ffa24d 100%);
-}
-.hero__slide--dark {
-  background: linear-gradient(120deg, #1e2520 0%, #2f4436 60%, #159447 100%);
-}
 .hero__tag {
   align-self: flex-start;
   font-size: 20rpx;
@@ -1316,135 +1273,6 @@ function search() {
   margin-top: 12rpx;
   font-size: 24rpx;
   color: rgba(255, 255, 255, 0.85);
-}
-/* 分类横滑条（2026-08-22）：单行 scroll-x，项不压缩；右缘白色渐隐提示可滑 */
-/* IKAHBA 方案A：整条放大一档（图标 88→112 / 文字 20→24 加粗 / 项宽 112→136 /
-   间距 24→28），触控目标≥44px、间距≥8px；横滑与渐隐逻辑不动 */
-.categories {
-  position: relative;
-  margin-top: 22rpx;
-  padding: 28rpx 0;
-  overflow: hidden;
-}
-.categories__scroll {
-  width: 100%;
-  white-space: nowrap;
-}
-/* H5 端隐藏滚动条（微信端靠 enhanced show-scrollbar） */
-.categories__scroll ::-webkit-scrollbar {
-  display: none;
-  width: 0;
-  height: 0;
-}
-.categories__row {
-  display: inline-flex;
-  gap: 28rpx;
-  /* IKBW0J：右侧不留 padding——末位分类被卡片边缘硬切「只露一半」，暗示可滑动 */
-  padding: 0 0 0 28rpx;
-}
-.category {
-  flex-shrink: 0;
-  width: 136rpx;
-  text-align: center;
-  font-size: 24rpx;
-  color: $ink;
-  font-weight: 700;
-}
-.category__name {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* IKBW0J：原右缘 48rpx 白色渐隐已移除——渐隐会把「露一半」的末位图标罩白，
-   改由 overflow:hidden 硬裁切出半个图标（更明确的可滑动暗示） */
-.category__image {
-  width: 112rpx;
-  height: 112rpx;
-  margin: 0 auto 12rpx;
-  border-radius: 50%;
-  background: $primary-soft;
-  overflow: hidden;
-  transition: transform 0.12s ease;
-}
-/* IKAHBA：按压反馈，图标缩到 0.92 不移位 */
-.category:active .category__image {
-  transform: scale(0.92);
-}
-.category:nth-child(2n) .category__image {
-  background: $cream;
-}
-.category__image image {
-  width: 100%;
-  height: 100%;
-}
-/* 加载占位（2026-08-24）：圆图+名条与真条同宽高，shimmer 与全端同款 */
-.category--skeleton .category__image {
-  background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: categories-pulse 1.2s infinite;
-}
-.category--skeleton .category__name {
-  height: 24rpx;
-  margin: 12rpx auto 0;
-  border-radius: 12rpx;
-  overflow: hidden;
-  color: transparent;
-  background: linear-gradient(90deg, #edf2ed, #fff, #edf2ed);
-  animation: categories-pulse 1.2s infinite;
-}
-@keyframes categories-pulse {
-  50% {
-    opacity: 0.55;
-  }
-}
-/* IKCNRB：右缘滑动指示——白色渐隐 + 浮动「›」圆钮（纯视觉，不拦截手势）；
-   滑到最右整体淡出；首次进入另有 scroll-left 引导动画（见脚本） */
-.categories__hint {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 88rpx;
-  pointer-events: none;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  transition: opacity 0.2s ease;
-}
-.categories__hint::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0), #fff 78%);
-}
-.categories__hint-arrow {
-  position: relative;
-  width: 40rpx;
-  height: 40rpx;
-  margin-right: 12rpx;
-  border-radius: 50%;
-  background: #fff;
-  border: 2rpx solid rgba(21, 117, 54, 0.16);
-  box-shadow: 0 4rpx 12rpx rgba(21, 117, 54, 0.14);
-  font-size: 26rpx;
-  font-weight: 900;
-  color: $primary;
-  line-height: 36rpx;
-  text-align: center;
-  animation: hint-nudge 1.6s ease-in-out infinite;
-}
-@keyframes hint-nudge {
-  50% {
-    transform: translateX(5rpx);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .categories__hint-arrow {
-    animation: none;
-  }
-}
-.categories__hint--end {
-  opacity: 0;
 }
 /* ---------- 促销模块卡（IKAHFG/ADR-0006）：形态对齐分类横滑条 ---------- */
 .promo {
@@ -1874,61 +1702,6 @@ function search() {
   font-weight: 700;
   color: $primary-dark;
 }
-/* IKDERY：未配置态——CSS 对话气泡占位 + 双按钮（次级知道了/主级先去逛逛） */
-.group-pop__placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.group-pop__bubble {
-  width: 160rpx;
-  height: 120rpx;
-  margin: 30rpx 0 26rpx;
-  background: linear-gradient(135deg, #ff9a5c, #ff7a21);
-  border-radius: 36rpx 36rpx 36rpx 8rpx;
-  box-shadow: 0 10rpx 24rpx rgba(217, 95, 16, 0.25);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.group-pop__bubble-dots {
-  display: flex;
-  gap: 14rpx;
-}
-.group-pop__bubble-dots view {
-  width: 16rpx;
-  height: 16rpx;
-  border-radius: 50%;
-  background: #fff;
-  opacity: 0.92;
-}
-.group-pop__empty-title {
-  font-size: 34rpx;
-  font-weight: 900;
-  color: #c2570f;
-  margin-bottom: 10rpx;
-}
-.group-pop__btns {
-  display: flex;
-  gap: 20rpx;
-  margin-top: 34rpx;
-}
-.group-pop__btns .group-pop__close {
-  flex: 1;
-  min-width: 0;
-}
-.group-pop__primary {
-  flex: 1;
-  min-height: 84rpx;
-  background: linear-gradient(120deg, #ff7a21, #e25c05);
-  border-radius: 20rpx;
-  font-size: 28rpx;
-  font-weight: 700;
-  color: #fff;
-}
-.group-pop__primary::after {
-  border: none;
-}
 .group-pop__close::after {
   border: none;
 }
@@ -2119,14 +1892,11 @@ function search() {
 .gad__btn::after {
   border: none;
 }
-</style>
-
-<style scoped>
 /* IKTZ7J 道哥 2026-11-09：双卡视觉与白天完全一致——夜场换肤 CSS 已移除；
    仅保留底部补偿（夜宵购物车条悬浮留空间） */
-.home--night { padding-bottom: calc(260rpx + env(safe-area-inset-bottom)); }
-.homeblocks--single { grid-template-columns: minmax(0, 1fr); }
-
+.home--night {
+  padding-bottom: calc(260rpx + env(safe-area-inset-bottom));
+}
 .nhm__guide {
   padding: 60rpx 40rpx;
   display: flex;

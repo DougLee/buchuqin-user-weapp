@@ -45,12 +45,6 @@ const has = (a: OrderAction) => actions.value.includes(a);
 const isBuyer = computed(() => !!order.value?.buyerId && order.value.buyerId === session.user?.id);
 const isRunner = computed(() => !!order.value?.runnerId && order.value.runnerId === session.user?.id);
 const isRunnerActive = computed(() => isRunner.value && ["accepted", "delivering", "delivered"].includes(order.value?.status || ""));
-const displayPickupFields = computed(() => {
-  const o = order.value;
-  if (!o) return [];
-  if (o.pickupFields?.length) return o.pickupFields.filter((f) => f.value);
-  return o.pickupCode ? [{ key: "pickupCode", label: "取件码", value: o.pickupCode }] : [];
-});
 const hasMultiPackages = computed(() => (order.value?.packages?.length ?? 0) > 1);
 const packageSummaryText = computed(() => {
   const o = order.value;

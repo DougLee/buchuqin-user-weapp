@@ -87,7 +87,6 @@ const shot = computed({
   get: () => pkg0Shot.value,
   set: (v: string) => { pkg0Shot.value = v; },
 });
-const ocrBusy = computed(() => ocrBusyIndex.value !== null);
 const packageCount = computed(() => 1 + extraPackages.value.length);
 const isMultiPackage = computed(() => extraPackages.value.length > 0);
 const pickupCodeLabel = computed(() => stationFields.value.find((f) => f.key === "pickupCode")?.label || "取件码");

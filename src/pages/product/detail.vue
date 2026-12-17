@@ -15,7 +15,6 @@ import { fenToYuan } from "../../utils/money";
 import {
   countdownText,
   PROMO_TAG,
-  PURCHASE_LIMIT_TAG,
 } from "../../utils/promotion";
 import type { Product } from "../../types";
 const product = ref<Product>(),
@@ -210,8 +209,6 @@ const onPhoneBound = () => {
   pendingAdd = false;
   void add();
 };
-// 跨工位契约：购物车悬浮窗由工位 B 全局挂载，emit open-cart 唤起，不 import 组件
-const openCart = () => uni.$emit("open-cart");
 // H5 端无 contact 能力，直接拨客服电话（IK9AWJ；IKHMF1 校区自定义）
 /** IKKTWM：客服入口统一弹层（二维码主、电话辅） */
 const serviceOpen = ref(false);
@@ -357,9 +354,7 @@ const gallery = computed(() => {
               ? "已抢完"
               : seckilled
                 ? "已抢购"
-                : seckillLocked
-                  ? "加入购物车"
-                  : "加入购物车"
+                : "加入购物车"
         }}
       </button></view
     ></view
@@ -436,18 +431,6 @@ const gallery = computed(() => {
 }
 .info {
   padding: 32rpx;
-}
-.info__limit {
-  display: inline-flex;
-  align-self: flex-start;
-  padding: 6rpx 18rpx;
-  border-radius: 999rpx;
-  background: rgba(255, 122, 33, 0.12);
-  color: #c85a22;
-  font-size: 21rpx;
-  font-weight: 700;
-  letter-spacing: 1rpx;
-  margin-bottom: 12rpx;
 }
 .info__name {
   display: block;
@@ -748,9 +731,6 @@ const gallery = computed(() => {
   font-size: 26rpx;
   font-weight: 700;
   color: $primary-dark;
-}
-.cross__divider {
-  color: $line;
 }
 .detail-error {
   margin: 28rpx;

@@ -44,9 +44,6 @@ export const nightApi = {
     addressId: string;
     remark?: string;
   }) => request<NightOrder>("/night/orders", { method: "POST", data }),
-  /** 我的夜宵订单（status 过滤；服务端懒关超时未支付单） */
-  orders: (status = "all", page = 1) =>
-    request<{ items: NightOrder[]; total: number; page: number; pageSize: number }>(`/night/orders?status=${encodeURIComponent(status)}&page=${page}&pageSize=20`),
   /** 夜宵订单详情 */
   order: (id: string) => request<NightOrder>(`/night/orders/${id}`),
   /** 夜宵订单脱敏分享卡片详情 */

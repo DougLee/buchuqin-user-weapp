@@ -3,7 +3,6 @@ import { fetchAddresses } from './addresses';
 import { WECHAT_APP_ID } from "../config/app";
 import type {
   Address,
-  AfterSale,
   Banner,
   Building,
   CampusCloseState,
@@ -114,12 +113,6 @@ export const api = {
       data,
     }),
 
-  /** 进群二维码（IKAJSZ）：楼栋群→校园大群回落；null = 后台未配置，入口不显示。
-   *  buildingId（道哥 2026-09-09）：跟随当前收货地址楼栋，缺省后端按默认地址 */
-  wechatGroup: (buildingId?: string) =>
-    request<{ image: string; scope: "building" | "campus" } | null>(
-      `/wechat-group${buildingId ? `?buildingId=${encodeURIComponent(buildingId)}` : ""}`,
-    ),
   /** 抽奖大转盘（IKD6FB）：active=false 首页入口不渲染；drawnToday 供转盘页置灰 */
   wheel: () =>
     request<{
@@ -236,15 +229,9 @@ export const api = {
   /** 订阅消息模板 ID（支付前 requestSubscribeMessage 用；失败静默） */
   subscribeTemplates: () =>
     request<SubscribeTemplatesResult>("/payments/wechat/templates"),
-  orders: async (status = "all") =>
-    (await request<PageResult<Order>>(`/orders?status=${status}`)).items,
   /** 订单分页契约（IK9AWO）：滚动加载用，返回完整信封 {items,total,page,pageSize} */
   userOrders: (channel = "all", status = "all", page = 1) =>
     request<import("../types/userOrders").UserOrderPage>(`/orders?unified=true&includeParcel=1&businessType=${encodeURIComponent(channel)}&status=${encodeURIComponent(status)}&page=${page}&pageSize=20`),
-  ordersPage: (status = "all", page = 1, pageSize = 20) =>
-    request<PageResult<Order>>(
-      `/orders?status=${status}&page=${page}&pageSize=${pageSize}`,
-    ),
   order: (id: string) => request<Order>(`/orders/${id}`),
   sharedOrder: (id: string) =>
     request<{
@@ -277,11 +264,7 @@ export const api = {
     }),
   cancelAfterSale: (id: string) =>
     request<unknown>(`/after-sales/${id}/cancel`, { method: "POST" }),
-  afterSales: () => request<AfterSale[]>("/after-sales"),
   refunds: () => request<Refund[]>("/refunds"),
-  /** 同 /addresses：解包分页信封 */
-  notifications: async () =>
-    (await request<PageResult<Notification>>("/notifications")).items,
   /** 消息分页契约（IK9AWO）：滚动加载用 */
   notificationsPage: (page = 1, pageSize = 20, businessType: Notification["businessType"] = "day") =>
     request<PageResult<Notification>>(

@@ -2,7 +2,7 @@
 import { nightStoreLink, nightTimelineQuery } from "../../utils/nightLink";
 import { resolveNightBuildingId, resolveBusinessType, createBusinessRequestScope } from "../../utils/businessContext";
 import { computed, nextTick, onUnmounted, ref, shallowRef } from "vue";
-import { onLoad, onPageScroll, onShow } from "@dcloudio/uni-app";
+import { onLoad, onPageScroll, onShareAppMessage, onShareTimeline, onShow } from "@dcloudio/uni-app";
 import { api } from "../../api";
 import { track } from "../../utils/track";
 import { getAuthToken, isRetryable } from "../../api/request";
@@ -18,7 +18,6 @@ import { nightApi } from "../../api/night";
 import { useNightCartStore } from "../../stores/nightCart";
 import type { NightProduct } from "../../types/night";
 import NightProductShelf from '../../components/NightProductShelf.vue';
-import { onShareAppMessage, onShareTimeline } from "@dcloudio/uni-app";
 /** IKQXK6 分类分享：选中有效分类时分享带 cat 深链（首页 onLoad 消费后
  *  switchTab 回本页并选中该分类）；all/秒杀回落默认品牌分享。
  *  imageUrl 用分类图（无图不传，微信截流首屏）。 */
@@ -75,28 +74,6 @@ onLoad(query => {
  * - 左侧高亮随滚动联动（段头越过吸顶标题下沿即切换；顶部回落=首段，侧栏无「全部」项）
  * - 点侧栏直达段头（秒杀=流内首段同款直达）；侧栏秒杀项随秒杀段有无动态注入
  */
-const MOCK = !!import.meta.env.VITE_CAT_MOCK;
-const MOCK_CATS: Category[] = Array.from({ length: 6 }, (_, i) => ({
-  id: `cat${i + 1}`,
-  name: ["零食饮料", "方便速食", "甜品烘焙", "日用百货", "酒水专区", "水果生鲜"][i],
-}));
-const mockAll = (): Product[] =>
-  MOCK_CATS.flatMap((c, ci) =>
-    Array.from({ length: 14 }, (_, i) => ({
-      id: `${c.id}-p${i + 1}`,
-      name: `${c.name}·商品${i + 1}`,
-      subtitle: "",
-      tag: "",
-      weight: 0,
-      price: 300 + ((i * 137) % 1500),
-      originalPrice: 0,
-      stock: 50,
-      image: "",
-      status: "on-sale",
-      sales: 999 - ci * 10 - i,
-      categoryId: c.id,
-    })),
-  );
 
 const active = ref("all");
 const keyword = ref("");
@@ -129,10 +106,6 @@ const nightCart = useNightCartStore();
 const nightCartCount = computed(() => nightCart.countOf(nightStoreId.value));
 const nightCartAmount = computed(() => nightCart.amountOf(nightStoreId.value));
 const deliveryHint = computed(() => nightDeliveryHint(nightCartAmount.value, nightThreshold.value));
-/** 加购禁用：白天=闭店拦截；夜宵=店未开业（商品上/上架/许可已由接口过滤） */
-const addDisabled = computed(() =>
-  nightMode.value ? !nightOpen.value : closedNow.value,
-);
 /** 夜宵使用与首页一致的商品货架；白天的渐进分类流保持独立。 */
 async function loadNight() {
   const current = nightLoadScope.begin();
@@ -198,33 +171,11 @@ const dayQtyMap = computed(() => {
   }
   return map;
 });
-/** 加购数量/写入分流：白天=day cart；夜宵=nightCart（按店分桶）。
- *  第三参秒杀标记仅白天语义（夜宵无秒杀段，透传 false） */
 function qtyOf(p: Product) {
-  return nightMode.value
-    ? nightCart.quantityOf(nightStoreId.value, p.id)
-    : (dayQtyMap.value.get(p.id) ?? 0);
+  return dayQtyMap.value.get(p.id) ?? 0;
 }
 function setQty(p: Product, qty: number, seckill = false) {
-  if (nightMode.value) {
-    if (!nightOpen.value) return;
-    nightCart.setQuantity(
-      {
-        id: nightStoreId.value,
-        buildingId: nightBuildingId.value,
-        buildingName: nightBuildingName.value,
-      },
-      p as unknown as NightProduct,
-      qty,
-    );
-    return;
-  }
   void cart.set(p, qty, seckill);
-}
-/** 夜宵商品卡不跳详情（夜主档资料只有图/名/价，无详情内容） */
-function openCard(p: Product) {
-  if (nightMode.value) return;
-  open(p.id);
 }
 /** IKTZ7J：地址定楼栋——无地址引导去地址页（不再有选楼页） */
 function goNightAddress() {
@@ -313,18 +264,16 @@ async function load(opts: { silent?: boolean } = {}) {
   try {
     const prefetchedProducts = productsPrefetch;
     productsPrefetch = null;
-    const rowsP = MOCK
-      ? Promise.resolve(mockAll())
-      // IKR861：搜索态=分类内搜索——但仅限用户**主动**点过的分类
-      // （userPickedCat）；进页自动高亮不算，直接搜索走全品类。
-      // 全量分支固定拉全品类——分组流需要全部分类段，误用 active 过滤
-      // 会只出单分类段，切分类全空（道哥 2026-10-28 实测）
-      : keyword.value
-        ? api.products(
-            userPickedCat && active.value !== "all" ? active.value : "all",
-            keyword.value,
-          )
-        : (prefetchedProducts ?? api.products("all"));
+    // IKR861：搜索态=分类内搜索——但仅限用户**主动**点过的分类
+    // （userPickedCat）；进页自动高亮不算，直接搜索走全品类。
+    // 全量分支固定拉全品类——分组流需要全部分类段，误用 active 过滤
+    // 会只出单分类段，切分类全空（道哥 2026-10-28 实测）
+    const rowsP = keyword.value
+      ? api.products(
+          userPickedCat && active.value !== "all" ? active.value : "all",
+          keyword.value,
+        )
+      : (prefetchedProducts ?? api.products("all"));
     if (keyword.value) {
       // 搜索态（IKAHBJ）：结果平铺单段，不参与滚动联动、不插秒杀段（保持现状）
       const rows = await rowsP;
@@ -335,16 +284,12 @@ async function load(opts: { silent?: boolean } = {}) {
       // 预取缺席（异常路径）再自拉兜底
       const prefetchedSeckill = seckillPrefetch;
       seckillPrefetch = null;
-      const secsP = MOCK
-        ? Promise.resolve(mockAll().slice(0, 2))
-        : (prefetchedSeckill ?? api.seckillProducts().catch(() => [] as Product[]));
+      const secsP = prefetchedSeckill ?? api.seckillProducts().catch(() => [] as Product[]);
       // 推荐专区（道哥 2026-09-24）：仅运营勾选的 featured 商品，并行拉取同秒杀模式；
       // 拉不到不插段不挡流（同秒杀容错口径）
       const prefetchedFeatured = featuredPrefetch;
       featuredPrefetch = null;
-      const featP = MOCK
-        ? Promise.resolve([])
-        : (prefetchedFeatured ?? api.featuredProducts().catch(() => [] as Product[]));
+      const featP = prefetchedFeatured ?? api.featuredProducts().catch(() => [] as Product[]);
       const [rows, secs, feats] = await Promise.all([rowsP, secsP, featP]);
       if (seq !== loadSeq) return;
       const order = categories.value.filter(
@@ -541,14 +486,6 @@ async function loadCategoryPage() {
   if (backFromDetail && sections.value.length) {
     backFromDetail = false;
     void cart.load();
-    return;
-  }
-  // mock 联调短路：绕过微信登录墙，只渲染完整流（mock 秒杀段=前两个商品验证流结构）
-  if (MOCK) {
-    categories.value = [...MOCK_CATS];
-    active.value = "all";
-    await load();
-    if (sections.value.length) active.value = sections.value[0].catId;
     return;
   }
   // 切号/切校区时必须清空旧缓存，避免跨校区商品短暂露出
@@ -928,7 +865,7 @@ const open = (id: string) => {
               v-for="p in seg.items"
               :key="p.id"
               class="item card"
-              @tap="openCard(p)"
+              @tap="open(p.id)"
               ><image
                 class="item__image"
                 :src="p.image"
@@ -964,10 +901,10 @@ const open = (id: string) => {
                         'counter__btn--cap':
                           p.seckillLimit &&
                           qtyOf(p) >= p.seckillLimit.limit,
-                        'add--closed': addDisabled,
+                        'add--closed': closedNow,
                       }"
                       :disabled="
-                        addDisabled ||
+                        closedNow ||
                         (!!p.seckillLimit &&
                           qtyOf(p) >= p.seckillLimit.limit)
                       "
@@ -976,12 +913,12 @@ const open = (id: string) => {
                     >
                       ＋
                     </button></view
-                  ><!-- IKG1C：闭店时 ＋ 置灰禁买（夜宵模式=店未开业），优先于已抢购 -->
+                  ><!-- IKG1C：闭店时 ＋ 置灰禁买，优先于已抢购 -->
                   <button
-                    v-else-if="addDisabled"
+                    v-else-if="closedNow"
                     class="add add--closed"
                     disabled
-                    :aria-label="nightMode ? '未营业' : '已打烊'"
+                    aria-label="已打烊"
                   >
                     ＋
                   </button
@@ -1101,60 +1038,6 @@ $shelf-bottom-gap: 20rpx;
   border-radius: 34rpx;
   font-size: 24rpx;
   padding: 0 30rpx;
-}
-/* IKDBFT：快捷分类横滑条（首页同款视觉：圆图+名称，偶数项奶油底） */
-.quick {
-  margin-top: 16rpx;
-  padding: 24rpx 0;
-  flex-shrink: 0;
-  overflow: hidden;
-}
-.quick__row {
-  display: inline-flex;
-  white-space: nowrap;
-}
-.quick__item {
-  flex-shrink: 0;
-  width: 136rpx;
-  text-align: center;
-  font-size: 24rpx;
-  color: $ink;
-  font-weight: 700;
-}
-.quick__icon {
-  width: 112rpx;
-  height: 112rpx;
-  margin: 0 auto 12rpx;
-  border-radius: 50%;
-  background: $primary-soft;
-  border: 4rpx solid transparent;
-  overflow: hidden;
-  transition: transform 0.12s ease;
-  box-sizing: border-box;
-}
-.quick__item:nth-child(2n) .quick__icon {
-  background: $cream;
-}
-.quick__item:active .quick__icon {
-  transform: scale(0.92);
-}
-/* 选中态：描边圈住当前分类（与左栏高亮同步） */
-.quick__item--active .quick__icon {
-  border-color: $primary;
-  background: #fff;
-}
-.quick__icon image {
-  width: 100%;
-  height: 100%;
-}
-.quick__name {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.quick__item--active .quick__name {
-  color: $primary-dark;
 }
 .body {
   flex: 1;

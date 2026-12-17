@@ -127,14 +127,13 @@ export interface Room {
   /** 寝室号，如 "318" */
   roomNo: string;
 }
-/** 订单聚合阶段（后端 statusPhase，前端 tab 直接映射；IK93GQ 12 态状态机） */
-export type OrderStatusPhase = "payment" | "fulfillment" | "done" | "exception";
 export interface Order {
   support?: { phone: string; qrcode: string; kfUrl: string; corpId: string; groupQrcode?: string; groupTip?: string };
   id: string;
   orderNo: string;
   status: string;
-  statusPhase: OrderStatusPhase;
+  /** 订单聚合阶段（后端 statusPhase，前端 tab 直接映射；IK93GQ 12 态状态机） */
+  statusPhase: "payment" | "fulfillment" | "done" | "exception";
   statusText: string;
   createdAt: string;
   /** 以下金额字段单位均为：分 */
@@ -253,15 +252,6 @@ export interface Notification {
   title: string;
   content: string;
   read: boolean;
-  createdAt: string;
-}
-export interface AfterSale {
-  id: string;
-  orderId: string;
-  type: string;
-  description: string;
-  images: string[];
-  status: string;
   createdAt: string;
 }
 export interface Refund {

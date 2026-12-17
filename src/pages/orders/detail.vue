@@ -961,26 +961,6 @@ function backHome() {
   font-size: 23rpx;
   margin-top: 10rpx;
 }
-.sheet__options {
-  display: flex;
-  gap: 14rpx;
-  flex-wrap: wrap;
-  margin-top: 26rpx;
-}
-.sheet__option {
-  min-height: 72rpx;
-  padding: 14rpx 26rpx;
-  border: 2rpx solid $line;
-  border-radius: 36rpx;
-  font-size: 25rpx;
-  display: flex;
-  align-items: center;
-}
-.sheet__option--active {
-  background: $primary;
-  color: #fff;
-  border-color: $primary;
-}
 .sheet__textarea {
   width: 100%;
   height: 200rpx;
@@ -995,7 +975,4 @@ function backHome() {
 .sheet__submit {
   margin-top: 28rpx;
 }
-
-/* 售后福利群卡片 v2（IKQXSD；2026-10-28 改定不可关闭）：状态头下·大码
-   横排——码 400rpx 主视觉，右侧提示竖排 */
 </style>

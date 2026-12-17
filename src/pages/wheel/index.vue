@@ -10,7 +10,7 @@ import WheelPanel from "../../components/WheelPanel.vue";
 
 <template>
   <view class="wheel-page">
-    <view class="wheel-page__statusbar"><text>9:41</text></view>
+    <view class="wheel-page__statusbar" />
     <view class="wheel-page__head"></view>
     <view class="wheel-page__panel">
       <WheelPanel />

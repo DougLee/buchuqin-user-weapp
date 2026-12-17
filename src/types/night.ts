@@ -23,32 +23,27 @@ export interface NightEntry {
   nowMinutes: number;
 }
 
-/** 店铺三态：no-manager 无楼长招募中 / resting 有楼长未营业 / open 营业中 */
-export type NightStoreState = "no-manager" | "resting" | "open";
-
-/** 夜宵场次快照（stores 列表与详情共用） */
-export interface NightSession {
-  nightEnabled: boolean;
-  inWindow: boolean;
-  dayClosed: boolean;
-  inNightSession: boolean;
-  nightStartAt: string | null;
-  nightEndAt: string | null;
-}
-
 /** GET /night/stores 行：楼栋 × 夜宵店三态 */
 export interface NightStoreRow {
   buildingId: string;
   buildingName: string;
   nightDeliveryThreshold: number;
   storeId: string | null;
-  state: NightStoreState;
+  /** 店铺三态：no-manager 无楼长招募中 / resting 有楼长未营业 / open 营业中 */
+  state: "no-manager" | "resting" | "open";
   storeStatus: string | null;
   managerName: string | null;
   /** 公告位预留（一期恒空串） */
   announcement: string;
   /** 详情接口附带（列表行没有） */
-  session?: NightSession;
+  session?: {
+    nightEnabled: boolean;
+    inWindow: boolean;
+    dayClosed: boolean;
+    inNightSession: boolean;
+    nightStartAt: string | null;
+    nightEndAt: string | null;
+  };
 }
 
 /** GET /night/stores/:id/products 行（引夜宵统一售价主档） */
@@ -78,29 +73,6 @@ export interface NightProduct {
   soldOut: boolean;
 }
 
-/** 夜宵订单行快照（服务端 items JSON 透传） */
-export interface NightOrderLine {
-  nightProductId: string;
-  asSeckill?: boolean;
-  promotionId?: string;
-  catalogProductId: string;
-  name: string;
-  image: string;
-  /** 夜宵售价，单位：分 */
-  price: number;
-  quantity: number;
-}
-
-/** 夜宵订单时间线节点（轻量自持，不复用白天 12 态） */
-export interface NightTimelineStep {
-  description?: string;
-  proof?: { images: string[]; remark?: string };
-  images?: string[];
-  key: string;
-  title: string;
-  time?: string;
-}
-
 /** 夜宵订单视图（orderView 全量口径） */
 export interface NightOrder {
   support?: { phone: string; qrcode: string; kfUrl: string; corpId: string; groupQrcode?: string; groupTip?: string } | null;
@@ -109,7 +81,17 @@ export interface NightOrder {
   orderNo: string;
   status: string;
   statusText: string;
-  items: NightOrderLine[];
+  items: Array<{
+    nightProductId: string;
+    asSeckill?: boolean;
+    promotionId?: string;
+    catalogProductId: string;
+    name: string;
+    image: string;
+    /** 夜宵售价，单位：分 */
+    price: number;
+    quantity: number;
+  }>;
   /** 商品原价合计，单位：分 */
   productAmount: number;
   /** 夜宵券优惠，单位：分 */
@@ -128,7 +110,14 @@ export interface NightOrder {
     phone: string;
   };
   remark: string;
-  timeline: NightTimelineStep[];
+  timeline: Array<{
+    description?: string;
+    proof?: { images: string[]; remark?: string };
+    images?: string[];
+    key: string;
+    title: string;
+    time?: string;
+  }>;
   couponSnapshot: { name: string; amount: number; threshold: number } | null;
   /** 夜宵业务日期（跨零点归属场次日） */
   businessDate: string;

@@ -55,7 +55,6 @@ const openHint = computed(() => {
     return `${s.nightStartAt} 开门营业`;
   return "楼长休息中，开门后可下单";
 });
-const cartLines = computed(() => cart.linesOf(storeId.value));
 const cartCount = computed(() => cart.countOf(storeId.value));
 const cartAmount = computed(() => cart.amountOf(storeId.value));
 const deliveryHint = computed(() => nightDeliveryHint(cartAmount.value, store.value?.nightDeliveryThreshold));
@@ -395,116 +394,6 @@ onShareAppMessage(() => {
 }
 .coupons__claim[disabled] {
   opacity: 0.6;
-}
-/* ---------- 商品平铺卡片流 ---------- */
-.grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 18rpx;
-  margin-top: 22rpx;
-}
-.goods {
-  padding: 20rpx;
-  display: flex;
-  flex-direction: column;
-}
-.goods__image {
-  width: 100%;
-  height: 240rpx;
-  border-radius: 18rpx;
-  background: $primary-soft;
-}
-.goods__name {
-  margin-top: 14rpx;
-  font-size: 26rpx;
-  font-weight: 800;
-  line-height: 1.4;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-.goods__subtitle {
-  margin-top: 6rpx;
-  font-size: 20rpx;
-  color: $muted;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.goods__bottom {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12rpx;
-  margin-top: 14rpx;
-  min-height: 64rpx;
-}
-.goods__bottom .price {
-  font-size: 30rpx;
-}
-.goods__add {
-  width: 64rpx;
-  height: 64rpx;
-  border-radius: 50%;
-  background: $primary;
-  color: #fff;
-  font-size: 38rpx;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.goods__add--dim {
-  background: #c7cdc8;
-}
-.stepper {
-  display: flex;
-  align-items: center;
-  gap: 4rpx;
-}
-.stepper__btn {
-  width: 64rpx;
-  height: 64rpx;
-  border-radius: 50%;
-  background: $primary-soft;
-  color: $primary-dark;
-  font-size: 36rpx;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.stepper__btn--add {
-  background: $primary;
-  color: #fff;
-}
-.stepper__num {
-  min-width: 56rpx;
-  text-align: center;
-  font-size: 28rpx;
-  font-weight: 800;
-}
-.empty {
-  text-align: center;
-  padding-top: 100rpx;
-}
-.empty__mark {
-  display: flex;
-  width: 140rpx;
-  height: 140rpx;
-  margin: auto;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: #1e2520;
-  font-size: 54rpx;
-}
-.empty__title {
-  display: block;
-  font-size: 34rpx;
-  font-weight: 900;
-  margin: 30rpx 0 10rpx;
 }
 /* ---------- 底部购物车条 ---------- */
 .cart-bar {
