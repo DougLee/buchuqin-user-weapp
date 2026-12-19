@@ -12,7 +12,42 @@ export type ParcelStatus =
   | "delivered"
   | "completed"
   | "closed";
-export type OrderAction = "accept" | "pay" | "cancel" | "release" | "requeue" | "correct" | "pickup" | "deliver" | "confirm" | "verify" | "report";
+export type OrderAction =
+  | "accept"
+  | "pay"
+  | "cancel"
+  | "release"
+  | "requeue"
+  | "correct"
+  | "pickup"
+  | "deliver"
+  | "confirm"
+  | "verify"
+  | "report"
+  | "downgrade-downstairs"
+  | "keep-room"
+  | "request-surcharge"
+  | "pay-surcharge"
+  | "reject-surcharge"
+  | "cancel-surcharge";
+
+export interface ParcelSurcharge {
+  id: string;
+  status: "pending" | "paid" | "rejected" | "cancelled";
+  requestedBy: string;
+  requestedAt: string;
+  oldSize: ParcelSize;
+  newSize: ParcelSize;
+  oldPackages: ParcelPackageItem[];
+  newPackages: ParcelPackageItem[];
+  oldFee: number;
+  newFee: number;
+  amount: number;
+  reason?: string;
+  tradeId?: string;
+  paidAt?: string;
+  resolvedAt?: string;
+}
 
 export interface ParcelPickupField {
   key: string;
@@ -128,6 +163,11 @@ export interface ParcelOrder {
   canAccept?: boolean;
   requirement?: string;
   remark?: string;
+  roomDowngradeSuggested?: boolean;
+  downgradedFromRoom?: boolean;
+  downgradeRefundPreview?: number | null;
+  surcharge?: ParcelSurcharge | null;
+  modePrices?: Record<ParcelSize, number>;
   payBy?: string;
   cancelBy?: string | null;
   interventionAt?: string | null;
@@ -232,12 +272,27 @@ export const parcelApi = {
   quote: (data: QuoteInput) => request<ParcelQuote>("/parcel/quote", { method: "POST", data }),
   create: (data: object) => request<ParcelOrder>("/parcel/orders", { method: "POST", data }),
   order: (id: string, silent = false) => request<ParcelOrder>(`/parcel/orders/${enc(id)}`, { silent }),
-  orders: (role: ParcelRole, page = 1, active = false, silent = false, status?: string) =>
-    request<Page<ParcelOrder>>("/parcel/orders" + qs({ role, page, active: active ? "true" : undefined, status }), { silent }),
+  orders: (
+    role: ParcelRole,
+    page = 1,
+    active = false,
+    silent = false,
+    statusOrFilter?: string | { status?: string; urgent?: string; mode?: string },
+  ) => {
+    const extra =
+      typeof statusOrFilter === "string"
+        ? { status: statusOrFilter }
+        : statusOrFilter || {};
+    return request<Page<ParcelOrder>>(
+      "/parcel/orders" + qs({ role, page, active: active ? "true" : undefined, ...extra }),
+      { silent },
+    );
+  },
   hall: (page = 1, filter: Record<string, string | undefined> = {}, opts: { pageSize?: number; silent?: boolean } = {}) =>
     request<Page<ParcelOrder>>("/parcel/hall" + qs({ page, pageSize: opts.pageSize, ...filter }), { silent: opts.silent }),
   agree: () => request("/parcel/runner/agree", { method: "POST" }),
   pay: (id: string) => request<{ payment?: WechatPayParams; paid?: boolean }>(`/parcel/orders/${enc(id)}/pay`, { method: "POST" }),
+  paySurcharge: (id: string) => request<{ payment?: WechatPayParams; paid?: boolean }>(`/parcel/orders/${enc(id)}/pay-surcharge`, { method: "POST" }),
   act: (id: string, action: OrderAction, data?: object) =>
     request<ParcelOrder>(`/parcel/orders/${enc(id)}/${action}`, { method: "POST", data }),
   coupons: (silent = false) => request<{ available: ParcelCoupon[]; owned: ParcelCoupon[] }>("/parcel/coupons", { silent }),

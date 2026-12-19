@@ -802,17 +802,17 @@ async function submit() {
             </view>
           </template>
         </view>
-
-        <view id="parcel-authorized" class="parcel-card auth-card" :class="{ 'field-invalid': messageFor('authorized') }">
-          <checkbox-group @change="form.authorized = !!$event.detail.value.length">
-            <label class="auth-label">
-              <checkbox value="yes" :checked="form.authorized" :disabled="immutable" color="#07883b" />
-              <text class="auth-text">我授权跑腿员凭本单资料取件，包裹符合所选规格。</text>
-            </label>
-          </checkbox-group>
-          <text v-if="messageFor('authorized')" class="field-message" role="alert">{{ messageFor("authorized") }}</text>
-        </view>
       </template>
+
+      <view id="parcel-authorized" class="parcel-card auth-card" :class="{ 'field-invalid': messageFor('authorized') }">
+        <checkbox-group @change="form.authorized = !!$event.detail.value.length">
+          <label class="auth-label">
+            <checkbox value="yes" :checked="form.authorized" :disabled="immutable" color="#ea580c" />
+            <text class="auth-text">我授权跑腿员凭本单资料取件，包裹符合所选规格。</text>
+          </label>
+        </checkbox-group>
+        <text v-if="messageFor('authorized')" class="field-message" role="alert">{{ messageFor("authorized") }}</text>
+      </view>
 
       <ParcelPriceGuideCard :prices="entry.service.prices" @service="serviceOpen = true" />
 

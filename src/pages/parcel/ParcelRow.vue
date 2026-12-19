@@ -17,6 +17,10 @@ const ctaInfo = computed(() => {
   // 已完成、已关闭订单不显示「查看进度」按钮，点击卡片本身即可进入详情
   if (st === "completed" || st === "closed") return null;
   const acts = props.order.actions || [];
+  if (acts.includes("pay-surcharge")) return { text: "补付差价", tone: "pay" };
+  if (props.role === "buyer" && props.order.roomDowngradeSuggested) {
+    return { text: "切楼下退差", tone: "pickup" };
+  }
   if (acts.includes("pickup")) return { text: "去取件", tone: "pickup" };
   if (acts.includes("deliver")) return { text: "去送达", tone: "deliver" };
   if (acts.includes("verify")) return { text: "去核验", tone: "verify" };
@@ -68,6 +72,12 @@ const ctaInfo = computed(() => {
         <text class="p-tag p-tag--accent">{{ (order.packageCount ?? 1) > 1 ? `共 ${order.packageCount} 件` : sizeLabels[order.size] }}</text>
         <text class="p-tag" :class="{ 'p-tag--room': order.mode === 'room' }">{{ modeLabels[order.mode] }}</text>
       </view>
+      <text v-if="role === 'buyer' && order.surcharge?.status === 'pending'" class="row-alert">
+        需补规格差价 ¥{{ money(order.surcharge.amount) }}，请点击处理
+      </text>
+      <text v-else-if="role === 'buyer' && order.roomDowngradeSuggested" class="row-alert">
+        楼上运力不足，可切换送到楼下并自动退差额
+      </text>
       <text v-if="role === 'buyer' && order.runnerInfo?.name" class="row-runner">
         接单人：{{ order.runnerInfo.name }}
       </text>
@@ -90,15 +100,26 @@ const ctaInfo = computed(() => {
   border-left: 8rpx solid #10a34a;
 }
 .row-ticket--buyer {
-  border-left: 8rpx solid #2563eb;
-  border-color: #d6e4fb;
+  border-left: 8rpx solid #f97316;
+  border-color: #fde2c4;
 }
 .row-dot--buyer {
-  background: #2563eb !important;
+  background: #f97316 !important;
 }
 .parcel-badge--buyer {
-  background: #e8f0ff;
-  color: #1d4ed8;
+  background: #ffedd5;
+  color: #c2410c;
+}
+.row-alert {
+  display: block;
+  margin-top: 10rpx;
+  padding: 6rpx 12rpx;
+  border-radius: 10rpx;
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  font-size: 22rpx;
+  font-weight: 700;
+  color: #c2410c;
 }
 .row-tag--urgent {
   background: #fff0eb;
@@ -152,9 +173,9 @@ const ctaInfo = computed(() => {
   box-shadow: 0 6rpx 16rpx rgba(220, 38, 38, 0.24);
 }
 .row-cta--confirm {
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  background: linear-gradient(135deg, #fb923c 0%, #ea580c 100%);
   color: #fff;
-  box-shadow: 0 6rpx 16rpx rgba(37, 99, 235, 0.24);
+  box-shadow: 0 6rpx 16rpx rgba(234, 88, 12, 0.24);
 }
 .row-cta--waiting {
   background: #fff7ed;
@@ -167,8 +188,8 @@ const ctaInfo = computed(() => {
   border: 1px solid #c5e3cf;
 }
 .row-cta--progress-buyer {
-  background: #eef4ff;
-  color: #1e40af;
-  border: 1px solid #c5d9fb;
+  background: #fff7ed;
+  color: #c2410c;
+  border: 1px solid #fed7aa;
 }
 </style>

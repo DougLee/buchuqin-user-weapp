@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { onLoad } from "@dcloudio/uni-app";
 import { computed, ref } from "vue";
-import { parcelApi, type ParcelOrder } from "../../api/parcel";
+import { parcelApi, type ParcelMode, type ParcelOrder } from "../../api/parcel";
 import ParcelDock from "./ParcelDock.vue";
 import ParcelRow from "./ParcelRow.vue";
 import ParcelTakeBar from "./ParcelTakeBar.vue";
 import { activeOrder, useRefresh } from "./ui";
 
 const statusFilter = ref("");
+const urgentFilter = ref<"" | "true" | "false">("");
+const modeFilter = ref<"" | ParcelMode>("");
 const items = ref<ParcelOrder[]>([]);
 const page = ref(1);
 const total = ref(0);
@@ -15,14 +17,29 @@ const more = ref(false);
 const historyOpen = ref(false);
 let serial = 0;
 
-const RUNNER_FILTERS = [
-  { key: "", label: "全部" },
+const URGENT_OPTIONS = [
+  { key: "" as const, label: "是否加急" },
+  { key: "true" as const, label: "仅加急" },
+  { key: "false" as const, label: "普通单" },
+];
+const STATUS_OPTIONS = [
+  { key: "", label: "配送状态" },
   { key: "accepted", label: "待取件" },
   { key: "delivering", label: "配送中" },
   { key: "delivered", label: "待核验" },
   { key: "completed", label: "已完成" },
   { key: "closed", label: "已关闭" },
 ];
+const MODE_OPTIONS = [
+  { key: "" as const, label: "配送方式" },
+  { key: "downstairs" as const, label: "送到楼下" },
+  { key: "room" as const, label: "送到寝室" },
+];
+
+const urgentIndex = computed(() => URGENT_OPTIONS.findIndex((o) => o.key === urgentFilter.value));
+const statusIndex = computed(() => STATUS_OPTIONS.findIndex((o) => o.key === statusFilter.value));
+const modeIndex = computed(() => MODE_OPTIONS.findIndex((o) => o.key === modeFilter.value));
+const hasAnyFilter = computed(() => Boolean(statusFilter.value || urgentFilter.value || modeFilter.value));
 
 const activeItems = computed(() => items.value.filter(activeOrder));
 const historyItems = computed(() => items.value.filter((o) => !activeOrder(o)));
@@ -37,9 +54,17 @@ onLoad((q) => {
   uni.setNavigationBarTitle({ title: "跑腿接单" });
 });
 
+function currentFilterParams() {
+  return {
+    status: statusFilter.value || undefined,
+    urgent: urgentFilter.value || undefined,
+    mode: modeFilter.value || undefined,
+  };
+}
+
 const { loading, failed, refresh } = useRefresh(
   async (current) => {
-    const r = await parcelApi.orders("runner", 1, false, false, statusFilter.value || undefined);
+    const r = await parcelApi.orders("runner", 1, false, false, currentFilterParams());
     if (current()) {
       items.value = r.list;
       total.value = r.total;
@@ -53,15 +78,42 @@ const { loading, failed, refresh } = useRefresh(
   },
 );
 
-function selectStatus(key: string) {
-  if (statusFilter.value === key) return;
-  statusFilter.value = key;
+function resetAndReload() {
   historyOpen.value = false;
   serial++;
   items.value = [];
   total.value = 0;
   page.value = 1;
   void refresh();
+}
+
+function resetAllFilters() {
+  if (!hasAnyFilter.value) return;
+  statusFilter.value = "";
+  urgentFilter.value = "";
+  modeFilter.value = "";
+  resetAndReload();
+}
+
+function onUrgentPick(e: { detail: { value: string | number } }) {
+  const next = URGENT_OPTIONS[Number(e.detail.value)]?.key ?? "";
+  if (urgentFilter.value === next) return;
+  urgentFilter.value = next;
+  resetAndReload();
+}
+
+function onStatusPick(e: { detail: { value: string | number } }) {
+  const next = STATUS_OPTIONS[Number(e.detail.value)]?.key ?? "";
+  if (statusFilter.value === next) return;
+  statusFilter.value = next;
+  resetAndReload();
+}
+
+function onModePick(e: { detail: { value: string | number } }) {
+  const next = MODE_OPTIONS[Number(e.detail.value)]?.key ?? "";
+  if (modeFilter.value === next) return;
+  modeFilter.value = next;
+  resetAndReload();
 }
 
 function goHall() {
@@ -73,7 +125,7 @@ async function next() {
   const n = ++serial;
   more.value = true;
   try {
-    const r = await parcelApi.orders("runner", page.value + 1, false, false, statusFilter.value || undefined);
+    const r = await parcelApi.orders("runner", page.value + 1, false, false, currentFilterParams());
     if (n === serial) {
       items.value.push(...r.list.filter((o) => !items.value.some((p) => p.id === o.id)));
       total.value = r.total;
@@ -88,7 +140,7 @@ async function next() {
 </script>
 <template>
   <view class="page parcel-page parcel-page--dock orders-page">
-    <ParcelTakeBar active="orders" :active-count="!statusFilter ? activeItems.length : undefined" />
+    <ParcelTakeBar active="orders" :active-count="!hasAnyFilter ? activeItems.length : undefined" />
 
     <view class="role-banner">
       <view>
@@ -98,20 +150,52 @@ async function next() {
       <text class="role-banner__badge">{{ total }} 单</text>
     </view>
 
-    <!-- 状态筛选栏 -->
-    <scroll-view scroll-x class="status-filter-scroll">
-      <view class="status-filter-row">
-        <view
-          v-for="tab in RUNNER_FILTERS"
-          :key="tab.key || 'all'"
-          class="status-pill"
-          :class="{ active: statusFilter === tab.key }"
-          @tap="selectStatus(tab.key)"
-        >
-          <text>{{ tab.label }}</text>
-        </view>
+    <!-- 多维筛选栏：全部订单 + 是否加急 + 配送状态 + 配送方式 -->
+    <view class="orders-filter-bar">
+      <view
+        class="orders-filter-pill orders-filter-pill--all"
+        :class="{ active: !hasAnyFilter }"
+        @tap="resetAllFilters"
+      >
+        <text>全部订单</text>
       </view>
-    </scroll-view>
+      <picker
+        class="orders-filter-item"
+        :range="URGENT_OPTIONS"
+        :value="urgentIndex >= 0 ? urgentIndex : 0"
+        range-key="label"
+        @change="onUrgentPick"
+      >
+        <view class="orders-filter-pill" :class="{ active: !!urgentFilter }">
+          <text class="orders-filter-text">{{ URGENT_OPTIONS[urgentIndex]?.label || "是否加急" }}</text>
+          <text class="orders-filter-caret">▾</text>
+        </view>
+      </picker>
+      <picker
+        class="orders-filter-item"
+        :range="STATUS_OPTIONS"
+        :value="statusIndex >= 0 ? statusIndex : 0"
+        range-key="label"
+        @change="onStatusPick"
+      >
+        <view class="orders-filter-pill" :class="{ active: !!statusFilter }">
+          <text class="orders-filter-text">{{ STATUS_OPTIONS[statusIndex]?.label || "配送状态" }}</text>
+          <text class="orders-filter-caret">▾</text>
+        </view>
+      </picker>
+      <picker
+        class="orders-filter-item"
+        :range="MODE_OPTIONS"
+        :value="modeIndex >= 0 ? modeIndex : 0"
+        range-key="label"
+        @change="onModePick"
+      >
+        <view class="orders-filter-pill" :class="{ active: !!modeFilter }">
+          <text class="orders-filter-text">{{ MODE_OPTIONS[modeIndex]?.label || "配送方式" }}</text>
+          <text class="orders-filter-caret">▾</text>
+        </view>
+      </picker>
+    </view>
 
     <view v-if="failed" class="parcel-card parcel-empty" @tap="refresh">
       <view class="parcel-empty__badge">!</view>
@@ -125,20 +209,21 @@ async function next() {
       <view class="parcel-card parcel-empty">
         <view class="parcel-empty__badge">单</view>
         <text class="parcel-empty__title">
-          {{ statusFilter ? "该状态下暂无订单" : "暂无接单记录" }}
+          {{ hasAnyFilter ? "没有符合筛选条件的订单" : "暂无接单记录" }}
         </text>
         <text class="parcel-sub">
           {{
-            statusFilter
-              ? "切换其他状态或点「全部」查看历史记录"
+            hasAnyFilter
+              ? "可调整筛选条件或点击「全部订单」查看全部"
               : "去跑腿大厅抢单后，订单会置顶显示在这里"
           }}
         </text>
-        <button v-if="!statusFilter" class="orders-empty-btn" @tap="goHall">去跑腿大厅</button>
+        <button v-if="hasAnyFilter" class="orders-empty-btn" @tap="resetAllFilters">查看全部订单</button>
+        <button v-else class="orders-empty-btn" @tap="goHall">去跑腿大厅</button>
       </view>
     </template>
     <template v-else-if="isGroupedAll">
-      <!-- 全部视图：进行中置顶，已完成/已关闭折叠在下方 -->
+      <!-- 未选具体状态时：进行中置顶，已完成/已关闭折叠在下方 -->
       <ParcelRow v-for="o in activeItems" :key="o.id" :order="o" role="runner" />
 
       <view v-if="!activeItems.length && historyItems.length" class="orders-all-done">
@@ -179,7 +264,7 @@ async function next() {
 
     <ParcelDock
       active="take"
-      :badge="!statusFilter ? activeItems.length : undefined"
+      :badge="!hasAnyFilter ? activeItems.length : undefined"
     />
   </view>
 </template>
@@ -222,31 +307,46 @@ async function next() {
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
-.status-filter-scroll {
-  width: 100%;
-  white-space: nowrap;
+.orders-filter-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10rpx;
   margin-bottom: 18rpx;
 }
-.status-filter-row {
-  display: inline-flex;
+.orders-filter-item {
+  min-width: 0;
+}
+.orders-filter-pill {
+  height: 68rpx;
+  padding: 0 12rpx;
+  border-radius: 18rpx;
+  background: #ffffff;
+  border: 1px solid #d6e4db;
+  display: flex;
   align-items: center;
-  gap: 12rpx;
-  padding: 4rpx 2rpx;
-}
-.status-pill {
-  flex: none;
-  padding: 10rpx 24rpx;
-  border-radius: 999rpx;
-  background: #fff;
-  border: 1px solid #dbe6df;
-  font-size: 24rpx;
+  justify-content: center;
+  gap: 4rpx;
+  font-size: 23rpx;
   font-weight: 700;
-  color: #5b6d62;
+  color: #465d4f;
+  box-sizing: border-box;
+  white-space: nowrap;
 }
-.status-pill.active {
+.orders-filter-pill.active {
   background: #0f8a41;
   border-color: #0f8a41;
-  color: #fff;
+  color: #ffffff;
+  box-shadow: 0 6rpx 14rpx rgba(15, 138, 65, 0.2);
+}
+.orders-filter-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.orders-filter-caret {
+  font-size: 18rpx;
+  opacity: 0.75;
+  flex: none;
 }
 .orders-empty-btn {
   margin-top: 22rpx;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { onHide, onLoad, onShareAppMessage, onShow, onUnload } from "@dcloudio/uni-app";
-import { parcelApi, type Entry, type OrderAction, type ParcelOrder, type PickupPhotoItem } from "../../api/parcel";
+import { parcelApi, type Entry, type OrderAction, type ParcelOrder, type ParcelSize, type PickupPhotoItem } from "../../api/parcel";
 import { useSessionStore } from "../../stores/session";
 import { preloadPayTemplates, requestSubscribeAuth } from "../../utils/payment";
 import { wxLoginCode } from "../../utils/wxAuth";
@@ -37,6 +37,13 @@ const lightboxIndex = ref(0);
 const gzhModal = ref(false);
 const wechatModal = ref(false);
 const now = ref(Date.now());
+const surchargeOpen = ref(false);
+const surchargeSizes = ref<ParcelSize[]>([]);
+const surchargeExtraYuan = ref("");
+const surchargeReason = ref("");
+const SURCHARGE_EXTRA_PRESETS = ["", "1", "2", "3", "5"];
+const SIZE_ORDER: Record<ParcelSize, number> = { small: 0, medium: 1, large: 2 };
+const SIZES: ParcelSize[] = ["small", "medium", "large"];
 
 let id = "", justCreated = false, gzhAutoPrompted = false;
 let entryVersion = 0, readVersion = 0, reading: Promise<void> | undefined;
@@ -569,6 +576,12 @@ const eventNames: Record<string, string> = {
   "buyer-timeout-release": "超时未取件，下单人已强制退回大厅",
   "auto-assign": "大厅等待超时，已由校区专职跑腿员接单",
   "admin-assign": "管理员已指派专职跑腿员",
+  "room-downgrade-suggest": "楼上运力不足，已提示切换送到楼下并自动退差额",
+  "downgrade-downstairs": "已切换为送到楼下并自动退还差额",
+  "surcharge-request": "跑腿员反馈规格不符，发起加价申请",
+  "surcharge-paid": "消费者已同意并补付规格差价",
+  "surcharge-reject": "消费者拒绝加价申请",
+  "surcharge-cancel": "跑腿员已撤回加价申请",
   report: "问题已提交运营", refund: "运营已核定退款", "admin-confirm": "校区运营已核实收货", "auto-confirm": "满24小时自动确认收货",
 };
 
@@ -603,6 +616,128 @@ async function verify() {
     toast("核验成功，订单已完成");
     uni.pageScrollTo({ scrollTop: 0, duration: 200 });
   }
+}
+
+async function downgradeToDownstairs() {
+  const o = order.value;
+  if (!o || !has("downgrade-downstairs") || busy.value) return;
+  const diff = o.downgradeRefundPreview ?? 0;
+  const ok = await ask(
+    "切换为送到楼下",
+    diff > 0
+      ? `确认将本单从「送到寝室」切换为「送到楼下」吗？切换后系统将自动原路退还差额 ¥${money(diff)}，并继续留在抢单大厅等待接单。`
+      : "确认将本单从「送到寝室」切换为「送到楼下」吗？切换后更易被接单。",
+    "确认切换",
+  );
+  if (!ok) return;
+  await run(async () => {
+    await action("downgrade-downstairs");
+    toast(diff > 0 ? `已切换送到楼下，差额 ¥${money(diff)} 自动原路退回` : "已切换送到楼下");
+  });
+}
+
+async function keepRoomDelivery() {
+  if (!has("keep-room") || busy.value) return;
+  await run(async () => {
+    await action("keep-room");
+    toast("将继续为你等待送到寝室");
+  });
+}
+
+const surchargeOriginalPackages = computed(() => {
+  const o = order.value;
+  if (!o) return [] as Array<{ size: ParcelSize; code: string; fee: number }>;
+  if (o.packages?.length) {
+    return o.packages.map((p) => ({ size: p.size, code: p.code || "", fee: p.fee ?? 0 }));
+  }
+  return [{ size: o.size, code: o.pickupCode || "", fee: o.fee }];
+});
+
+const surchargeExtraFen = computed(() => {
+  const raw = Number(surchargeExtraYuan.value);
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
+  return Math.round(raw * 100);
+});
+
+const surchargePreviewDiff = computed(() => {
+  const o = order.value;
+  if (!o || !o.modePrices) return surchargeExtraFen.value;
+  const nextBase = surchargeOriginalPackages.value.reduce((sum, pkg, idx) => {
+    const nextSize = surchargeSizes.value[idx] || pkg.size;
+    return sum + (o.modePrices?.[nextSize] ?? pkg.fee);
+  }, 0);
+  return Math.max(0, nextBase + surchargeExtraFen.value - o.fee);
+});
+
+function openSurchargeSheet() {
+  if (!has("request-surcharge") || busy.value) return;
+  surchargeSizes.value = surchargeOriginalPackages.value.map((p) => p.size);
+  surchargeExtraYuan.value = "";
+  surchargeReason.value = "";
+  surchargeOpen.value = true;
+}
+
+function setSurchargeSize(idx: number, nextSize: ParcelSize) {
+  const orig = surchargeOriginalPackages.value[idx]?.size || "small";
+  if (SIZE_ORDER[nextSize] < SIZE_ORDER[orig]) return;
+  surchargeSizes.value[idx] = nextSize;
+}
+
+async function submitSurcharge() {
+  if (busy.value || !has("request-surcharge")) return;
+  if (surchargePreviewDiff.value <= 0) {
+    toast("请选择更高的实际规格或加价金额");
+    return;
+  }
+  if (surchargeExtraFen.value > 0 && !surchargeReason.value.trim()) {
+    toast("选择额外加价请填写具体原因（如超重/超大件）");
+    return;
+  }
+  await run(async () => {
+    await action("request-surcharge", {
+      targetSizes: surchargeSizes.value,
+      ...(surchargeExtraFen.value > 0 ? { extraAmount: surchargeExtraFen.value } : {}),
+      ...(surchargeReason.value.trim() ? { reason: surchargeReason.value.trim() } : {}),
+    });
+    surchargeOpen.value = false;
+    toast("已发起加价申请，等待消费者确认支付");
+  });
+}
+
+async function cancelSurcharge() {
+  if (!has("cancel-surcharge") || busy.value) return;
+  if (!(await ask("撤回加价申请", "确定撤回本次规格加价申请吗？撤回后可按原规格继续取件。", "确认撤回"))) return;
+  await run(async () => {
+    await action("cancel-surcharge");
+    toast("已撤回加价申请");
+  });
+}
+
+async function agreeAndPaySurcharge() {
+  const sc = order.value?.surcharge;
+  if (!sc || !has("pay-surcharge") || busy.value) return;
+  await run(async () => {
+    const res = await parcelApi.paySurcharge(id);
+    if (res.payment) {
+      try {
+        await payWechat(res.payment);
+      } catch {
+        toast("未完成支付，可稍后再次点击补付差额");
+        return;
+      }
+    }
+    await reload(true);
+    toast("差额已支付，跑腿员将马上取件配送");
+  });
+}
+
+async function rejectSurcharge() {
+  if (!has("reject-surcharge") || busy.value) return;
+  if (!(await ask("拒绝本次加价", "拒绝后本次加价申请将取消，跑腿员可选择按原规格继续取件或将订单退回大厅。", "确认拒绝"))) return;
+  await run(async () => {
+    await action("reject-surcharge");
+    toast("已拒绝加价申请");
+  });
 }
 </script>
 <template>
@@ -678,6 +813,70 @@ async function verify() {
           <text v-if="flowHint" class="flow-card__hint">{{ flowHint }}</text>
         </view>
 
+        <!-- 下单人专属：送到寝室超时/退回大厅时提示切换送到楼下并自动退差额 -->
+        <view
+          v-if="isBuyer && order.status === 'waiting' && order.mode === 'room' && order.roomDowngradeSuggested"
+          class="parcel-card action-alert-card"
+        >
+          <text class="action-alert__kicker">运力不足提醒</text>
+          <text class="action-alert__title">送到寝室暂无人接单，是否切换为送到楼下？</text>
+          <text class="action-alert__sub">
+            {{
+              (order.downgradeRefundPreview ?? 0) > 0
+                ? `当前楼上运力不足，切换为送到楼下后更易被抢单，系统将自动原路退还差额 ¥${money(order.downgradeRefundPreview!)}。`
+                : "当前楼上运力不足，切换为送到楼下后更易被顺路同学接单。"
+            }}
+          </text>
+          <view class="action-alert__ops">
+            <button class="action-alert__primary" :disabled="busy" @tap="downgradeToDownstairs">
+              {{
+                (order.downgradeRefundPreview ?? 0) > 0
+                  ? `切换送到楼下（退 ¥${money(order.downgradeRefundPreview!)}）`
+                  : "切换送到楼下"
+              }}
+            </button>
+            <button v-if="has('keep-room')" class="action-alert__secondary" :disabled="busy" @tap="keepRoomDelivery">
+              继续等送到寝室
+            </button>
+          </view>
+        </view>
+        <view
+          v-else-if="isBuyer && order.status === 'waiting' && order.mode === 'room' && has('downgrade-downstairs')"
+          class="downgrade-inline-bar"
+          @tap="downgradeToDownstairs"
+        >
+          <text class="downgrade-inline__text">
+            {{
+              (order.downgradeRefundPreview ?? 0) > 0
+                ? `等待较久？可切换为送到楼下并自动退差额 ¥${money(order.downgradeRefundPreview!)}`
+                : "等待较久？可切换为送到楼下更快接单"
+            }}
+          </text>
+          <text class="downgrade-inline__link">去切换 ›</text>
+        </view>
+
+        <!-- 下单人专属：跑腿员发起规格不符加价申请 → 同意并支付差额后方可进入配送 -->
+        <view
+          v-if="isBuyer && order.status === 'accepted' && order.surcharge?.status === 'pending'"
+          class="parcel-card action-alert-card"
+        >
+          <text class="action-alert__kicker">规格补差价申请</text>
+          <text class="action-alert__title">
+            跑腿员核实货物规格不符，需补付差额 ¥{{ money(order.surcharge.amount) }}
+          </text>
+          <text class="action-alert__sub">
+            原选：{{ sizeLabels[order.surcharge.oldSize] }} → 实际核实：{{ sizeLabels[order.surcharge.newSize] }}{{ order.surcharge.reason ? `（说明：${order.surcharge.reason}）` : "" }}。同意并支付差额后，跑腿员将立刻取件配送。
+          </text>
+          <view class="action-alert__ops">
+            <button class="action-alert__primary" :disabled="busy" @tap="agreeAndPaySurcharge">
+              同意并支付 ¥{{ money(order.surcharge.amount) }}
+            </button>
+            <button class="action-alert__secondary" :disabled="busy" @tap="rejectSurcharge">
+              拒绝加价
+            </button>
+          </view>
+        </view>
+
         <!-- 跑腿员专属：分享订单横幅（位于配送任务步骤下方） -->
         <view v-if="isRunner && order.status !== 'closed'" class="parcel-card share-banner">
           <view class="share-banner__copy">
@@ -700,6 +899,8 @@ async function verify() {
           :shown-photo="shownPhoto"
           :can-pickup="has('pickup')"
           :can-deliver="has('deliver')"
+          :can-request-surcharge="has('request-surcharge')"
+          :can-cancel-surcharge="has('cancel-surcharge')"
           :busy="busy"
           :current="current"
           v-model:verify-code="code"
@@ -711,6 +912,8 @@ async function verify() {
           @deliver-shot="useShot('deliver', $event)"
           @view-screenshot="openPackageScreenshot"
           @exception="openReport"
+          @open-surcharge="openSurchargeSheet"
+          @cancel-surcharge="cancelSurcharge"
           @verify="verify"
         />
 
@@ -849,6 +1052,65 @@ async function verify() {
         </view>
       </view>
 
+      <!-- 跑腿员发起规格不符加价弹窗 -->
+      <view v-if="surchargeOpen" class="p-mask" @tap="!busy && (surchargeOpen = false)" />
+      <view v-if="surchargeOpen" class="report-sheet" @tap.stop>
+        <view class="report-sheet__handle" />
+        <view class="report-sheet__head">
+          <text class="report-sheet__title">货物规格不符 · 发起加价</text>
+          <text class="report-sheet__close" @tap="!busy && (surchargeOpen = false)">✕</text>
+        </view>
+        <text class="surcharge-sheet__tip">选择现场实际包裹规格，系统按校区价目表自动计算差额；消费者同意并支付后才能取件进入配送。</text>
+        <view v-for="(pkg, idx) in surchargeOriginalPackages" :key="idx" class="surcharge-pkg-row">
+          <text class="surcharge-pkg-label">
+            {{ surchargeOriginalPackages.length > 1 ? `包裹 #${idx + 1}（原${sizeLabels[pkg.size]}）` : `原选规格：${sizeLabels[pkg.size]}` }}
+          </text>
+          <view class="surcharge-size-opts">
+            <view
+              v-for="s in SIZES"
+              :key="s"
+              class="surcharge-size-btn"
+              :class="{
+                active: surchargeSizes[idx] === s,
+                disabled: SIZE_ORDER[s] < SIZE_ORDER[pkg.size],
+              }"
+              @tap="setSurchargeSize(idx, s)"
+            >
+              <text>{{ sizeLabels[s] }}</text>
+            </view>
+          </view>
+        </view>
+        <view class="surcharge-extra-row">
+          <text class="surcharge-pkg-label">超重/超大额外加价（选填）</text>
+          <view class="surcharge-extra-presets">
+            <view
+              v-for="p in SURCHARGE_EXTRA_PRESETS"
+              :key="p || '0'"
+              class="surcharge-preset"
+              :class="{ active: surchargeExtraYuan === p }"
+              @tap="surchargeExtraYuan = p"
+            >
+              <text>{{ p ? `+${p}元` : "不额外加" }}</text>
+            </view>
+          </view>
+        </view>
+        <textarea
+          v-model="surchargeReason"
+          class="parcel-textarea surcharge-reason"
+          maxlength="200"
+          placeholder="填写原因说明（如：实际为大纸箱/超重牛奶箱，便于消费者核实同意）"
+        />
+        <view class="surcharge-sheet__foot">
+          <view>
+            <text class="surcharge-sheet__lbl">需补付差额</text>
+            <text class="surcharge-sheet__amt">¥{{ money(surchargePreviewDiff) }}</text>
+          </view>
+          <button class="action-alert__primary surcharge-sheet__submit" :disabled="busy || surchargePreviewDiff <= 0" @tap="submitSurcharge">
+            发送给消费者确认
+          </button>
+        </view>
+      </view>
+
       <!-- 反馈问题 / 无法拍照报异常 底部半屏弹窗（无论在页面顶部还是底部点击均即时弹出） -->
       <view v-if="form === 'report'" class="p-mask" @tap="form = null" />
       <view v-if="form === 'report'" class="report-sheet" @tap.stop>
@@ -924,6 +1186,33 @@ async function verify() {
 }
 .detail-remark-row { align-items: flex-start; }
 .detail-remark-val { color: #b45309; font-weight: 700; word-break: break-all; }
+.action-alert-card { border: 2rpx solid #fb923c; background: linear-gradient(180deg, #fff7ed 0%, #ffffff 48%); box-shadow: 0 12rpx 28rpx rgba(249, 115, 22, 0.14); }
+.action-alert__kicker { display: inline-block; padding: 4rpx 14rpx; border-radius: 999rpx; background: #ffedd5; color: #c2410c; font-size: 21rpx; font-weight: 800; }
+.action-alert__title { display: block; margin-top: 10rpx; font-size: 31rpx; font-weight: 900; color: #7c2d12; line-height: 1.35; }
+.action-alert__sub { display: block; margin-top: 8rpx; font-size: 24rpx; color: #9a3412; line-height: 1.5; }
+.action-alert__ops { margin-top: 20rpx; display: flex; flex-direction: column; gap: 12rpx; }
+.action-alert__primary { margin: 0; width: 100%; height: 84rpx; line-height: 84rpx; border-radius: 999rpx; background: linear-gradient(135deg, #fb923c 0%, #ea580c 100%); color: #ffffff; font-size: 28rpx; font-weight: 800; border: none; box-shadow: 0 8rpx 20rpx rgba(234, 88, 12, 0.25); }
+.action-alert__secondary { margin: 0; width: 100%; height: 76rpx; line-height: 76rpx; border-radius: 999rpx; background: #ffffff; color: #9a3412; font-size: 26rpx; font-weight: 700; border: 1px solid #fdba74; }
+.action-alert__primary::after, .action-alert__secondary::after { border: none; }
+.downgrade-inline-bar { margin-bottom: 18rpx; padding: 18rpx 22rpx; border-radius: 18rpx; background: #fff7ed; border: 1px solid #fed7aa; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.downgrade-inline__text { flex: 1; font-size: 23rpx; font-weight: 600; color: #9a3412; }
+.downgrade-inline__link { flex: none; font-size: 24rpx; font-weight: 800; color: #ea580c; }
+.surcharge-sheet__tip { display: block; font-size: 23rpx; color: $p-sub; line-height: 1.5; margin-bottom: 16rpx; }
+.surcharge-pkg-row { margin-bottom: 16rpx; }
+.surcharge-pkg-label { display: block; font-size: 24rpx; font-weight: 700; color: $p-deep; margin-bottom: 10rpx; }
+.surcharge-size-opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12rpx; }
+.surcharge-size-btn { height: 68rpx; border-radius: 14rpx; background: #f3f7f4; border: 2rpx solid #dce6df; display: flex; align-items: center; justify-content: center; font-size: 26rpx; font-weight: 700; color: $p-ink; }
+.surcharge-size-btn.active { background: #fff7ed; border-color: #ea580c; color: #c2410c; font-weight: 800; }
+.surcharge-size-btn.disabled { opacity: 0.35; }
+.surcharge-extra-row { margin-bottom: 14rpx; }
+.surcharge-extra-presets { display: flex; flex-wrap: wrap; gap: 10rpx; }
+.surcharge-preset { padding: 10rpx 18rpx; border-radius: 999rpx; background: #f3f7f4; border: 1px solid #dce6df; font-size: 23rpx; font-weight: 700; color: $p-deep; }
+.surcharge-preset.active { background: #fff7ed; border-color: #ea580c; color: #c2410c; }
+.surcharge-reason { min-height: 110rpx; margin-bottom: 18rpx; }
+.surcharge-sheet__foot { display: flex; align-items: center; justify-content: space-between; gap: 18rpx; }
+.surcharge-sheet__lbl { display: block; font-size: 21rpx; color: $p-sub; }
+.surcharge-sheet__amt { display: block; font-size: 38rpx; font-weight: 900; color: #ea580c; font-variant-numeric: tabular-nums; }
+.surcharge-sheet__submit { flex: 1; }
 .detail-timer-bar { margin-top: 24rpx; padding: 20rpx 24rpx; border-radius: 22rpx; background: #fff; border: 1px solid $p-border-strong; display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
 .detail-timer { display: flex; align-items: baseline; gap: 12rpx; }
 .detail-timer__num { font-size: 38rpx; font-weight: 800; color: $p-money; font-variant-numeric: tabular-nums; }

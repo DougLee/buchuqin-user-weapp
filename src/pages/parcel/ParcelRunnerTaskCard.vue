@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ParcelOrder, PickupPhotoItem } from "../../api/parcel";
 import ParcelCamera from "./ParcelCamera.vue";
-import { money, timeText } from "./ui";
+import { maskPersonName, money, sizeLabels, timeText } from "./ui";
 
 defineProps<{
   order: ParcelOrder;
@@ -14,6 +14,8 @@ defineProps<{
   shownPhoto: string;
   canPickup: boolean;
   canDeliver: boolean;
+  canRequestSurcharge?: boolean;
+  canCancelSurcharge?: boolean;
   busy: boolean;
   current: boolean;
   verifyCode: string;
@@ -28,6 +30,8 @@ const emit = defineEmits<{
   deliverShot: [photo: string];
   viewScreenshot: [photoId: string];
   exception: [];
+  openSurcharge: [];
+  cancelSurcharge: [];
   "update:verifyCode": [value: string];
   verify: [];
 }>();
@@ -57,7 +61,7 @@ function onVerifyInput(e: unknown) {
         >
         <view class="step-task__contact">
           <text class="step-task__meta"
-            >收货人：{{ order.contactName || "同学" }}
+            >收货人：{{ maskPersonName(order.contactName) }}
             {{ order.contactPhone || "" }}</text
           >
           <button
@@ -98,8 +102,43 @@ function onVerifyInput(e: unknown) {
           <text class="proof-hint">点击全屏查看（支持双指缩放）</text>
         </view>
       </view>
+      <!-- 规格不符加价申请状态 / 入口 -->
+      <view v-if="order.surcharge?.status === 'pending'" class="surcharge-wait-box">
+        <text class="surcharge-wait__title">
+          已发起规格加价 ¥{{ money(order.surcharge.amount) }}，等待消费者同意并支付
+        </text>
+        <text class="surcharge-wait__sub">
+          原{{ sizeLabels[order.surcharge.oldSize] }} → 申请调整为{{ sizeLabels[order.surcharge.newSize] }}{{ order.surcharge.reason ? `（${order.surcharge.reason}）` : "" }}；消费者支付差额后即可拍照取件进入配送。
+        </text>
+        <button
+          v-if="canCancelSurcharge"
+          class="surcharge-wait__cancel"
+          :disabled="busy"
+          @tap="emit('cancelSurcharge')"
+        >
+          撤回加价申请
+        </button>
+      </view>
+      <template v-else>
+        <view v-if="order.surcharge?.status === 'rejected'" class="surcharge-reject-tip">
+          <text>消费者已拒绝上次加价申请，可选择按原规格继续取件、退回大厅或反馈问题。</text>
+        </view>
+        <view v-else-if="order.surcharge?.status === 'paid'" class="surcharge-paid-tip">
+          <text>✓ 消费者已补付规格差价 ¥{{ money(order.surcharge.amount) }}，请拍照取件进入配送</text>
+        </view>
+        <view v-if="canRequestSurcharge" class="surcharge-entry">
+          <view class="surcharge-entry__copy">
+            <text class="surcharge-entry__title">现场货物尺寸规格不符？</text>
+            <text class="surcharge-entry__sub">可发起加价申请，消费者同意并支付差额后再进入配送</text>
+          </view>
+          <button class="surcharge-entry__btn" :disabled="busy" @tap="emit('openSurcharge')">
+            发起加价
+          </button>
+        </view>
+      </template>
+
       <ParcelCamera
-        v-if="canPickup"
+        v-if="canPickup && order.surcharge?.status !== 'pending'"
         embedded
         :order-id="orderId"
         stage="pickup"
@@ -126,7 +165,7 @@ function onVerifyInput(e: unknown) {
         <text class="step-task__place">{{ dropAddress }}</text>
         <view class="step-task__contact">
           <text class="step-task__meta"
-            >收货人：{{ order.contactName || "同学" }}
+            >收货人：{{ maskPersonName(order.contactName) }}
             {{ order.contactPhone || "" }}</text
           >
           <button
@@ -244,4 +283,16 @@ function onVerifyInput(e: unknown) {
 .step-task__remark { margin-top: 14rpx; padding: 12rpx 16rpx; border-radius: 14rpx; background: #fff7ed; border: 1px solid #fed7aa; display: flex; align-items: flex-start; gap: 10rpx; }
 .step-task__remark-tag { flex: none; padding: 2rpx 10rpx; border-radius: 8rpx; background: #f97316; color: #fff; font-size: 20rpx; font-weight: 800; line-height: 1.4; }
 .step-task__remark-text { flex: 1; font-size: 24rpx; color: #9a3412; font-weight: 600; line-height: 1.45; word-break: break-all; }
+.surcharge-wait-box { margin-top: 18rpx; padding: 22rpx; border-radius: 20rpx; background: #fff7ed; border: 2rpx solid #fb923c; }
+.surcharge-wait__title { display: block; font-size: 27rpx; font-weight: 800; color: #c2410c; line-height: 1.4; }
+.surcharge-wait__sub { display: block; margin-top: 8rpx; font-size: 23rpx; color: #9a3412; line-height: 1.5; }
+.surcharge-wait__cancel { margin: 16rpx 0 0; height: 68rpx; line-height: 68rpx; border-radius: 999rpx; background: #ffffff; border: 1px solid #fdba74; color: #c2410c; font-size: 25rpx; font-weight: 700; }
+.surcharge-wait__cancel::after, .surcharge-entry__btn::after { border: none; }
+.surcharge-reject-tip { margin-top: 14rpx; padding: 14rpx 18rpx; border-radius: 16rpx; background: #fef2f2; border: 1px solid #fecaca; font-size: 23rpx; color: #b91c1c; line-height: 1.45; }
+.surcharge-paid-tip { margin-top: 14rpx; padding: 14rpx 18rpx; border-radius: 16rpx; background: #ecfdf5; border: 1px solid #a7f3d0; font-size: 23rpx; font-weight: 700; color: #047857; line-height: 1.45; }
+.surcharge-entry { margin-top: 16rpx; padding: 18rpx 20rpx; border-radius: 18rpx; background: #fff7ed; border: 1px solid #fed7aa; display: flex; align-items: center; justify-content: space-between; gap: 14rpx; }
+.surcharge-entry__copy { flex: 1; min-width: 0; }
+.surcharge-entry__title { display: block; font-size: 25rpx; font-weight: 800; color: #9a3412; }
+.surcharge-entry__sub { display: block; margin-top: 4rpx; font-size: 21rpx; color: #b45309; line-height: 1.4; }
+.surcharge-entry__btn { flex: none; margin: 0; padding: 0 24rpx; height: 64rpx; line-height: 64rpx; border-radius: 999rpx; background: linear-gradient(135deg, #fb923c 0%, #ea580c 100%); color: #fff; font-size: 24rpx; font-weight: 800; border: none; }
 </style>

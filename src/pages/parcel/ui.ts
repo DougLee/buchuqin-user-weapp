@@ -28,6 +28,15 @@ export const PARCEL_SHARE_IMAGES = [
 export const pickParcelShareImage = () =>
   PARCEL_SHARE_IMAGES[Math.floor(Math.random() * PARCEL_SHARE_IMAGES.length)]!;
 export const money = fenToYuan;
+/** 收货人姓名脱敏：两个字最后一个打 *（张*），三个字中间打 *（张*明），四字及以上保留首尾中间打 *。 */
+export function maskPersonName(name?: string | null): string {
+  const s = (name || "").trim();
+  if (!s) return "同学";
+  const chars = [...s];
+  if (chars.length <= 1) return `${chars[0]}*`;
+  if (chars.length === 2) return `${chars[0]}*`;
+  return `${chars[0]}${"*".repeat(chars.length - 2)}${chars[chars.length - 1]}`;
+}
 export const activeOrder = (o: ParcelOrder) =>
   !["completed", "closed"].includes(o.status);
 export const timeText = (v?: string) =>

@@ -118,9 +118,9 @@ function switchTab(target: "send" | "take") {
 }
 
 .dock-tab--send.active {
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  background: linear-gradient(135deg, #fb923c 0%, #f97316 100%);
   color: #ffffff;
-  box-shadow: 0 10rpx 24rpx rgba(37, 99, 235, 0.28);
+  box-shadow: 0 10rpx 24rpx rgba(249, 115, 22, 0.3);
 }
 
 .dock-tab--take.active {
