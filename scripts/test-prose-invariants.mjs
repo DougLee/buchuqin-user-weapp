@@ -51,3 +51,31 @@ test("No stale auto-generated MASTER.md references in user-weapp src", () => {
     );
   }
 });
+
+test("WeChat subPackage boundary: main package and sibling subPackages must never import from a subPackage root", () => {
+  const pagesJsonRaw = stripComments(
+    fs.readFileSync(path.join(SRC, "pages.json"), "utf8"),
+  );
+  const pagesJson = JSON.parse(pagesJsonRaw);
+  const subRoots = (pagesJson.subPackages || []).map((s) => s.root);
+  const pkgOf = (rel) =>
+    subRoots.find((sr) => rel === sr || rel.startsWith(sr + "/")) || "MAIN";
+  for (const file of walk(SRC)) {
+    if (!/\.(ts|vue)$/.test(file)) continue;
+    const rel = path.relative(SRC, file).replace(/\\/g, "/");
+    const myPkg = pkgOf(rel);
+    const code = stripComments(fs.readFileSync(file, "utf8"));
+    for (const m of code.matchAll(
+      /\b(?:import|export)\b[^'"\n]*?\bfrom\s+["'](\.[^"']+)["']/g,
+    )) {
+      const target = path.posix.normalize(
+        path.posix.join(path.posix.dirname(rel), m[1]),
+      );
+      const targetPkg = pkgOf(target);
+      assert.ok(
+        targetPkg === "MAIN" || targetPkg === myPkg,
+        `Forbidden cross-subpackage import: ${rel} (${myPkg}) -> ${m[1]} (${targetPkg})`,
+      );
+    }
+  }
+});
