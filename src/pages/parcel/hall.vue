@@ -4,6 +4,7 @@ import { onHide, onLoad, onPageScroll, onPullDownRefresh, onShareAppMessage, onS
 import { parcelApi, type Entry, type ParcelOrder } from "../../api/parcel";
 import { useSessionStore } from "../../stores/session";
 import ParcelDock from "./ParcelDock.vue";
+import ParcelTakeBar from "./ParcelTakeBar.vue";
 import { ask, detail, modeLabels, money, pickParcelShareImage, sizeLabels, statuses, timeText, toast } from "./ui";
 
 const session = useSessionStore();
@@ -339,6 +340,11 @@ async function accept(order: ParcelOrder) {
     rows.value = rows.value.filter((o) => o.id !== order.id);
     toast("接单成功");
     await list();
+    if (revision === viewRevision) {
+      uni.redirectTo({
+        url: `/pages/parcel/orders?role=runner&justAccepted=${encodeURIComponent(result.id)}`,
+      });
+    }
   } catch (error) {
     if (revision !== viewRevision) return;
     const failure = error as { kind?: string; message?: string };
@@ -371,6 +377,9 @@ async function accept(order: ParcelOrder) {
     </view>
 
     <view class="parcel-body p-hero-overlap">
+      <view class="hall-takebar">
+        <ParcelTakeBar active="hall" :active-count="displayActiveCount" />
+      </view>
       <view v-if="failed && !hasList" class="parcel-card parcel-empty" @tap="refresh()"><view class="parcel-empty__badge">!</view><text class="parcel-empty__title">大厅暂时无法加载</text><text class="parcel-sub">请检查网络后点击重试</text></view>
       <view v-else-if="loading" class="parcel-card parcel-empty"><text class="parcel-sub">正在加载订单…</text></view>
       <template v-else-if="entry">
@@ -473,8 +482,8 @@ async function accept(order: ParcelOrder) {
         </view>
         <view v-else-if="!rows.length" class="parcel-card parcel-empty">
           <view class="parcel-empty__badge">单</view>
-          <text class="parcel-empty__title">{{ statusTab === "accepted" ? "暂无近期已接订单" : "暂时没有可接的订单" }}</text>
-          <text class="parcel-sub">点击下方「发布跑腿」即可发布新单</text>
+          <text class="parcel-empty__title">{{ statusTab === "accepted" ? "暂无近期已接订单" : "暂时没有新订单" }}</text>
+          <text class="parcel-sub">新订单发布后会实时展示在这里，可随时刷新查看</text>
           <view class="hall-empty-ops">
             <button class="parcel-secondary" :disabled="more" @tap="list()">刷新</button>
           </view>
@@ -485,7 +494,7 @@ async function accept(order: ParcelOrder) {
     </view>
 
     <button v-if="updatesAvailable" class="hall-updates" @tap="seeUpdates">↑ 有新订单更新，回顶部查看</button>
-    <ParcelDock v-if="entry" active="hall" :can-publish="entry.enabled && entry.open" />
+    <ParcelDock v-if="entry" active="take" :badge="displayActiveCount" :can-publish="entry.enabled && entry.open" />
 
     <view v-if="pending && entry" class="p-mask" @tap="!busy && (pending = undefined)" />
     <view v-if="pending && entry" id="parcel-pending" class="pending-sheet">
@@ -581,6 +590,7 @@ async function accept(order: ParcelOrder) {
 .hall-active-banner__route { font-size: 27rpx; font-weight: 800; color: $p-deep; }
 .hall-active-banner__sub { font-size: 21rpx; color: $p-sub; }
 .hall-active-banner__go { flex: none; padding: 12rpx 22rpx; border-radius: 999rpx; background: #ea580c; color: #fff; font-size: 24rpx; font-weight: 800; }
+.hall-takebar { margin-bottom: 18rpx; }
 .hall-updates::after, .pending-sheet__cancel::after { border: none; }
 .hall-notice { padding: 18rpx 24rpx; margin-bottom: 18rpx; border-radius: 18rpx; background: #fff6e8; border: 1px solid #f7dec0; color: #9a4f0a; font-size: 25rpx; font-weight: 600; }
 .hall-empty-ops { display: flex; gap: 16rpx; margin-top: 12rpx; }

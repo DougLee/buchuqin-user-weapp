@@ -127,6 +127,7 @@ export interface ParcelOrder {
   actions: OrderAction[];
   canAccept?: boolean;
   requirement?: string;
+  remark?: string;
   payBy?: string;
   cancelBy?: string | null;
   interventionAt?: string | null;

@@ -71,6 +71,10 @@ function onVerifyInput(e: unknown) {
         <text v-if="showDifferentPickup" class="step-task__meta"
           >取件预留：{{ order.pickupName }} {{ order.pickupPhone }}</text
         >
+        <view v-if="order.remark" class="step-task__remark">
+          <text class="step-task__remark-tag">备注</text>
+          <text class="step-task__remark-text">{{ order.remark }}</text>
+        </view>
         <view v-if="topScreenshotProofButtons.length" class="step-task__shots">
           <button
             v-for="sBtn in topScreenshotProofButtons"
@@ -132,6 +136,10 @@ function onVerifyInput(e: unknown) {
           >
             拨打电话
           </button>
+        </view>
+        <view v-if="order.remark" class="step-task__remark">
+          <text class="step-task__remark-tag">备注</text>
+          <text class="step-task__remark-text">{{ order.remark }}</text>
         </view>
       </view>
       <ParcelCamera
@@ -233,4 +241,7 @@ function onVerifyInput(e: unknown) {
 .step-task__foot-tip { font-size: 22rpx; color: $p-sub; line-height: 1.45; }
 .step-task__shots { display: flex; flex-wrap: wrap; gap: 10rpx; margin-top: 10rpx; }
 .step-task__shots .step-task__mini-btn { margin-top: 0; }
+.step-task__remark { margin-top: 14rpx; padding: 12rpx 16rpx; border-radius: 14rpx; background: #fff7ed; border: 1px solid #fed7aa; display: flex; align-items: flex-start; gap: 10rpx; }
+.step-task__remark-tag { flex: none; padding: 2rpx 10rpx; border-radius: 8rpx; background: #f97316; color: #fff; font-size: 20rpx; font-weight: 800; line-height: 1.4; }
+.step-task__remark-text { flex: 1; font-size: 24rpx; color: #9a3412; font-weight: 600; line-height: 1.45; word-break: break-all; }
 </style>

@@ -8,6 +8,7 @@ import {
 } from "../../api/parcel";
 import { money, modeLabels, sizeLabels, useRefresh, timeText, detail } from "./ui";
 import ParcelDock from "./ParcelDock.vue";
+import ParcelTakeBar from "./ParcelTakeBar.vue";
 type View = "orders" | "bills";
 const view = ref<View>("orders");
 const orders = ref<ParcelEarning[]>([]);
@@ -64,9 +65,6 @@ async function next() {
   }
 }
 
-function openOrders(role: "runner" | "buyer") {
-  uni.redirectTo({ url: `/pages/parcel/orders?role=${role}` });
-}
 const orderStates: Record<string, string> = {
   estimated: "预计收益",
   pending: "待结算",
@@ -82,10 +80,8 @@ function billState(b: ParcelEarningBill) {
 </script>
 <template>
   <view class="page parcel-page parcel-page--dock">
-    <view class="p-segment">
-      <button class="p-segment__item" @tap="openOrders('runner')">我的接单</button>
-      <button class="p-segment__item" @tap="openOrders('buyer')">我发布的</button>
-      <button class="p-segment__item active">我的收益</button>
+    <view class="earn-takebar">
+      <ParcelTakeBar active="earnings" />
     </view>
 
     <view class="earn-hero">
@@ -183,11 +179,14 @@ function billState(b: ParcelEarningBill) {
         {{ more ? "加载中…" : "加载更多" }}
       </button>
     </template>
-    <ParcelDock active="mine" />
+    <ParcelDock active="take" />
   </view>
 </template>
 <style scoped lang="scss">
 @import "./parcel.scss";
+.earn-takebar {
+  margin-bottom: 18rpx;
+}
 .earn-hero {
   margin-bottom: 22rpx;
   padding: 28rpx 28rpx 22rpx;

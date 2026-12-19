@@ -21,7 +21,7 @@ const quote = ref<ParcelQuote>();
 const form = reactive({
   stationId: "", buildingId: "", size: "" as ParcelSize | "", mode: "" as ParcelMode | "",
   couponId: "", pickupCode: "", pickupName: "", pickupPhone: "", contactName: "", contactPhone: "",
-  floor: "", room: "", authorized: false, urgent: false,
+  floor: "", room: "", authorized: false, urgent: false, remark: "",
 });
 const busy = ref(false);
 const pkg0Shot = ref("");
@@ -526,7 +526,7 @@ async function mark(problem: FormProblem) {
 }
 
 const toggleDetail = () => { if (quote.value) detailOpen.value = !detailOpen.value; };
-const go = (id: string) => uni.redirectTo({ url: `/pages/parcel/detail?id=${encodeURIComponent(id)}&justCreated=1` });
+const go = (id: string) => uni.redirectTo({ url: `/pages/parcel/send?justCreated=${encodeURIComponent(id)}` });
 
 async function submit() {
   if (busy.value || quoting.value) return;
@@ -597,6 +597,7 @@ async function submit() {
           requestId,
           quotedFee: quote.value.fee,
           ...(quote.value.urgentFee != null ? { quotedUrgentFee: quote.value.urgentFee } : {}),
+          ...(form.remark.trim() ? { remark: form.remark.trim() } : {}),
           ...(screenshotId ? { pickupScreenshot: screenshotId } : {}),
           ...(shotIds.length ? { pickupScreenshots: shotIds } : {}),
         });
@@ -738,6 +739,22 @@ async function submit() {
         </text>
       </view>
 
+      <!-- 模块 5.5：订单备注（选填，放在是否加急下方） -->
+      <view class="parcel-card remark-card">
+        <view class="remark-card__head">
+          <text class="remark-card__title">备注</text>
+          <text class="remark-card__opt">选填 · {{ form.remark.length }}/120</text>
+        </view>
+        <textarea
+          v-model="form.remark"
+          class="remark-card__input"
+          :disabled="immutable"
+          maxlength="120"
+          auto-height
+          placeholder="选填，如：易碎品轻拿轻放、放门口鞋柜、大纸箱等"
+        />
+      </view>
+
       <!-- 模块 6：跑腿优惠券 -->
       <view v-if="building" class="parcel-card">
         <view class="parcel-row coupon-card__row">
@@ -874,6 +891,12 @@ async function submit() {
 .urgent-row__fee { font-size: 28rpx; font-weight: 700; color: $p-sub; font-variant-numeric: tabular-nums; }
 .urgent-row__fee.active { color: $p-money; font-weight: 800; }
 .urgent-card__sub { display: block; margin-top: 10rpx; font-size: 22rpx; color: $p-sub; line-height: 1.45; }
+
+.remark-card { padding: 24rpx 26rpx; }
+.remark-card__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14rpx; }
+.remark-card__title { font-size: 30rpx; font-weight: 800; color: $p-deep; }
+.remark-card__opt { font-size: 22rpx; color: $p-sub; font-weight: 600; font-variant-numeric: tabular-nums; }
+.remark-card__input { width: 100%; min-height: 84rpx; padding: 16rpx 18rpx; border-radius: 16rpx; background: #f5f8f6; border: 1px solid #e2ebe5; font-size: 26rpx; color: $p-ink; line-height: 1.5; box-sizing: border-box; }
 
 .coupon-card__row { border-bottom: none; padding: 6rpx 0; }
 .shot-warn { display: block; margin-top: 10rpx; padding: 12rpx 16rpx; border-radius: 14rpx; background: #fff7ed; color: #b54708; font-size: 22rpx; line-height: 1.45; }

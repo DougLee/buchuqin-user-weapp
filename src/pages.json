@@ -37,11 +37,12 @@
   // components/TabBar.vue（4 个 tab 页各挂一份），原生条 App 启动即 hideTabBar。
   "subPackages": [
     { "root": "pages/parcel", "pages": [
-      { "path": "hall", "style": { "navigationBarTitleText": "抢单大厅", "navigationBarBackgroundColor": "#e7f6ec", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5", "enablePullDownRefresh": true } },
+      { "path": "send", "style": { "navigationBarTitleText": "校园跑腿", "navigationBarBackgroundColor": "#eaf2ff", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7fb", "enablePullDownRefresh": true } },
+      { "path": "hall", "style": { "navigationBarTitleText": "跑腿接单", "navigationBarBackgroundColor": "#e7f6ec", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5", "enablePullDownRefresh": true } },
       { "path": "create", "style": { "navigationBarTitleText": "发布跑腿", "navigationBarBackgroundColor": "#f4f7f5", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } },
-      { "path": "orders", "style": { "navigationBarTitleText": "我的接单", "navigationBarBackgroundColor": "#f4f7f5", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } },
+      { "path": "orders", "style": { "navigationBarTitleText": "跑腿接单", "navigationBarBackgroundColor": "#f4f7f5", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } },
       { "path": "detail", "style": { "navigationBarTitleText": "跑腿订单详情", "navigationBarBackgroundColor": "#e7f6ec", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } },
-      { "path": "earnings", "style": { "navigationBarTitleText": "我的跑腿收益", "navigationBarBackgroundColor": "#f4f7f5", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } }
+      { "path": "earnings", "style": { "navigationBarTitleText": "跑腿接单", "navigationBarBackgroundColor": "#f4f7f5", "navigationBarTextStyle": "black", "backgroundColor": "#f4f7f5" } }
     ] },
     { "root": "pages/night", "pages": [
       { "path": "store", "style": { "navigationBarTitleText": "夜宵店" } },

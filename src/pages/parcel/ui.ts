@@ -20,6 +20,8 @@ export const statuses: Record<ParcelStatus, string> = {
   completed: "已完成",
   closed: "已关闭",
 };
+export const PARCEL_HALL_BANNER_IMAGE =
+  "https://buchuqin-1462767498.cos.ap-guangzhou.myqcloud.com/app/banner/parcel-hall-banner.webp";
 export const PARCEL_SHARE_IMAGES = [
   "https://buchuqin-1462767498.cos.ap-guangzhou.myqcloud.com/app/share/parcel-share-1.webp",
   "https://buchuqin-1462767498.cos.ap-guangzhou.myqcloud.com/app/share/parcel-share-2.webp",

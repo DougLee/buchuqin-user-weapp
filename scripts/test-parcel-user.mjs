@@ -78,6 +78,7 @@ function page(name, exposed, api, extra = {}, globals = {}) {
       }),
     },
     "./ParcelDock.vue": {},
+    "./ParcelTakeBar.vue": {},
     ...extra,
   };
   vm.runInNewContext(js, {

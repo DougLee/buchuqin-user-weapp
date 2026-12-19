@@ -27,6 +27,7 @@ import { useCartStore } from "../../stores/cart";
 import { useNightCartStore } from "../../stores/nightCart";
 import { useCampusStore } from "../../stores/campus";
 import { parcelApi } from "../../api/parcel";
+import { PARCEL_HALL_BANNER_IMAGE } from "../parcel/ui";
 import { useBusinessStore } from "../../stores/business";
 import { useSessionStore } from "../../stores/session";
 import { resolveNightBuildingId } from "../../utils/businessContext";
@@ -311,8 +312,35 @@ const parcelEntryEnabled = ref(false);
 const parcelWaitingCount = ref(0);
 const parcelMaxReward = ref(0);
 function openParcelHall() {
-  uni.navigateTo({ url: "/pages/parcel/hall" });
+  uni.navigateTo({ url: "/pages/parcel/send" });
 }
+const displayBanners = computed(() => {
+  const list = banners.value || [];
+  if (businessStore.channel !== "day" || !parcelEntryEnabled.value) return list;
+  const hasHall = list.some(
+    (b) => b.linkType === "page" && /pages\/parcel\/hall/.test(b.linkUrl || ""),
+  );
+  if (hasHall) return list;
+  return [
+    ...list,
+    {
+      id: "__parcel-hall-banner__",
+      title: "校园跑腿 · 抢单大厅",
+      subtitle: "回寝室顺手带一件，最快 5 分钟赚一单",
+      badge: "顺路赚零花",
+      color: "green",
+      image: PARCEL_HALL_BANNER_IMAGE,
+      detailImage: "",
+      content: "",
+      linkType: "page" as const,
+      linkUrl: "/pages/parcel/hall",
+      businessType: "day" as const,
+      placement: "home" as const,
+      sort: 9999,
+      status: "active",
+    },
+  ];
+});
 let parcelEntryRequest = 0;
 watch(
   () => `${session.user?.id || ""}:${session.user?.campusId || ""}`,
@@ -599,7 +627,7 @@ function search() {
         @confirm="search"
       /><text class="search__button" @tap="search">搜索</text></view
     >
-    <HomeBannerSwiper :banners="banners" :loading="loading" />
+    <HomeBannerSwiper :banners="displayBanners" :loading="loading" />
     <HomeEntryBlocks
       :loading="loading"
       :wheel-active="wheelActive"

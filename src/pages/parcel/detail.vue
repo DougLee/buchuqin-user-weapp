@@ -12,7 +12,7 @@ import ParcelPackagesCard from "./ParcelPackagesCard.vue";
 import ParcelRunnerTaskCard from "./ParcelRunnerTaskCard.vue";
 import PhotoLightbox from "./PhotoLightbox.vue";
 import ServiceSheet from "../../components/ServiceSheet.vue";
-import { ask, modeLabels, money, payWechat, pickParcelShareImage, remaining, sizeLabels, statuses, timeText, toast, visit } from "./ui";
+import { ask, money, payWechat, pickParcelShareImage, remaining, sizeLabels, statuses, timeText, toast, visit } from "./ui";
 
 const session = useSessionStore();
 const order = ref<ParcelOrder>();
@@ -568,6 +568,7 @@ const eventNames: Record<string, string> = {
   "pickup-timeout-release": "取件超时已自动退回大厅",
   "buyer-timeout-release": "超时未取件，下单人已强制退回大厅",
   "auto-assign": "大厅等待超时，已由校区专职跑腿员接单",
+  "admin-assign": "管理员已指派专职跑腿员",
   report: "问题已提交运营", refund: "运营已核定退款", "admin-confirm": "校区运营已核实收货", "auto-confirm": "满24小时自动确认收货",
 };
 
@@ -629,7 +630,13 @@ async function verify() {
             <text v-else-if="order.status === 'delivered'" class="p-hero__sub">请在实际收到包裹后确认收货（满 24 小时无异议将自动确认）</text>
             <text v-else class="p-hero__sub">提交时间 {{ timeText(order.createdAt) }}</text>
           </view>
-          <view class="p-hero__pill"><text>{{ modeLabels[order.mode] }}</text></view>
+          <view
+            class="detail-mode-square"
+            :class="order.mode === 'room' ? 'detail-mode-square--room' : 'detail-mode-square--downstairs'"
+          >
+            <text class="detail-mode-square__top">送到</text>
+            <text class="detail-mode-square__bottom">{{ order.mode === "room" ? "寝室" : "楼下" }}</text>
+          </view>
         </view>
         <view v-if="(order.status === 'waiting' && order.acceptBy) || (order.status === 'pending_payment' && order.payBy)" class="detail-timer-bar">
           <view class="detail-timer">
@@ -748,6 +755,10 @@ async function verify() {
             </view>
           </view>
           <view class="parcel-row"><text class="p-label">包裹规格</text><text class="p-val">{{ packageSummaryText }}</text></view>
+          <view v-if="order.remark" class="parcel-row detail-remark-row">
+            <text class="p-label">订单备注</text>
+            <text class="p-val detail-remark-val">{{ order.remark }}</text>
+          </view>
           <template v-if="order.packageSpecs && order.packageSpecs.length > 1">
             <view class="parcel-row">
               <text class="p-label">逐件费用</text>
@@ -878,6 +889,41 @@ async function verify() {
 <style scoped lang="scss">
 @import "./parcel.scss";
 .detail-hero { padding-bottom: 56rpx; }
+.detail-mode-square {
+  flex: none;
+  width: 108rpx;
+  height: 108rpx;
+  border-radius: 22rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2rpx;
+  color: #ffffff;
+  box-shadow: 0 10rpx 24rpx rgba(15, 23, 42, 0.16);
+}
+.detail-mode-square--room {
+  background: linear-gradient(145deg, #f97316 0%, #ea580c 100%);
+  box-shadow: 0 10rpx 24rpx rgba(234, 88, 12, 0.3);
+}
+.detail-mode-square--downstairs {
+  background: linear-gradient(145deg, #2563eb 0%, #1d4ed8 100%);
+  box-shadow: 0 10rpx 24rpx rgba(37, 99, 235, 0.28);
+}
+.detail-mode-square__top {
+  font-size: 24rpx;
+  font-weight: 700;
+  line-height: 1.15;
+  opacity: 0.92;
+}
+.detail-mode-square__bottom {
+  font-size: 32rpx;
+  font-weight: 900;
+  line-height: 1.15;
+  letter-spacing: 2rpx;
+}
+.detail-remark-row { align-items: flex-start; }
+.detail-remark-val { color: #b45309; font-weight: 700; word-break: break-all; }
 .detail-timer-bar { margin-top: 24rpx; padding: 20rpx 24rpx; border-radius: 22rpx; background: #fff; border: 1px solid $p-border-strong; display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
 .detail-timer { display: flex; align-items: baseline; gap: 12rpx; }
 .detail-timer__num { font-size: 38rpx; font-weight: 800; color: $p-money; font-variant-numeric: tabular-nums; }
