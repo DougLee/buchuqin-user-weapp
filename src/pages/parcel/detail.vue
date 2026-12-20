@@ -726,8 +726,17 @@ async function agreeAndPaySurcharge() {
         return;
       }
     }
-    await reload(true);
-    toast("差额已支付，跑腿员将马上取件配送");
+    // 微信支付完成后主动触发后端查单同步，最多短暂重试 3 次确保页面状态立刻切到已支付
+    for (const delay of [300, 1000, 1500]) {
+      await new Promise((r) => setTimeout(r, delay));
+      await reload(true);
+      if (order.value?.surcharge?.status !== "pending") break;
+    }
+    if (order.value?.surcharge?.status === "paid") {
+      toast("差额已支付，跑腿员将马上取件配送");
+    } else {
+      toast("支付结果确认中，请稍候刷新查看");
+    }
   });
 }
 
@@ -865,7 +874,11 @@ async function rejectSurcharge() {
             跑腿员核实货物规格不符，需补付差额 ¥{{ money(order.surcharge.amount) }}
           </text>
           <text class="action-alert__sub">
-            原选：{{ sizeLabels[order.surcharge.oldSize] }} → 实际核实：{{ sizeLabels[order.surcharge.newSize] }}{{ order.surcharge.reason ? `（说明：${order.surcharge.reason}）` : "" }}。同意并支付差额后，跑腿员将立刻取件配送。
+            {{
+              order.surcharge.oldSize === order.surcharge.newSize
+                ? `原选：${sizeLabels[order.surcharge.oldSize]}（超重/超大加价）`
+                : `原选：${sizeLabels[order.surcharge.oldSize]} → 实际核实：${sizeLabels[order.surcharge.newSize]}`
+            }}{{ order.surcharge.reason ? `（说明：${order.surcharge.reason}）` : "" }}。同意并支付差额后，跑腿员将立刻取件配送。
           </text>
           <view class="action-alert__ops">
             <button class="action-alert__primary" :disabled="busy" @tap="agreeAndPaySurcharge">

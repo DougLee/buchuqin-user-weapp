@@ -91,6 +91,7 @@ const ctaInfo = computed(() => {
       <view v-if="ctaInfo" class="row-cta" :class="`row-cta--${ctaInfo.tone}`">
         {{ ctaInfo.text }}
       </view>
+      <text v-else class="row-detail-link">订单详情 ›</text>
     </view>
   </view>
 </template>
@@ -191,5 +192,12 @@ const ctaInfo = computed(() => {
   background: #fff7ed;
   color: #c2410c;
   border: 1px solid #fed7aa;
+}
+.row-detail-link {
+  margin-top: 16rpx;
+  font-size: 23rpx;
+  font-weight: 700;
+  color: #64748b;
+  letter-spacing: 0.5rpx;
 }
 </style>

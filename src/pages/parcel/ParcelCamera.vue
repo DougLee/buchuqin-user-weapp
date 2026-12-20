@@ -73,6 +73,7 @@ const pickupSlots = computed<SlotSpec[]>(() =>
 const slotLocals = reactive<Record<string, string>>({});
 const slotRemotes = reactive<Record<string, string>>({});
 const slotUploadFailed = ref(false);
+const slotErrorMsg = ref("");
 const uploadProgress = reactive({ done: 0, total: 0 });
 
 const local = ref("");
@@ -106,6 +107,7 @@ function resetAll() {
   remote.value = "";
   uploadFailed.value = false;
   slotUploadFailed.value = false;
+  slotErrorMsg.value = "";
   for (const k of Object.keys(slotLocals)) delete slotLocals[k];
   for (const k of Object.keys(slotRemotes)) delete slotRemotes[k];
 }
@@ -137,37 +139,33 @@ async function submitPickupPhotos() {
   if (!allPickupReady.value || busy.value || props.disabled || capturedFor !== identity()) return;
   busy.value = true;
   slotUploadFailed.value = false;
+  slotErrorMsg.value = "";
   const slots = pickupSlots.value;
   uploadProgress.done = slots.filter((s) => !!slotRemotes[s.key]).length;
   uploadProgress.total = slots.length;
   try {
-    const result: PickupPhotoItem[] = new Array(slots.length);
-    let cursor = 0;
-    const worker = async () => {
-      while (cursor < slots.length) {
-        const i = cursor++;
-        const slot = slots[i]!;
-        const localPath = slotLocals[slot.key];
-        if (!localPath) throw new Error(`请先拍摄${slot.title}`);
-        let uploadedId = slotRemotes[slot.key];
-        if (!uploadedId) {
-          uploadedId = await uploadParcelPhoto(props.orderId, localPath, "pickup");
-          slotRemotes[slot.key] = uploadedId;
-          uploadProgress.done++;
-        }
-        result[i] = {
-          kind: slot.kind,
-          photoId: uploadedId,
-          packageIndex: slot.packageIndex,
-        };
+    const result: PickupPhotoItem[] = [];
+    // 顺序逐张上传（前端已先压缩到 ~250KB），避免移动弱网并发拥塞导致失败
+    for (const slot of slots) {
+      const localPath = slotLocals[slot.key];
+      if (!localPath) throw new Error(`请先拍摄${slot.title}`);
+      let uploadedId = slotRemotes[slot.key];
+      if (!uploadedId) {
+        uploadedId = await uploadParcelPhoto(props.orderId, localPath, "pickup");
+        slotRemotes[slot.key] = uploadedId;
+        uploadProgress.done++;
       }
-    };
-    const concurrency = Math.min(3, slots.length);
-    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+      result.push({
+        kind: slot.kind,
+        photoId: uploadedId,
+        packageIndex: slot.packageIndex,
+      });
+    }
     if (capturedFor === identity()) emit("readyMulti", result);
-  } catch {
+  } catch (e) {
     slotUploadFailed.value = true;
-    toast("部分照片未上传成功，原照片已保留，请重试");
+    slotErrorMsg.value = (e as Error)?.message || "部分照片未上传成功，网络恢复后可点击下方重试。";
+    toast(slotErrorMsg.value);
   } finally {
     busy.value = false;
   }
@@ -279,7 +277,7 @@ async function usePhoto() {
         </view>
       </view>
 
-      <text v-if="slotUploadFailed" class="parcel-note">部分照片未上传成功，网络恢复后可点击下方重试。</text>
+      <text v-if="slotUploadFailed" class="parcel-note">{{ slotErrorMsg || "部分照片未上传成功，网络恢复后可点击下方重试。" }}</text>
       <button
         class="primary-btn cam-cta"
         style="margin-top: 18rpx"

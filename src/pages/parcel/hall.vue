@@ -45,6 +45,12 @@ const qualified = computed(() => entry.value?.verified && entry.value.agreed);
 const allStations = computed(() => [{ id: "", name: "取件地点" }, ...(entry.value?.service.stations || [])]);
 const allBuildings = computed(() => [{ id: "", name: "所有楼栋" }, ...(entry.value?.service.buildings || [])]);
 const allModes = [{ id: "", name: "配送方式" }, { id: "downstairs", name: "送到楼下" }, { id: "room", name: "送到寝室" }];
+const allStatusTabs = computed(() => [
+  { id: "all" as const, name: "全部订单" },
+  { id: "waiting" as const, name: waitingCount.value > 0 ? `待接单(${waitingCount.value})` : "待接单" },
+  { id: "accepted" as const, name: acceptedCount.value > 0 ? `已接单(${acceptedCount.value})` : "已接单" },
+]);
+const statusTabIndex = computed(() => Math.max(0, allStatusTabs.value.findIndex((o) => o.id === statusTab.value)));
 const hasFilter = computed(() => !!(station.value || building.value || mode.value));
 const stationIndex = computed(() => allStations.value.findIndex((o) => o.id === station.value));
 const buildingIndex = computed(() => allBuildings.value.findIndex((o) => o.id === building.value));
@@ -383,21 +389,14 @@ async function accept(order: ParcelOrder) {
       <view v-if="failed && !hasList" class="parcel-card parcel-empty" @tap="refresh()"><view class="parcel-empty__badge">!</view><text class="parcel-empty__title">大厅暂时无法加载</text><text class="parcel-sub">请检查网络后点击重试</text></view>
       <view v-else-if="loading" class="parcel-card parcel-empty"><text class="parcel-sub">正在加载订单…</text></view>
       <template v-else-if="entry">
-        <view class="hall-status-tabs">
-          <view class="hall-status-tab" :class="{ active: statusTab === 'all' }" @tap="changeTab('all')">
-            <text>全部订单</text>
-          </view>
-          <view class="hall-status-tab" :class="{ active: statusTab === 'waiting' }" @tap="changeTab('waiting')">
-            <text>待接单</text>
-            <text v-if="waitingCount > 0" class="hall-status-tab__num">{{ waitingCount }}</text>
-          </view>
-          <view class="hall-status-tab" :class="{ active: statusTab === 'accepted' }" @tap="changeTab('accepted')">
-            <text>已接单</text>
-            <text v-if="acceptedCount > 0" class="hall-status-tab__num hall-status-tab__num--muted">{{ acceptedCount }}</text>
-          </view>
-        </view>
-
+        <!-- 精简为单排 4 项筛选（配合顶部三段切换，整体仅 2 排） -->
         <view class="hall-filter-bar">
+          <picker class="hall-filter-item" :range="allStatusTabs" :value="statusTabIndex" range-key="name" @change="changeTab(allStatusTabs[Number($event.detail.value)]!.id)">
+            <view class="hall-filter-pill" :class="{ active: statusTab !== 'all' }">
+              <text class="hall-filter-text">{{ allStatusTabs[statusTabIndex]?.name || "全部订单" }}</text>
+              <text class="hall-filter-caret">▾</text>
+            </view>
+          </picker>
           <picker class="hall-filter-item" :range="allStations" :value="stationIndex" range-key="name" @change="changeFilter('station', allStations[Number($event.detail.value)]!.id)">
             <view class="hall-filter-pill" :class="{ active: !!station }"><text class="hall-filter-text">{{ selected(allStations, station) }}</text><text class="hall-filter-caret">▾</text></view>
           </picker>
@@ -569,9 +568,9 @@ async function accept(order: ParcelOrder) {
 .p-ticket__urgent-tip { font-size: 19rpx; font-weight: 700; color: #d9461e; margin-top: 2rpx; }
 .p-tag--urgent { background: #fff0eb; color: #d9461e; border: 1px solid #f9c8b8; font-weight: 800; }
 .p-tag--taken { background: #eef2f0; color: #6c7c73; }
-.hall-filter-bar { display: flex; gap: 12rpx; padding: 14rpx; border-radius: 24rpx; background: #fff; border: 1px solid $p-border; box-shadow: 0 10rpx 26rpx rgba(16, 42, 27, 0.06); margin-bottom: 22rpx; }
-.hall-filter-item { flex: 1; min-width: 0; }
-.hall-filter-pill { display: flex; align-items: center; justify-content: space-between; gap: 6rpx; padding: 14rpx 16rpx; border-radius: 16rpx; background: #f3f7f4; border: 1px solid transparent; font-size: 24rpx; font-weight: 600; color: $p-ink; }
+.hall-filter-bar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8rpx; padding: 10rpx; border-radius: 22rpx; background: #fff; border: 1px solid $p-border; box-shadow: 0 10rpx 26rpx rgba(16, 42, 27, 0.06); margin-bottom: 18rpx; }
+.hall-filter-item { min-width: 0; }
+.hall-filter-pill { display: flex; align-items: center; justify-content: center; gap: 4rpx; height: 64rpx; padding: 0 10rpx; border-radius: 14rpx; background: #f3f7f4; border: 1px solid transparent; font-size: 22rpx; font-weight: 700; color: $p-ink; box-sizing: border-box; }
 .hall-filter-pill.active { background: #eaf7ef; border-color: #b7e3c6; color: $p-brand; }
 .hall-filter-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hall-filter-caret { flex: none; font-size: 20rpx; opacity: 0.65; }

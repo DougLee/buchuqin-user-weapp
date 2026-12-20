@@ -60,10 +60,10 @@ function onVerifyInput(e: unknown) {
           >共 {{ order.packages?.length }} 件包裹，请按下方逐件核对取件码并拍照</text
         >
         <view class="step-task__contact">
-          <text class="step-task__meta"
-            >收货人：{{ maskPersonName(order.contactName) }}
-            {{ order.contactPhone || "" }}</text
-          >
+          <view class="step-task__contact-info">
+            <text class="step-task__contact-name">收货人：{{ maskPersonName(order.contactName) }}</text>
+            <text v-if="order.contactPhone" class="step-task__contact-phone">{{ order.contactPhone }}</text>
+          </view>
           <button
             v-if="order.contactPhone"
             class="step-task__call"
@@ -108,7 +108,11 @@ function onVerifyInput(e: unknown) {
           已发起规格加价 ¥{{ money(order.surcharge.amount) }}，等待消费者同意并支付
         </text>
         <text class="surcharge-wait__sub">
-          原{{ sizeLabels[order.surcharge.oldSize] }} → 申请调整为{{ sizeLabels[order.surcharge.newSize] }}{{ order.surcharge.reason ? `（${order.surcharge.reason}）` : "" }}；消费者支付差额后即可拍照取件进入配送。
+          {{
+            order.surcharge.oldSize === order.surcharge.newSize
+              ? `原${sizeLabels[order.surcharge.oldSize]}（超重/超大加价）`
+              : `原${sizeLabels[order.surcharge.oldSize]} → 申请调整为${sizeLabels[order.surcharge.newSize]}`
+          }}{{ order.surcharge.reason ? `（${order.surcharge.reason}）` : "" }}；消费者支付差额后即可拍照取件进入配送。
         </text>
         <button
           v-if="canCancelSurcharge"
@@ -164,10 +168,10 @@ function onVerifyInput(e: unknown) {
         }}</text>
         <text class="step-task__place">{{ dropAddress }}</text>
         <view class="step-task__contact">
-          <text class="step-task__meta"
-            >收货人：{{ maskPersonName(order.contactName) }}
-            {{ order.contactPhone || "" }}</text
-          >
+          <view class="step-task__contact-info">
+            <text class="step-task__contact-name">收货人：{{ maskPersonName(order.contactName) }}</text>
+            <text v-if="order.contactPhone" class="step-task__contact-phone">{{ order.contactPhone }}</text>
+          </view>
           <button
             v-if="order.contactPhone"
             class="step-task__call"
@@ -227,10 +231,10 @@ function onVerifyInput(e: unknown) {
           class="step-task__contact"
           style="margin-top: 0; padding-top: 0; border-top: none"
         >
-          <text class="step-task__meta"
-            >收货人：{{ order.contactName || "同学" }}
-            {{ order.contactPhone || "" }}</text
-          >
+          <view class="step-task__contact-info">
+            <text class="step-task__contact-name">收货人：{{ maskPersonName(order.contactName) }}</text>
+            <text v-if="order.contactPhone" class="step-task__contact-phone">{{ order.contactPhone }}</text>
+          </view>
           <button
             v-if="order.contactPhone"
             class="step-task__call"
@@ -268,10 +272,13 @@ function onVerifyInput(e: unknown) {
 .step-task__box { margin-top: 18rpx; padding: 20rpx 22rpx; border-radius: 20rpx; background: #fff; border: 1px solid $p-border; }
 .step-task__sub { display: block; font-size: 21rpx; font-weight: 700; color: $p-sub; }
 .step-task__place { display: block; margin-top: 6rpx; font-size: 32rpx; font-weight: 800; color: $p-ink; line-height: 1.35; }
-.step-task__contact { margin-top: 16rpx; padding-top: 14rpx; border-top: 1px dashed #e2ece6; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.step-task__contact { margin-top: 16rpx; padding-top: 14rpx; border-top: 1px dashed #e2ece6; display: flex; align-items: center; justify-content: space-between; gap: 14rpx; }
+.step-task__contact-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6rpx; }
+.step-task__contact-name { font-size: 32rpx; font-weight: 800; color: $p-deep; line-height: 1.3; }
+.step-task__contact-phone { font-size: 30rpx; font-weight: 800; color: #166534; font-variant-numeric: tabular-nums; letter-spacing: 0.5rpx; line-height: 1.25; }
 .step-task__meta { display: block; margin-top: 10rpx; font-size: 24rpx; color: $p-sub; }
 .step-task__contact .step-task__meta { margin-top: 0; flex: 1; min-width: 0; }
-.step-task__call { flex: none; margin: 0; padding: 0 22rpx; height: 58rpx; line-height: 58rpx; border-radius: 999rpx; background: #e7f8ee; color: $p-brand; font-size: 24rpx; font-weight: 700; border: 1px solid #bce4c9; }
+.step-task__call { flex: none; margin: 0; padding: 0 26rpx; height: 66rpx; line-height: 66rpx; border-radius: 999rpx; background: #e7f8ee; color: $p-brand; font-size: 26rpx; font-weight: 800; border: 1px solid #bce4c9; }
 .step-task__call::after, .step-task__mini-btn::after { border: none; }
 .step-task__mini-btn { margin: 14rpx 0 0; padding: 0 22rpx; height: 58rpx; line-height: 58rpx; border-radius: 999rpx; background: #f3f7f4; color: $p-deep; font-size: 23rpx; font-weight: 700; border: 1px solid $p-border; display: inline-flex; align-items: center; justify-content: center; }
 .step-verify-box { margin-top: 20rpx; display: flex; flex-direction: column; gap: 16rpx; }

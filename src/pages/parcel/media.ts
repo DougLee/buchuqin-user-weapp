@@ -37,42 +37,83 @@ export function choosePhotos(maxCount = 9): Promise<string[]> {
     }),
   );
 }
-export function uploadParcelPhoto(
+function compressPhoto(path: string): Promise<string> {
+  return new Promise((resolve) => {
+    if (typeof uni.compressImage !== "function") {
+      resolve(path);
+      return;
+    }
+    uni.compressImage({
+      src: path,
+      quality: 75,
+      compressedWidth: 1600,
+      success: (r) => resolve(r?.tempFilePath || path),
+      fail: () => resolve(path),
+    });
+  });
+}
+
+function uploadOnce(
+  url: string,
+  filePath: string,
+  stage: string,
+  owner: string,
+): Promise<{ id?: string; retryable?: boolean; message?: string }> {
+  return new Promise((resolve) =>
+    uni.uploadFile({
+      url,
+      filePath,
+      name: "file",
+      timeout: 45000,
+      formData: { stage },
+      header: { Authorization: "Bearer " + owner },
+      success: (r) => {
+        if (owner !== token()) {
+          resolve({ message: "账号已切换", retryable: false });
+          return;
+        }
+        try {
+          const b = JSON.parse(r.data) as ApiResult<{ id: string }>;
+          if (r.statusCode >= 200 && r.statusCode < 300 && b.code === 0 && b.data?.id) {
+            resolve({ id: b.data.id });
+            return;
+          }
+          resolve({
+            message: b?.message || (r.statusCode === 413 ? "照片体积过大，请重拍" : `上传失败(${r.statusCode})`),
+            retryable: r.statusCode >= 500 || r.statusCode === 429 || r.statusCode === 408,
+          });
+        } catch {
+          resolve({
+            message: r.statusCode === 413 ? "照片体积过大，请重拍" : `照片上传异常(${r.statusCode})`,
+            retryable: r.statusCode >= 500,
+          });
+        }
+      },
+      fail: () => resolve({ message: "网络波动导致上传失败，请重试", retryable: true }),
+    }),
+  );
+}
+
+export async function uploadParcelPhoto(
   order: string | null,
   path: string,
   stage: string,
 ): Promise<string> {
   const owner = token();
-  if (!owner) return Promise.reject(new Error("请重新登录"));
-  return new Promise((resolve, reject) =>
-    uni.uploadFile({
-      url: order ? photoPath(order) : BASE_URL + "/parcel/photos",
-      filePath: path,
-      name: "file",
-      formData: { stage },
-      header: { Authorization: "Bearer " + owner },
-      success: (r) => {
-        if (owner !== token()) {
-          reject(new Error("账号已切换"));
-          return;
-        }
-        try {
-          const b = JSON.parse(r.data) as ApiResult<{ id: string }>;
-          if (
-            r.statusCode < 200 ||
-            r.statusCode >= 300 ||
-            b.code !== 0 ||
-            !b.data?.id
-          )
-            throw Error(b.message || "照片上传失败");
-          resolve(b.data.id);
-        } catch (e) {
-          reject(e);
-        }
-      },
-      fail: () => reject(new Error("照片上传失败，请重试")),
-    }),
-  );
+  if (!owner) throw new Error("请重新登录");
+  const url = order ? photoPath(order) : BASE_URL + "/parcel/photos";
+  const filePath = await compressPhoto(path);
+  let lastError = "照片上传失败，请重试";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) {
+      await new Promise((r) => setTimeout(r, 600 * attempt));
+    }
+    const res = await uploadOnce(url, filePath, stage, owner);
+    if (res.id) return res.id;
+    lastError = res.message || lastError;
+    if (!res.retryable) break;
+  }
+  throw new Error(lastError);
 }
 export interface PickupOcrResult {
   available: boolean;
