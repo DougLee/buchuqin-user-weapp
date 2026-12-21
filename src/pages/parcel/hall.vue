@@ -204,7 +204,7 @@ onPullDownRefresh(async () => { try { await refresh(); } finally { uni.stopPullD
 const openAddress = () => uni.navigateTo({ url: "/pages/address/index" });
 const seeUpdates = () => { uni.pageScrollTo({ scrollTop: 0, duration: 0 }); scrollTop = 0; void list(); };
 const takenStatusText = (status: ParcelOrder["status"]) =>
-  status === "completed" ? "已完成" : status === "delivered" ? "已送达" : status === "delivering" ? "配送中" : "已被抢";
+  status === "completed" ? "服务完成" : status === "delivered" ? "已送达" : status === "delivering" ? "配送中" : "已被抢";
 async function changeTab(nextTab: "all" | "waiting" | "accepted") {
   if (statusTab.value === nextTab) return;
   statusTab.value = nextTab;

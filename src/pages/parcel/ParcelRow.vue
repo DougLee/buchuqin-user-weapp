@@ -35,13 +35,15 @@ const ctaInfo = computed(() => {
     <view class="p-ticket__main">
       <view class="parcel-head">
         <text
-          class="parcel-badge"
+          class="parcel-badge row-status"
           :class="{
-            'parcel-badge--warn':
+            'row-status--warn':
               order.status === 'pending_payment' || order.status === 'waiting',
-            'parcel-badge--muted':
-              order.status === 'completed' || order.status === 'closed',
-            'parcel-badge--buyer': role === 'buyer' && !['completed', 'closed', 'pending_payment', 'waiting'].includes(order.status),
+            'row-status--done': order.status === 'completed',
+            'row-status--closed': order.status === 'closed',
+            'row-status--buyer':
+              role === 'buyer' &&
+              !['completed', 'closed', 'pending_payment', 'waiting'].includes(order.status),
           }"
         >
           {{ statuses[order.status] }}
@@ -91,7 +93,19 @@ const ctaInfo = computed(() => {
       <view v-if="ctaInfo" class="row-cta" :class="`row-cta--${ctaInfo.tone}`">
         {{ ctaInfo.text }}
       </view>
-      <text v-else class="row-detail-link">订单详情 ›</text>
+      <view
+        v-else
+        class="row-cta"
+        :class="
+          order.status === 'closed'
+            ? 'row-cta--detail-closed'
+            : role === 'buyer'
+              ? 'row-cta--detail-buyer'
+              : 'row-cta--detail-runner'
+        "
+      >
+        订单详情
+      </view>
     </view>
   </view>
 </template>
@@ -107,9 +121,32 @@ const ctaInfo = computed(() => {
 .row-dot--buyer {
   background: #f97316 !important;
 }
-.parcel-badge--buyer {
+.row-status {
+  flex: none;
+  font-size: 28rpx;
+  font-weight: 800;
+  padding: 8rpx 20rpx;
+  border-radius: 14rpx;
+  line-height: 1.25;
+  letter-spacing: 0.5rpx;
+  background: #dcfce7;
+  color: #15803d;
+}
+.row-status--buyer {
   background: #ffedd5;
   color: #c2410c;
+}
+.row-status--warn {
+  background: #fef3c7;
+  color: #b45309;
+}
+.row-status--done {
+  background: #e6f6ec;
+  color: #166534;
+}
+.row-status--closed {
+  background: #f1f5f9;
+  color: #64748b;
 }
 .row-alert {
   display: block;
@@ -193,11 +230,19 @@ const ctaInfo = computed(() => {
   color: #c2410c;
   border: 1px solid #fed7aa;
 }
-.row-detail-link {
-  margin-top: 16rpx;
-  font-size: 23rpx;
-  font-weight: 700;
-  color: #64748b;
-  letter-spacing: 0.5rpx;
+.row-cta--detail-buyer {
+  background: #fff7ed;
+  color: #c2410c;
+  border: 2rpx solid #fdba74;
+}
+.row-cta--detail-runner {
+  background: #ecfdf5;
+  color: #15803d;
+  border: 2rpx solid #86efac;
+}
+.row-cta--detail-closed {
+  background: #f1f5f9;
+  color: #334155;
+  border: 2rpx solid #cbd5e1;
 }
 </style>

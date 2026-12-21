@@ -17,8 +17,8 @@ export const statuses: Record<ParcelStatus, string> = {
   accepted: "待取件",
   delivering: "配送中",
   delivered: "待确认收货",
-  completed: "已完成",
-  closed: "已关闭",
+  completed: "服务完成",
+  closed: "服务关闭",
 };
 export const PARCEL_SHARE_IMAGES = [
   "https://buchuqin-1462767498.cos.ap-guangzhou.myqcloud.com/app/share/parcel-share-1.webp",

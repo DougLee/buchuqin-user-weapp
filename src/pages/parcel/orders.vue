@@ -27,8 +27,8 @@ const STATUS_OPTIONS = [
   { key: "accepted", label: "待取件" },
   { key: "delivering", label: "配送中" },
   { key: "delivered", label: "待核验" },
-  { key: "completed", label: "已完成" },
-  { key: "closed", label: "已关闭" },
+  { key: "completed", label: "服务完成" },
+  { key: "closed", label: "服务关闭" },
 ];
 const MODE_OPTIONS = [
   { key: "" as const, label: "配送方式" },

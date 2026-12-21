@@ -168,7 +168,7 @@ const flowSteps = computed(() => {
       { key: "accepted", label: "待取件" },
       { key: "delivering", label: "配送中" },
       { key: "delivered", label: "待核验" },
-      { key: "completed", label: "已完成" },
+      { key: "completed", label: "服务完成" },
     ];
     const idx = ({ accepted: 0, delivering: 1, delivered: 2, completed: 4 } as Record<string, number>)[o.status] ?? 0;
     return rDefs.map((d, i) => ({ ...d, state: (i < idx ? "done" : i === idx ? "current" : "todo") as FlowState }));

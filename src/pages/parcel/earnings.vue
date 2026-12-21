@@ -125,7 +125,7 @@ function billState(b: ParcelEarningBill) {
       <template v-if="view === 'orders'">
         <view v-for="e in orders" :key="e.id || e.orderId" class="parcel-card earn-card" @tap="detail(e.orderId)">
           <view class="parcel-head">
-            <text class="parcel-badge" :class="{ 'parcel-badge--warn': e.status === 'frozen' || e.status === 'held' || e.status === 'unknown' }">
+            <text class="parcel-badge earn-status" :class="{ 'parcel-badge--warn': e.status === 'frozen' || e.status === 'held' || e.status === 'unknown' }">
               {{ e.billPeriod ? "已计入周账" : orderStates[e.status] || "待结算" }}
             </text>
             <text class="p-money earn-amount">+¥{{ money(e.amount) }}</text>
@@ -145,7 +145,7 @@ function billState(b: ParcelEarningBill) {
               <template v-if="e.billPeriod && e.createdAt"> · {{ timeText(e.createdAt) }}</template>
               <text v-if="e.shortNo || e.orderId" class="earn-short-no"> · #{{ e.shortNo || e.orderId.slice(-6).toUpperCase() }}</text>
             </text>
-            <text class="earn-link">订单详情 ›</text>
+            <view class="earn-detail-btn">订单详情</view>
           </view>
         </view>
       </template>
@@ -294,10 +294,27 @@ function billState(b: ParcelEarningBill) {
   color: #93a198;
   font-variant-numeric: tabular-nums;
 }
-.earn-link {
-  font-size: 23rpx;
-  font-weight: 700;
-  color: $p-brand;
+.earn-status {
+  font-size: 26rpx;
+  font-weight: 800;
+  padding: 8rpx 18rpx;
+  border-radius: 14rpx;
+}
+.earn-detail-btn {
   flex: none;
+  min-width: 136rpx;
+  height: 54rpx;
+  padding: 0 22rpx;
+  border-radius: 999rpx;
+  background: #ecfdf5;
+  border: 2rpx solid #86efac;
+  color: #15803d;
+  font-size: 23rpx;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  white-space: nowrap;
 }
 </style>
