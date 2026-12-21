@@ -69,6 +69,7 @@ function page(name, exposed, api, extra = {}, globals = {}) {
     },
     "./media": {
       choosePhoto: async () => "",
+      removeTempFile: () => {},
       uploadParcelPhoto: async () => "photo-id",
       ocrPickupPhoto: async () => ({
         available: false,
@@ -79,6 +80,7 @@ function page(name, exposed, api, extra = {}, globals = {}) {
     },
     "./ParcelDock.vue": {},
     "./ParcelTakeBar.vue": {},
+    "./ParcelLiveCamera.vue": {},
     ...extra,
   };
   vm.runInNewContext(js, {

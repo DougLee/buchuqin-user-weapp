@@ -5,8 +5,9 @@ import { parcelApi, type Entry, type OrderAction, type ParcelOrder, type ParcelS
 import { useSessionStore } from "../../stores/session";
 import { preloadPayTemplates, requestSubscribeAuth } from "../../utils/payment";
 import { wxLoginCode } from "../../utils/wxAuth";
-import { choosePhoto, downloadPhoto, uploadParcelPhoto } from "./media";
+import { choosePhoto, downloadPhoto, removeTempFile, uploadParcelPhoto } from "./media";
 import ParcelBuyerReceiptCard from "./ParcelBuyerReceiptCard.vue";
+import ParcelLiveCamera from "./ParcelLiveCamera.vue";
 import ParcelOrderOpsCard from "./ParcelOrderOpsCard.vue";
 import ParcelPackagesCard from "./ParcelPackagesCard.vue";
 import ParcelRunnerTaskCard from "./ParcelRunnerTaskCard.vue";
@@ -41,9 +42,14 @@ const surchargeOpen = ref(false);
 const surchargeSizes = ref<ParcelSize[]>([]);
 const surchargeExtraYuan = ref("");
 const surchargeReason = ref("");
+const surchargePhotos = ref<string[]>([]);
+const surchargeCamOpen = ref(false);
+const surchargeUploading = ref(false);
+const surchargeProofUrls = reactive<Record<string, string>>({});
 const surchargeConfirmingId = ref("");
 const surchargeRefreshing = ref(false);
 let surchargeSyncTimer: ReturnType<typeof setTimeout> | undefined;
+const supportsSurchargeCam = typeof uni.createCameraContext === "function";
 const SURCHARGE_EXTRA_PRESETS = ["", "1", "2", "3", "5"];
 const SIZE_ORDER: Record<ParcelSize, number> = { small: 0, medium: 1, large: 2 };
 const SIZES: ParcelSize[] = ["small", "medium", "large"];
@@ -271,7 +277,8 @@ const canReadPhoto = (r: ParcelOrder | undefined, photo: string) =>
   ([r.pickupScreenshot, r.pickupPhoto, r.deliveryPhoto].includes(photo) ||
     !!r.pickupScreenshots?.includes(photo) ||
     !!r.packages?.some((p) => p.screenshotId === photo) ||
-    !!r.pickupPhotos?.some((p) => p.photoId === photo));
+    !!r.pickupPhotos?.some((p) => p.photoId === photo) ||
+    !!r.surcharge?.photos?.includes(photo));
 
 function reload(showSpinner = false) {
   if (!visible) return Promise.resolve();
@@ -294,6 +301,7 @@ async function readOrder(version: number, showSpinner: boolean) {
     order.value = r;
     current.value = true;
     failed.value = false;
+    void loadSurchargeProofs(r);
     if (justCreated && !gzhAutoPrompted && r.buyerId === session.user?.id && r.gzhQrcodeUrl && r.gzhBound !== true && !["pending_payment", "completed", "closed"].includes(r.status)) {
       gzhAutoPrompted = true;
       gzhModal.value = true;
@@ -309,11 +317,14 @@ async function readOrder(version: number, showSpinner: boolean) {
 }
 
 const viewer = () => (session.user ? JSON.stringify([session.user.id, session.user.campusId, session.user.role]) : "");
+const clearSurchargeProofs = () => {
+  for (const k of Object.keys(surchargeProofUrls)) delete surchargeProofUrls[k];
+};
 watch(
   viewer,
   (next, previous) => {
     if (!previous && reading) return;
-    invalidateRead(); clearPhoto(); order.value = undefined; current.value = false; form.value = null; entryVersion++; entry.value = undefined;
+    invalidateRead(); clearPhoto(); clearSurchargeProofs(); order.value = undefined; current.value = false; form.value = null; entryVersion++; entry.value = undefined;
     if (visible && next) { void reload(true); void loadEntry(); }
   },
   { flush: "sync" },
@@ -385,7 +396,12 @@ function hide() {
   stopTimers();
 }
 onHide(hide);
-onUnload(hide);
+onUnload(() => {
+  hide();
+  clearSurchargeProofs();
+  for (const p of surchargePhotos.value) removeTempFile(p);
+  surchargePhotos.value = [];
+});
 
 async function run(fn: () => Promise<void>) {
   if (busy.value) return;
@@ -681,7 +697,77 @@ function openSurchargeSheet() {
   surchargeSizes.value = surchargeOriginalPackages.value.map((p) => p.size);
   surchargeExtraYuan.value = "";
   surchargeReason.value = "";
+  for (const p of surchargePhotos.value) removeTempFile(p);
+  surchargePhotos.value = [];
   surchargeOpen.value = true;
+}
+
+async function addSurchargePhotoFromSystem() {
+  surchargeCamOpen.value = false;
+  if (surchargePhotos.value.length >= 3) return;
+  try {
+    const path = await choosePhoto(true);
+    if (path && surchargePhotos.value.length < 3) {
+      surchargePhotos.value.push(path);
+    }
+  } catch {}
+}
+
+function addSurchargePhoto() {
+  if (busy.value || surchargeUploading.value || surchargePhotos.value.length >= 3) return;
+  if (supportsSurchargeCam) {
+    surchargeCamOpen.value = true;
+    return;
+  }
+  void addSurchargePhotoFromSystem();
+}
+
+function onSurchargePhotoCaptured(path: string) {
+  surchargeCamOpen.value = false;
+  if (path && surchargePhotos.value.length < 3) {
+    surchargePhotos.value.push(path);
+  }
+}
+
+function removeSurchargePhoto(idx: number) {
+  const removed = surchargePhotos.value.splice(idx, 1)[0];
+  if (removed) removeTempFile(removed);
+}
+
+function previewSurchargeDraft(idx: number) {
+  if (!surchargePhotos.value.length) return;
+  lightboxUrls.value = [...surchargePhotos.value];
+  lightboxIndex.value = idx;
+  lightboxOpen.value = true;
+}
+
+async function loadSurchargeProofs(o?: ParcelOrder) {
+  const pids = o?.surcharge?.photos || [];
+  if (!pids.length) return;
+  for (const pid of pids) {
+    if (surchargeProofUrls[pid]) continue;
+    try {
+      const localPath = await downloadPhoto(id, pid);
+      if (visible && order.value?.surcharge?.photos?.includes(pid)) {
+        surchargeProofUrls[pid] = localPath;
+      }
+    } catch {
+      /* best effort thumbnail load */
+    }
+  }
+}
+
+function previewSurchargeProof(pid: string) {
+  const pids = order.value?.surcharge?.photos || [];
+  const loaded = pids.map((k) => surchargeProofUrls[k]).filter((u): u is string => !!u);
+  if (!loaded.length) {
+    void loadSurchargeProofs(order.value);
+    return;
+  }
+  const clicked = surchargeProofUrls[pid];
+  lightboxUrls.value = loaded;
+  lightboxIndex.value = clicked ? Math.max(0, loaded.indexOf(clicked)) : 0;
+  lightboxOpen.value = true;
 }
 
 function setSurchargeSize(idx: number, nextSize: ParcelSize) {
@@ -691,7 +777,7 @@ function setSurchargeSize(idx: number, nextSize: ParcelSize) {
 }
 
 async function submitSurcharge() {
-  if (busy.value || !has("request-surcharge")) return;
+  if (busy.value || surchargeUploading.value || !has("request-surcharge")) return;
   if (surchargePreviewDiff.value <= 0) {
     toast("请选择更高的实际规格或加价金额");
     return;
@@ -701,11 +787,29 @@ async function submitSurcharge() {
     return;
   }
   await run(async () => {
+    const uploadedIds: string[] = [];
+    if (surchargePhotos.value.length) {
+      surchargeUploading.value = true;
+      try {
+        for (const localPath of surchargePhotos.value) {
+          const pid = await uploadParcelPhoto(id, localPath, "surcharge");
+          uploadedIds.push(pid);
+        }
+      } catch (e) {
+        toast((e as Error)?.message || "证明照片上传失败，请重试");
+        return;
+      } finally {
+        surchargeUploading.value = false;
+      }
+    }
     await action("request-surcharge", {
       targetSizes: surchargeSizes.value,
       ...(surchargeExtraFen.value > 0 ? { extraAmount: surchargeExtraFen.value } : {}),
       ...(surchargeReason.value.trim() ? { reason: surchargeReason.value.trim() } : {}),
+      ...(uploadedIds.length ? { photos: uploadedIds } : {}),
     });
+    for (const p of surchargePhotos.value) removeTempFile(p);
+    surchargePhotos.value = [];
     surchargeOpen.value = false;
     toast("已发起加价申请，等待消费者确认支付");
   });
@@ -735,6 +839,7 @@ async function fetchOrderFresh() {
     order.value = r;
     current.value = true;
     failed.value = false;
+    void loadSurchargeProofs(r);
     if (surchargeConfirmingId.value && r.surcharge?.status !== "pending") {
       surchargeConfirmingId.value = "";
       if (surchargeSyncTimer !== undefined) {
@@ -957,6 +1062,28 @@ async function rejectSurcharge() {
                   : `原选：${sizeLabels[order.surcharge.oldSize]} → 实际核实：${sizeLabels[order.surcharge.newSize]}`
               }}{{ order.surcharge.reason ? `（说明：${order.surcharge.reason}）` : "" }}。同意并支付差额后，跑腿员将立刻取件配送。
             </text>
+            <view v-if="order.surcharge.photos?.length" class="surcharge-proofs">
+              <text class="surcharge-proofs__label">现场证明照片（点击放大核对）</text>
+              <view class="surcharge-proofs__grid">
+                <view
+                  v-for="(pid, idx) in order.surcharge.photos"
+                  :key="pid"
+                  class="surcharge-proofs__item"
+                  @tap="previewSurchargeProof(pid)"
+                >
+                  <image
+                    v-if="surchargeProofUrls[pid]"
+                    class="surcharge-proofs__img"
+                    :src="surchargeProofUrls[pid]"
+                    mode="aspectFill"
+                  />
+                  <view v-else class="surcharge-proofs__loading">
+                    <text>加载中…</text>
+                  </view>
+                  <text class="surcharge-proofs__zoom">图{{ idx + 1 }}</text>
+                </view>
+              </view>
+            </view>
             <view class="action-alert__ops">
               <button class="action-alert__primary" :disabled="busy" @tap="agreeAndPaySurcharge">
                 同意并支付 ¥{{ money(order.surcharge.amount) }}
@@ -1191,13 +1318,39 @@ async function rejectSurcharge() {
           maxlength="200"
           placeholder="填写原因说明（如：实际为大纸箱/超重牛奶箱，便于消费者核实同意）"
         />
+        <view class="surcharge-photo-sec">
+          <view class="surcharge-photo-head">
+            <text class="surcharge-pkg-label" style="margin-bottom: 0">现场证明照片（选填，最多 3 张）</text>
+            <text class="surcharge-photo-count">{{ surchargePhotos.length }}/3</text>
+          </view>
+          <view class="surcharge-photo-grid">
+            <view
+              v-for="(p, idx) in surchargePhotos"
+              :key="p"
+              class="surcharge-photo-thumb-wrap"
+            >
+              <image class="surcharge-photo-thumb" :src="p" mode="aspectFill" @tap="previewSurchargeDraft(idx)" />
+              <view class="surcharge-photo-del" @tap.stop="removeSurchargePhoto(idx)">
+                <text>×</text>
+              </view>
+            </view>
+            <view
+              v-if="surchargePhotos.length < 3"
+              class="surcharge-photo-add"
+              @tap="addSurchargePhoto"
+            >
+              <text class="surcharge-photo-add__plus">+</text>
+              <text class="surcharge-photo-add__txt">拍照证明</text>
+            </view>
+          </view>
+        </view>
         <view class="surcharge-sheet__foot">
           <view>
             <text class="surcharge-sheet__lbl">需补付差额</text>
             <text class="surcharge-sheet__amt">¥{{ money(surchargePreviewDiff) }}</text>
           </view>
-          <button class="action-alert__primary surcharge-sheet__submit" :disabled="busy || surchargePreviewDiff <= 0" @tap="submitSurcharge">
-            发送给消费者确认
+          <button class="action-alert__primary surcharge-sheet__submit" :disabled="busy || surchargeUploading || surchargePreviewDiff <= 0" @tap="submitSurcharge">
+            {{ surchargeUploading ? "正在上传照片…" : "发送给消费者确认" }}
           </button>
         </view>
       </view>
@@ -1236,6 +1389,14 @@ async function rejectSurcharge() {
       </view>
       <ServiceSheet :visible="wechatModal" :contact="serviceContact" @close="wechatModal = false" />
       <PhotoLightbox :visible="lightboxOpen" :urls="lightboxUrls" :initial-index="lightboxIndex" @close="lightboxOpen = false" />
+      <ParcelLiveCamera
+        :visible="surchargeCamOpen"
+        title="拍摄规格证明"
+        hint="拍清包裹实际大小/超重情况，方便消费者核实同意"
+        @capture="onSurchargePhotoCaptured"
+        @fallback="addSurchargePhotoFromSystem"
+        @close="surchargeCamOpen = false"
+      />
     </view>
   </view>
 </template>
@@ -1301,7 +1462,24 @@ async function rejectSurcharge() {
 .surcharge-extra-presets { display: flex; flex-wrap: wrap; gap: 10rpx; }
 .surcharge-preset { padding: 10rpx 18rpx; border-radius: 999rpx; background: #f3f7f4; border: 1px solid #dce6df; font-size: 23rpx; font-weight: 700; color: $p-deep; }
 .surcharge-preset.active { background: #fff7ed; border-color: #ea580c; color: #c2410c; }
-.surcharge-reason { min-height: 110rpx; margin-bottom: 18rpx; }
+.surcharge-reason { min-height: 110rpx; margin-bottom: 14rpx; }
+.surcharge-photo-sec { margin-bottom: 18rpx; }
+.surcharge-photo-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10rpx; }
+.surcharge-photo-count { font-size: 22rpx; font-weight: 700; color: $p-sub; font-variant-numeric: tabular-nums; }
+.surcharge-photo-grid { display: flex; flex-wrap: wrap; gap: 14rpx; }
+.surcharge-photo-thumb-wrap { position: relative; width: 136rpx; height: 136rpx; border-radius: 16rpx; overflow: hidden; background: #f3f7f4; border: 1px solid #dce6df; }
+.surcharge-photo-thumb { width: 100%; height: 100%; display: block; }
+.surcharge-photo-del { position: absolute; top: 4rpx; right: 4rpx; width: 38rpx; height: 38rpx; border-radius: 50%; background: rgba(15, 23, 42, 0.72); color: #fff; font-size: 26rpx; font-weight: 700; display: flex; align-items: center; justify-content: center; line-height: 1; }
+.surcharge-photo-add { width: 136rpx; height: 136rpx; border-radius: 16rpx; background: #fff7ed; border: 2rpx dashed #fb923c; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4rpx; box-sizing: border-box; }
+.surcharge-photo-add__plus { font-size: 40rpx; font-weight: 700; color: #ea580c; line-height: 1; }
+.surcharge-photo-add__txt { font-size: 21rpx; font-weight: 700; color: #c2410c; }
+.surcharge-proofs { margin-top: 16rpx; padding: 14rpx 16rpx; border-radius: 16rpx; background: #ffffff; border: 1px solid #fed7aa; }
+.surcharge-proofs__label { display: block; font-size: 22rpx; font-weight: 700; color: #9a3412; margin-bottom: 10rpx; }
+.surcharge-proofs__grid { display: flex; flex-wrap: wrap; gap: 12rpx; }
+.surcharge-proofs__item { position: relative; width: 148rpx; height: 148rpx; border-radius: 14rpx; overflow: hidden; background: #fff7ed; border: 1px solid #fed7aa; }
+.surcharge-proofs__img { width: 100%; height: 100%; display: block; }
+.surcharge-proofs__loading { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 20rpx; color: #b45309; }
+.surcharge-proofs__zoom { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-size: 18rpx; font-weight: 700; color: #fff; background: rgba(15, 23, 42, 0.58); padding: 2rpx 0; }
 .surcharge-sheet__foot { display: flex; align-items: center; justify-content: space-between; gap: 18rpx; }
 .surcharge-sheet__lbl { display: block; font-size: 21rpx; color: $p-sub; }
 .surcharge-sheet__amt { display: block; font-size: 38rpx; font-weight: 900; color: #ea580c; font-variant-numeric: tabular-nums; }

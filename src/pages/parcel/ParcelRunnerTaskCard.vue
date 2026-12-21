@@ -112,7 +112,7 @@ function onVerifyInput(e: unknown) {
             order.surcharge.oldSize === order.surcharge.newSize
               ? `原${sizeLabels[order.surcharge.oldSize]}（超重/超大加价）`
               : `原${sizeLabels[order.surcharge.oldSize]} → 申请调整为${sizeLabels[order.surcharge.newSize]}`
-          }}{{ order.surcharge.reason ? `（${order.surcharge.reason}）` : "" }}；消费者支付差额后即可拍照取件进入配送。
+          }}{{ order.surcharge.reason ? `（${order.surcharge.reason}）` : "" }}{{ order.surcharge.photos?.length ? ` · 已附 ${order.surcharge.photos.length} 张现场证明` : "" }}；消费者支付差额后即可拍照取件进入配送。
         </text>
         <button
           v-if="canCancelSurcharge"

@@ -44,6 +44,7 @@ export interface ParcelSurcharge {
   newFee: number;
   amount: number;
   reason?: string;
+  photos?: string[];
   tradeId?: string;
   paidAt?: string;
   resolvedAt?: string;
