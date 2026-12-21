@@ -72,9 +72,19 @@ function onVerifyInput(e: unknown) {
             拨打电话
           </button>
         </view>
-        <text v-if="showDifferentPickup" class="step-task__meta"
-          >取件预留：{{ order.pickupName }} {{ order.pickupPhone }}</text
-        >
+        <view v-if="showDifferentPickup" class="step-task__contact">
+          <view class="step-task__contact-info">
+            <text class="step-task__contact-name">取件预留：{{ maskPersonName(order.pickupName || order.contactName) }}</text>
+            <text v-if="order.pickupPhone" class="step-task__contact-phone">{{ order.pickupPhone }}</text>
+          </view>
+          <button
+            v-if="order.pickupPhone"
+            class="step-task__call"
+            @tap="emit('call', order.pickupPhone)"
+          >
+            拨打电话
+          </button>
+        </view>
         <view v-if="order.remark" class="step-task__remark">
           <text class="step-task__remark-tag">备注</text>
           <text class="step-task__remark-text">{{ order.remark }}</text>
