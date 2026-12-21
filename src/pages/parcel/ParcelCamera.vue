@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
-import { choosePhoto, uploadParcelPhoto } from "./media";
+import { choosePhoto, removeTempFile, uploadParcelPhoto } from "./media";
+import ParcelLiveCamera from "./ParcelLiveCamera.vue";
 import PhotoLightbox from "./PhotoLightbox.vue";
 import { sizeLabels, toast } from "./ui";
 import type { ParcelMode, ParcelPackageItem, PickupPhotoItem } from "../../api/parcel";
@@ -81,9 +82,15 @@ const remote = ref("");
 const busy = ref(false);
 const details = ref(false);
 const uploadFailed = ref(false);
+const deliveryErrorMsg = ref("");
 const lightboxOpen = ref(false);
 const lightboxUrls = ref<string[]>([]);
 const lightboxIndex = ref(0);
+const liveCamOpen = ref(false);
+const liveCamTitle = ref("");
+const liveCamHint = ref("");
+let liveCamTarget: { kind: "slot"; slot: SlotSpec } | { kind: "delivery" } | null = null;
+const supportsInAppCamera = typeof uni.createCameraContext === "function";
 
 const prompt = computed(() => {
   if (pickup.value) {
@@ -106,24 +113,71 @@ function resetAll() {
   local.value = "";
   remote.value = "";
   uploadFailed.value = false;
+  deliveryErrorMsg.value = "";
   slotUploadFailed.value = false;
   slotErrorMsg.value = "";
+  liveCamOpen.value = false;
+  liveCamTarget = null;
   for (const k of Object.keys(slotLocals)) delete slotLocals[k];
   for (const k of Object.keys(slotRemotes)) delete slotRemotes[k];
 }
 watch(() => [props.orderId, props.stage], resetAll);
 
-async function takeSlot(slot: SlotSpec) {
-  if (busy.value || props.disabled) return;
+function applyCapturedPath(path: string) {
+  if (!path || !liveCamTarget) return;
+  if (liveCamTarget.kind === "slot") {
+    const key = liveCamTarget.slot.key;
+    if (slotLocals[key] && slotLocals[key] !== path) removeTempFile(slotLocals[key]);
+    slotLocals[key] = path;
+    delete slotRemotes[key];
+    capturedFor = identity();
+    slotUploadFailed.value = false;
+    slotErrorMsg.value = "";
+  } else {
+    if (local.value && local.value !== path) removeTempFile(local.value);
+    local.value = path;
+    capturedFor = identity();
+    remote.value = "";
+    uploadFailed.value = false;
+    deliveryErrorMsg.value = "";
+  }
+}
+
+async function openSystemCameraFallback() {
+  const target = liveCamTarget;
+  liveCamOpen.value = false;
+  if (!target) return;
   try {
     const path = await choosePhoto(true);
     if (path) {
-      slotLocals[slot.key] = path;
-      delete slotRemotes[slot.key];
-      capturedFor = identity();
-      slotUploadFailed.value = false;
+      liveCamTarget = target;
+      applyCapturedPath(path);
     }
   } catch {}
+  liveCamTarget = null;
+}
+
+function onLiveCaptured(path: string) {
+  applyCapturedPath(path);
+  liveCamOpen.value = false;
+  liveCamTarget = null;
+}
+
+function closeLiveCamera() {
+  liveCamOpen.value = false;
+  liveCamTarget = null;
+}
+
+async function takeSlot(slot: SlotSpec) {
+  if (busy.value || props.disabled) return;
+  liveCamTarget = { kind: "slot", slot };
+  if (supportsInAppCamera) {
+    liveCamTitle.value = slot.title;
+    liveCamHint.value = slot.caption;
+    liveCamOpen.value = true;
+    return;
+  }
+  await openSystemCameraFallback();
 }
 
 function previewSlot(key: string) {
@@ -161,7 +215,10 @@ async function submitPickupPhotos() {
         packageIndex: slot.packageIndex,
       });
     }
-    if (capturedFor === identity()) emit("readyMulti", result);
+    if (capturedFor === identity()) {
+      for (const slot of slots) removeTempFile(slotLocals[slot.key]);
+      emit("readyMulti", result);
+    }
   } catch (e) {
     slotUploadFailed.value = true;
     slotErrorMsg.value = (e as Error)?.message || "部分照片未上传成功，网络恢复后可点击下方重试。";
@@ -173,15 +230,14 @@ async function submitPickupPhotos() {
 
 async function take() {
   if (busy.value) return;
-  try {
-    const path = await choosePhoto(true);
-    if (path) {
-      local.value = path;
-      capturedFor = identity();
-      remote.value = "";
-      uploadFailed.value = false;
-    }
-  } catch {}
+  liveCamTarget = { kind: "delivery" };
+  if (supportsInAppCamera) {
+    liveCamTitle.value = "拍照交付";
+    liveCamHint.value = prompt.value;
+    liveCamOpen.value = true;
+    return;
+  }
+  await openSystemCameraFallback();
 }
 function preview() {
   if (!local.value) return;
@@ -193,12 +249,17 @@ async function usePhoto() {
   if (!local.value || busy.value || props.disabled || capturedFor !== identity()) return;
   busy.value = true;
   uploadFailed.value = false;
+  deliveryErrorMsg.value = "";
   try {
     remote.value = remote.value || (await uploadParcelPhoto(props.orderId, local.value, props.stage));
-    if (capturedFor === identity()) emit("ready", remote.value);
-  } catch {
+    if (capturedFor === identity()) {
+      removeTempFile(local.value);
+      emit("ready", remote.value);
+    }
+  } catch (e) {
     uploadFailed.value = true;
-    toast("未上传成功，原照片已保留");
+    deliveryErrorMsg.value = (e as Error)?.message || "上传未成功，网络恢复后可以重试。";
+    toast(deliveryErrorMsg.value);
   } finally {
     busy.value = false;
   }
@@ -306,7 +367,7 @@ async function usePhoto() {
           <image class="preview" :src="local" mode="aspectFit" />
           <text class="preview-hint">点击放大核对</text>
         </view>
-        <text v-if="uploadFailed" class="parcel-note">上传未成功，网络恢复后可以重试。</text>
+        <text v-if="uploadFailed" class="parcel-note">{{ deliveryErrorMsg || "上传未成功，网络恢复后可以重试。" }}</text>
         <view class="parcel-actions">
           <button class="parcel-secondary" :disabled="disabled || busy" @tap="take">重拍</button>
           <button class="primary-btn" :disabled="disabled || busy" @tap="usePhoto">
@@ -328,6 +389,14 @@ async function usePhoto() {
       }}
     </text>
     <PhotoLightbox :visible="lightboxOpen" :urls="lightboxUrls" :initial-index="lightboxIndex" @close="lightboxOpen = false" />
+    <ParcelLiveCamera
+      :visible="liveCamOpen"
+      :title="liveCamTitle"
+      :hint="liveCamHint"
+      @capture="onLiveCaptured"
+      @fallback="openSystemCameraFallback"
+      @close="closeLiveCamera"
+    />
   </view>
 </template>
 <style scoped lang="scss">

@@ -41,6 +41,9 @@ const surchargeOpen = ref(false);
 const surchargeSizes = ref<ParcelSize[]>([]);
 const surchargeExtraYuan = ref("");
 const surchargeReason = ref("");
+const surchargeConfirmingId = ref("");
+const surchargeRefreshing = ref(false);
+let surchargeSyncTimer: ReturnType<typeof setTimeout> | undefined;
 const SURCHARGE_EXTRA_PRESETS = ["", "1", "2", "3", "5"];
 const SIZE_ORDER: Record<ParcelSize, number> = { small: 0, medium: 1, large: 2 };
 const SIZES: ParcelSize[] = ["small", "medium", "large"];
@@ -340,6 +343,10 @@ function stopTimers() {
   if (poll !== undefined) {
     clearInterval(poll);
     poll = undefined;
+  }
+  if (surchargeSyncTimer !== undefined) {
+    clearTimeout(surchargeSyncTimer);
+    surchargeSyncTimer = undefined;
   }
 }
 
@@ -713,6 +720,67 @@ async function cancelSurcharge() {
   });
 }
 
+const isSurchargeConfirming = computed(
+  () =>
+    !!surchargeConfirmingId.value &&
+    order.value?.surcharge?.status === "pending" &&
+    order.value?.surcharge?.id === surchargeConfirmingId.value,
+);
+
+/** 强制从后端拉最新订单（不复用旧 reading 缓存，不受支付弹窗 onHide 瞬间 visible=false 阻塞）。 */
+async function fetchOrderFresh() {
+  try {
+    await session.ensureLogin();
+    const r = await parcelApi.order(id, true);
+    order.value = r;
+    current.value = true;
+    failed.value = false;
+    if (surchargeConfirmingId.value && r.surcharge?.status !== "pending") {
+      surchargeConfirmingId.value = "";
+      if (surchargeSyncTimer !== undefined) {
+        clearTimeout(surchargeSyncTimer);
+        surchargeSyncTimer = undefined;
+      }
+      if (r.surcharge?.status === "paid") {
+        toast("差额已支付，跑腿员将马上取件配送");
+      }
+    }
+    return r;
+  } catch {
+    return undefined;
+  }
+}
+
+function startSurchargeConfirmPoll(scId: string) {
+  surchargeConfirmingId.value = scId;
+  const delays = [300, 700, 1200, 1800, 2500, 3000, 3000];
+  let step = 0;
+  const tick = async () => {
+    if (surchargeConfirmingId.value !== scId) return;
+    const fresh = await fetchOrderFresh();
+    if (!fresh || fresh.surcharge?.status !== "pending" || surchargeConfirmingId.value !== scId) return;
+    if (step < delays.length) {
+      const wait = delays[step++]!;
+      surchargeSyncTimer = setTimeout(() => { void tick(); }, wait);
+    }
+  };
+  if (surchargeSyncTimer !== undefined) clearTimeout(surchargeSyncTimer);
+  surchargeSyncTimer = setTimeout(() => { void tick(); }, delays[step++]!);
+}
+
+async function manualRefreshSurcharge() {
+  if (surchargeRefreshing.value) return;
+  surchargeRefreshing.value = true;
+  try {
+    const fresh = await fetchOrderFresh();
+    if (fresh?.surcharge?.status === "pending") {
+      toast("微信入账确认中，请几秒后再看");
+    }
+  } finally {
+    surchargeRefreshing.value = false;
+  }
+}
+
 async function agreeAndPaySurcharge() {
   const sc = order.value?.surcharge;
   if (!sc || !has("pay-surcharge") || busy.value) return;
@@ -726,16 +794,11 @@ async function agreeAndPaySurcharge() {
         return;
       }
     }
-    // 微信支付完成后主动触发后端查单同步，最多短暂重试 3 次确保页面状态立刻切到已支付
-    for (const delay of [300, 1000, 1500]) {
-      await new Promise((r) => setTimeout(r, delay));
-      await reload(true);
-      if (order.value?.surcharge?.status !== "pending") break;
-    }
-    if (order.value?.surcharge?.status === "paid") {
-      toast("差额已支付，跑腿员将马上取件配送");
-    } else {
-      toast("支付结果确认中，请稍候刷新查看");
+    // 支付完成立即进入「等待状态更新」过渡态，隐藏支付/拒绝按钮防歧义，并后台持续主动同步
+    surchargeConfirmingId.value = sc.id;
+    const fresh = await fetchOrderFresh();
+    if (fresh?.surcharge?.status === "pending") {
+      startSurchargeConfirmPoll(sc.id);
     }
   });
 }
@@ -868,26 +931,41 @@ async function rejectSurcharge() {
         <view
           v-if="isBuyer && order.status === 'accepted' && order.surcharge?.status === 'pending'"
           class="parcel-card action-alert-card"
+          :class="{ 'action-alert-card--syncing': isSurchargeConfirming }"
         >
-          <text class="action-alert__kicker">规格补差价申请</text>
-          <text class="action-alert__title">
-            跑腿员核实货物规格不符，需补付差额 ¥{{ money(order.surcharge.amount) }}
-          </text>
-          <text class="action-alert__sub">
-            {{
-              order.surcharge.oldSize === order.surcharge.newSize
-                ? `原选：${sizeLabels[order.surcharge.oldSize]}（超重/超大加价）`
-                : `原选：${sizeLabels[order.surcharge.oldSize]} → 实际核实：${sizeLabels[order.surcharge.newSize]}`
-            }}{{ order.surcharge.reason ? `（说明：${order.surcharge.reason}）` : "" }}。同意并支付差额后，跑腿员将立刻取件配送。
-          </text>
-          <view class="action-alert__ops">
-            <button class="action-alert__primary" :disabled="busy" @tap="agreeAndPaySurcharge">
-              同意并支付 ¥{{ money(order.surcharge.amount) }}
-            </button>
-            <button class="action-alert__secondary" :disabled="busy" @tap="rejectSurcharge">
-              拒绝加价
-            </button>
-          </view>
+          <template v-if="isSurchargeConfirming">
+            <text class="action-alert__kicker action-alert__kicker--syncing">支付状态同步中</text>
+            <text class="action-alert__title">差额 ¥{{ money(order.surcharge.amount) }} 已支付，等待状态更新…</text>
+            <text class="action-alert__sub">
+              系统正在自动确认微信入账结果，无需重复支付。确认完成后跑腿员将立即取件配送。
+            </text>
+            <view class="action-alert__ops">
+              <button class="action-alert__secondary" :disabled="surchargeRefreshing" @tap="manualRefreshSurcharge">
+                {{ surchargeRefreshing ? "正在刷新状态…" : "立即刷新状态" }}
+              </button>
+            </view>
+          </template>
+          <template v-else>
+            <text class="action-alert__kicker">规格补差价申请</text>
+            <text class="action-alert__title">
+              跑腿员核实货物规格不符，需补付差额 ¥{{ money(order.surcharge.amount) }}
+            </text>
+            <text class="action-alert__sub">
+              {{
+                order.surcharge.oldSize === order.surcharge.newSize
+                  ? `原选：${sizeLabels[order.surcharge.oldSize]}（超重/超大加价）`
+                  : `原选：${sizeLabels[order.surcharge.oldSize]} → 实际核实：${sizeLabels[order.surcharge.newSize]}`
+              }}{{ order.surcharge.reason ? `（说明：${order.surcharge.reason}）` : "" }}。同意并支付差额后，跑腿员将立刻取件配送。
+            </text>
+            <view class="action-alert__ops">
+              <button class="action-alert__primary" :disabled="busy" @tap="agreeAndPaySurcharge">
+                同意并支付 ¥{{ money(order.surcharge.amount) }}
+              </button>
+              <button class="action-alert__secondary" :disabled="busy" @tap="rejectSurcharge">
+                拒绝加价
+              </button>
+            </view>
+          </template>
         </view>
 
         <!-- 跑腿员专属：分享订单横幅（位于配送任务步骤下方） -->
@@ -1200,7 +1278,9 @@ async function rejectSurcharge() {
 .detail-remark-row { align-items: flex-start; }
 .detail-remark-val { color: #b45309; font-weight: 700; word-break: break-all; }
 .action-alert-card { border: 2rpx solid #fb923c; background: linear-gradient(180deg, #fff7ed 0%, #ffffff 48%); box-shadow: 0 12rpx 28rpx rgba(249, 115, 22, 0.14); }
+.action-alert-card--syncing { border-color: #34d399; background: linear-gradient(180deg, #ecfdf5 0%, #ffffff 48%); box-shadow: 0 12rpx 28rpx rgba(16, 185, 129, 0.12); }
 .action-alert__kicker { display: inline-block; padding: 4rpx 14rpx; border-radius: 999rpx; background: #ffedd5; color: #c2410c; font-size: 21rpx; font-weight: 800; }
+.action-alert__kicker--syncing { background: #d1fae5; color: #047857; }
 .action-alert__title { display: block; margin-top: 10rpx; font-size: 31rpx; font-weight: 900; color: #7c2d12; line-height: 1.35; }
 .action-alert__sub { display: block; margin-top: 8rpx; font-size: 24rpx; color: #9a3412; line-height: 1.5; }
 .action-alert__ops { margin-top: 20rpx; display: flex; flex-direction: column; gap: 12rpx; }
