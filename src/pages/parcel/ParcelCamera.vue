@@ -73,12 +73,18 @@ const pickupSlots = computed<SlotSpec[]>(() =>
 
 const slotLocals = reactive<Record<string, string>>({});
 const slotRemotes = reactive<Record<string, string>>({});
+const slotState = reactive<Record<string, "" | "uploading" | "done" | "error">>({});
+const slotTasks = new Map<string, Promise<string | null>>();
+const slotSeq = new Map<string, number>();
 const slotUploadFailed = ref(false);
 const slotErrorMsg = ref("");
 const uploadProgress = reactive({ done: 0, total: 0 });
 
 const local = ref("");
 const remote = ref("");
+const deliveryState = ref<"" | "uploading" | "done" | "error">("");
+let deliveryTask: Promise<string | null> | null = null;
+let deliverySeq = 0;
 const busy = ref(false);
 const details = ref(false);
 const uploadFailed = ref(false);
@@ -112,16 +118,71 @@ let capturedFor = "";
 function resetAll() {
   local.value = "";
   remote.value = "";
+  deliveryState.value = "";
+  deliveryTask = null;
+  deliverySeq++;
   uploadFailed.value = false;
   deliveryErrorMsg.value = "";
   slotUploadFailed.value = false;
   slotErrorMsg.value = "";
   liveCamOpen.value = false;
   liveCamTarget = null;
+  slotTasks.clear();
+  slotSeq.clear();
   for (const k of Object.keys(slotLocals)) delete slotLocals[k];
   for (const k of Object.keys(slotRemotes)) delete slotRemotes[k];
+  for (const k of Object.keys(slotState)) delete slotState[k];
 }
 watch(() => [props.orderId, props.stage], resetAll);
+
+function preuploadSlot(key: string, path: string, expectedId: string) {
+  const seq = (slotSeq.get(key) || 0) + 1;
+  slotSeq.set(key, seq);
+  slotState[key] = "uploading";
+  const task = uploadParcelPhoto(props.orderId, path, "pickup")
+    .then((uploadedId) => {
+      if (slotSeq.get(key) === seq && capturedFor === expectedId && slotLocals[key] === path) {
+        slotRemotes[key] = uploadedId;
+        slotState[key] = "done";
+        return uploadedId;
+      }
+      return null;
+    })
+    .catch(() => {
+      if (slotSeq.get(key) === seq && slotLocals[key] === path) {
+        slotState[key] = "error";
+      }
+      return null;
+    })
+    .finally(() => {
+      if (slotSeq.get(key) === seq) slotTasks.delete(key);
+    });
+  slotTasks.set(key, task);
+}
+
+function preuploadDelivery(path: string, expectedId: string) {
+  const seq = ++deliverySeq;
+  deliveryState.value = "uploading";
+  const task = uploadParcelPhoto(props.orderId, path, props.stage)
+    .then((uploadedId) => {
+      if (deliverySeq === seq && capturedFor === expectedId && local.value === path) {
+        remote.value = uploadedId;
+        deliveryState.value = "done";
+        return uploadedId;
+      }
+      return null;
+    })
+    .catch(() => {
+      if (deliverySeq === seq && local.value === path) {
+        deliveryState.value = "error";
+      }
+      return null;
+    })
+    .finally(() => {
+      if (deliverySeq === seq) deliveryTask = null;
+    });
+  deliveryTask = task;
+}
 
 function applyCapturedPath(path: string) {
   if (!path || !liveCamTarget) return;
@@ -133,6 +194,7 @@ function applyCapturedPath(path: string) {
     capturedFor = identity();
     slotUploadFailed.value = false;
     slotErrorMsg.value = "";
+    preuploadSlot(key, path, capturedFor);
   } else {
     if (local.value && local.value !== path) removeTempFile(local.value);
     local.value = path;
@@ -140,6 +202,7 @@ function applyCapturedPath(path: string) {
     remote.value = "";
     uploadFailed.value = false;
     deliveryErrorMsg.value = "";
+    preuploadDelivery(path, capturedFor);
   }
 }
 
@@ -199,14 +262,26 @@ async function submitPickupPhotos() {
   uploadProgress.total = slots.length;
   try {
     const result: PickupPhotoItem[] = [];
-    // 顺序逐张上传（前端已先压缩到 ~250KB），避免移动弱网并发拥塞导致失败
+    // 先等待正在后台预上传的任务，未成功或尚未上传的再逐张补传
     for (const slot of slots) {
       const localPath = slotLocals[slot.key];
       if (!localPath) throw new Error(`请先拍摄${slot.title}`);
       let uploadedId = slotRemotes[slot.key];
       if (!uploadedId) {
+        const pending = slotTasks.get(slot.key);
+        if (pending) {
+          const pre = await pending;
+          if (pre) {
+            uploadedId = pre;
+            uploadProgress.done = slots.filter((s) => !!slotRemotes[s.key]).length;
+          }
+        }
+      }
+      if (!uploadedId) {
+        slotState[slot.key] = "uploading";
         uploadedId = await uploadParcelPhoto(props.orderId, localPath, "pickup");
         slotRemotes[slot.key] = uploadedId;
+        slotState[slot.key] = "done";
         uploadProgress.done++;
       }
       result.push({
@@ -251,12 +326,21 @@ async function usePhoto() {
   uploadFailed.value = false;
   deliveryErrorMsg.value = "";
   try {
-    remote.value = remote.value || (await uploadParcelPhoto(props.orderId, local.value, props.stage));
+    if (!remote.value && deliveryTask) {
+      const pre = await deliveryTask;
+      if (pre) remote.value = pre;
+    }
+    if (!remote.value) {
+      deliveryState.value = "uploading";
+      remote.value = await uploadParcelPhoto(props.orderId, local.value, props.stage);
+      deliveryState.value = "done";
+    }
     if (capturedFor === identity()) {
       removeTempFile(local.value);
       emit("ready", remote.value);
     }
   } catch (e) {
+    deliveryState.value = "error";
     uploadFailed.value = true;
     deliveryErrorMsg.value = (e as Error)?.message || "上传未成功，网络恢复后可以重试。";
     toast(deliveryErrorMsg.value);
@@ -329,7 +413,13 @@ async function usePhoto() {
               <view v-else class="dual-slot__filled">
                 <view class="dual-slot__thumb-wrap" @tap="previewSlot(slot.key)">
                   <image class="dual-slot__thumb" :src="slotLocals[slot.key]" mode="aspectFill" />
-                  <text class="slot-zoom">放大核对</text>
+                  <text class="slot-zoom">{{
+                    slotState[slot.key] === "uploading"
+                      ? "上传中…"
+                      : slotState[slot.key] === "done"
+                        ? "✓ 已传 · 核对"
+                        : "放大核对"
+                  }}</text>
                 </view>
                 <button class="parcel-secondary dual-slot__retake" :disabled="disabled || busy" @tap="takeSlot(slot)">重拍</button>
               </view>
@@ -365,7 +455,13 @@ async function usePhoto() {
       <template v-else>
         <view class="preview-wrap" @tap="preview">
           <image class="preview" :src="local" mode="aspectFit" />
-          <text class="preview-hint">点击放大核对</text>
+          <text class="preview-hint">{{
+            deliveryState === "uploading"
+              ? "后台上传中…"
+              : deliveryState === "done"
+                ? "✓ 已上传 · 点击核对"
+                : "点击放大核对"
+          }}</text>
         </view>
         <text v-if="uploadFailed" class="parcel-note">{{ deliveryErrorMsg || "上传未成功，网络恢复后可以重试。" }}</text>
         <view class="parcel-actions">

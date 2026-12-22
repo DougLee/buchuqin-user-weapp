@@ -137,10 +137,20 @@ function onVerifyInput(e: unknown) {
         <view v-if="order.surcharge?.status === 'rejected'" class="surcharge-reject-tip">
           <text>消费者已拒绝上次加价申请，可选择按原规格继续取件、退回大厅或反馈问题。</text>
         </view>
-        <view v-else-if="order.surcharge?.status === 'paid'" class="surcharge-paid-tip">
-          <text>✓ 消费者已补付规格差价 ¥{{ money(order.surcharge.amount) }}，请拍照取件进入配送</text>
+        <view v-else-if="order.surcharge?.status === 'paid'" class="surcharge-paid-card">
+          <view class="surcharge-paid-card__head">
+            <view class="surcharge-paid-card__icon"><text>✓</text></view>
+            <view class="surcharge-paid-card__copy">
+              <text class="surcharge-paid-card__title">
+                消费者已补付差价 ¥{{ money(order.surcharge.amount) }}
+              </text>
+              <text class="surcharge-paid-card__sub">
+                差额已到账，请立即拍照取件进入配送
+              </text>
+            </view>
+          </view>
         </view>
-        <view v-if="canRequestSurcharge" class="surcharge-entry">
+        <view v-if="canRequestSurcharge && order.surcharge?.status !== 'paid'" class="surcharge-entry">
           <view class="surcharge-entry__copy">
             <text class="surcharge-entry__title">现场货物尺寸规格不符？</text>
             <text class="surcharge-entry__sub">可发起加价申请，消费者同意并支付差额后再进入配送</text>
@@ -306,7 +316,12 @@ function onVerifyInput(e: unknown) {
 .surcharge-wait__cancel { margin: 16rpx 0 0; height: 68rpx; line-height: 68rpx; border-radius: 999rpx; background: #ffffff; border: 1px solid #fdba74; color: #c2410c; font-size: 25rpx; font-weight: 700; }
 .surcharge-wait__cancel::after, .surcharge-entry__btn::after { border: none; }
 .surcharge-reject-tip { margin-top: 14rpx; padding: 14rpx 18rpx; border-radius: 16rpx; background: #fef2f2; border: 1px solid #fecaca; font-size: 23rpx; color: #b91c1c; line-height: 1.45; }
-.surcharge-paid-tip { margin-top: 14rpx; padding: 14rpx 18rpx; border-radius: 16rpx; background: #ecfdf5; border: 1px solid #a7f3d0; font-size: 23rpx; font-weight: 700; color: #047857; line-height: 1.45; }
+.surcharge-paid-card { margin-top: 16rpx; padding: 24rpx 24rpx; border-radius: 22rpx; background: linear-gradient(135deg, #dcfce7 0%, #ecfdf5 100%); border: 2rpx solid #34d399; box-shadow: 0 8rpx 22rpx rgba(16, 185, 129, 0.14); }
+.surcharge-paid-card__head { display: flex; align-items: center; gap: 18rpx; }
+.surcharge-paid-card__icon { flex: none; width: 56rpx; height: 56rpx; border-radius: 999rpx; background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #ffffff; font-size: 32rpx; font-weight: 900; display: flex; align-items: center; justify-content: center; box-shadow: 0 6rpx 14rpx rgba(5, 150, 105, 0.25); }
+.surcharge-paid-card__copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6rpx; }
+.surcharge-paid-card__title { font-size: 31rpx; font-weight: 900; color: #065f46; line-height: 1.3; }
+.surcharge-paid-card__sub { font-size: 25rpx; font-weight: 700; color: #047857; line-height: 1.4; }
 .surcharge-entry { margin-top: 16rpx; padding: 18rpx 20rpx; border-radius: 18rpx; background: #fff7ed; border: 1px solid #fed7aa; display: flex; align-items: center; justify-content: space-between; gap: 14rpx; }
 .surcharge-entry__copy { flex: 1; min-width: 0; }
 .surcharge-entry__title { display: block; font-size: 25rpx; font-weight: 800; color: #9a3412; }

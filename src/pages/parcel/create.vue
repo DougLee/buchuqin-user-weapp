@@ -346,6 +346,25 @@ function fillRecognizedCode(code: string, targetIndex?: number): boolean {
   return false;
 }
 
+const uploadingShotTasks = new Map<string, Promise<string | null>>();
+
+function preuploadCreateShot(path: string) {
+  if (!path || uploadedShotIds.has(path) || uploadingShotTasks.has(path)) return;
+  const task = uploadParcelPhoto(null, path, "screenshot")
+    .then((sid) => {
+      if (allPackages.value.some((pkg) => pkg.shot === path)) {
+        uploadedShotIds.set(path, sid);
+        return sid;
+      }
+      return null;
+    })
+    .catch(() => null)
+    .finally(() => {
+      if (uploadingShotTasks.get(path) === task) uploadingShotTasks.delete(path);
+    });
+  uploadingShotTasks.set(path, task);
+}
+
 async function pickPackageShot(index: number) {
   if (immutable.value) return;
   let path = "";
@@ -354,9 +373,14 @@ async function pickPackageShot(index: number) {
   } catch { return; }
   if (!path) return;
   const old = allPackages.value[index]?.shot;
-  if (old) uploadedShotIds.delete(old);
+  if (old) {
+    uploadedShotIds.delete(old);
+    uploadingShotTasks.delete(old);
+  }
   setPackageShot(index, path);
   screenshotId = "";
+  // 与 OCR 识别并行静默预上传取件截图，用户点击下单支付时免等待
+  preuploadCreateShot(path);
   const version = ++shotVersion;
   ocrBusyIndex.value = index;
   try {
@@ -547,6 +571,13 @@ async function submit() {
           const resolved = await Promise.all(
             uniquePaths.map(async (p) => {
               let sid = uploadedShotIds.get(p);
+              if (!sid) {
+                const pending = uploadingShotTasks.get(p);
+                if (pending) {
+                  const pre = await pending;
+                  if (pre) sid = pre;
+                }
+              }
               if (!sid) {
                 sid = await uploadParcelPhoto(null, p, "screenshot");
                 uploadedShotIds.set(p, sid);

@@ -555,7 +555,14 @@ async function correct() {
   }
   let uploadedShot: string | undefined;
   await run(async () => {
-    const shot = correctionShot.value ? await uploadParcelPhoto(id, correctionShot.value, "screenshot") : undefined;
+    let shot: string | undefined;
+    if (correctionShot.value) {
+      if (!correctionUploadedId && correctionUploadTask) {
+        const pre = await correctionUploadTask;
+        if (pre) correctionUploadedId = pre;
+      }
+      shot = correctionUploadedId || (await uploadParcelPhoto(id, correctionShot.value, "screenshot"));
+    }
     const changes: Record<string, unknown> = Object.fromEntries(
       Object.entries(correction).filter(([k, v]) => (!multi || k !== "pickupCode") && v.trim() && v !== order.value?.[k as keyof typeof correction]),
     );
@@ -608,24 +615,80 @@ const eventNames: Record<string, string> = {
   report: "问题已提交运营", refund: "运营已核定退款", "admin-confirm": "校区运营已核实收货", "auto-confirm": "满24小时自动确认收货",
 };
 
+let correctionUploadedId = "";
+let correctionUploadTask: Promise<string | null> | null = null;
+let reportUploadedId = "";
+let reportUploadTask: Promise<string | null> | null = null;
+
+function preuploadDetailShot(kind: "correct" | "report", path: string) {
+  if (!path || !id) return;
+  const stage = kind === "correct" ? "screenshot" : "exception";
+  if (kind === "correct") {
+    correctionUploadedId = "";
+    const task = uploadParcelPhoto(id, path, stage)
+      .then((pid) => {
+        if (correctionShot.value === path) {
+          correctionUploadedId = pid;
+          return pid;
+        }
+        return null;
+      })
+      .catch(() => null)
+      .finally(() => {
+        if (correctionUploadTask === task) correctionUploadTask = null;
+      });
+    correctionUploadTask = task;
+  } else {
+    reportUploadedId = "";
+    const task = uploadParcelPhoto(id, path, stage)
+      .then((pid) => {
+        if (reportShot.value === path) {
+          reportUploadedId = pid;
+          return pid;
+        }
+        return null;
+      })
+      .catch(() => null)
+      .finally(() => {
+        if (reportUploadTask === task) reportUploadTask = null;
+      });
+    reportUploadTask = task;
+  }
+}
+
 function openReport() {
   if (!has("report")) return contactService();
-  reason.value = ""; reportShot.value = ""; form.value = "report";
+  reason.value = "";
+  reportShot.value = "";
+  reportUploadedId = "";
+  reportUploadTask = null;
+  form.value = "report";
 }
 
 async function pick(kind: "correct" | "report") {
   try {
     const s = await choosePhoto(false);
+    if (!s) return;
     if (kind === "correct") correctionShot.value = s;
     else reportShot.value = s;
+    preuploadDetailShot(kind, s);
   } catch {}
 }
 
 async function report() {
   if (!reason.value.trim()) { toast("请填写具体情况"); return; }
   await run(async () => {
-    const photo = reportShot.value ? await uploadParcelPhoto(id, reportShot.value, "exception") : undefined;
+    let photo: string | undefined;
+    if (reportShot.value) {
+      if (!reportUploadedId && reportUploadTask) {
+        const pre = await reportUploadTask;
+        if (pre) reportUploadedId = pre;
+      }
+      photo = reportUploadedId || (await uploadParcelPhoto(id, reportShot.value, "exception"));
+    }
     await action("report", { reason: reason.value.trim(), ...(photo ? { photo } : {}) });
+    reportShot.value = "";
+    reportUploadedId = "";
     toast("已提交校区运营");
   });
 }
@@ -692,6 +755,40 @@ const surchargePreviewDiff = computed(() => {
   return Math.max(0, nextBase + surchargeExtraFen.value - o.fee);
 });
 
+const surchargeUploadedIds = reactive<Record<string, string>>({});
+const surchargePhotoState = reactive<Record<string, "" | "uploading" | "done" | "error">>({});
+const surchargeUploadTasks = new Map<string, Promise<string | null>>();
+
+function clearSurchargeDraftUploads() {
+  surchargeUploadTasks.clear();
+  for (const k of Object.keys(surchargeUploadedIds)) delete surchargeUploadedIds[k];
+  for (const k of Object.keys(surchargePhotoState)) delete surchargePhotoState[k];
+}
+
+function preuploadSurchargePhoto(path: string) {
+  if (!path || !id) return;
+  surchargePhotoState[path] = "uploading";
+  const task = uploadParcelPhoto(id, path, "surcharge")
+    .then((pid) => {
+      if (surchargePhotos.value.includes(path)) {
+        surchargeUploadedIds[path] = pid;
+        surchargePhotoState[path] = "done";
+        return pid;
+      }
+      return null;
+    })
+    .catch(() => {
+      if (surchargePhotos.value.includes(path)) {
+        surchargePhotoState[path] = "error";
+      }
+      return null;
+    })
+    .finally(() => {
+      if (surchargeUploadTasks.get(path) === task) surchargeUploadTasks.delete(path);
+    });
+  surchargeUploadTasks.set(path, task);
+}
+
 function openSurchargeSheet() {
   if (!has("request-surcharge") || busy.value) return;
   surchargeSizes.value = surchargeOriginalPackages.value.map((p) => p.size);
@@ -699,6 +796,7 @@ function openSurchargeSheet() {
   surchargeReason.value = "";
   for (const p of surchargePhotos.value) removeTempFile(p);
   surchargePhotos.value = [];
+  clearSurchargeDraftUploads();
   surchargeOpen.value = true;
 }
 
@@ -709,6 +807,7 @@ async function addSurchargePhotoFromSystem() {
     const path = await choosePhoto(true);
     if (path && surchargePhotos.value.length < 3) {
       surchargePhotos.value.push(path);
+      preuploadSurchargePhoto(path);
     }
   } catch {}
 }
@@ -726,12 +825,18 @@ function onSurchargePhotoCaptured(path: string) {
   surchargeCamOpen.value = false;
   if (path && surchargePhotos.value.length < 3) {
     surchargePhotos.value.push(path);
+    preuploadSurchargePhoto(path);
   }
 }
 
 function removeSurchargePhoto(idx: number) {
   const removed = surchargePhotos.value.splice(idx, 1)[0];
-  if (removed) removeTempFile(removed);
+  if (removed) {
+    delete surchargeUploadedIds[removed];
+    delete surchargePhotoState[removed];
+    surchargeUploadTasks.delete(removed);
+    removeTempFile(removed);
+  }
 }
 
 function previewSurchargeDraft(idx: number) {
@@ -792,7 +897,20 @@ async function submitSurcharge() {
       surchargeUploading.value = true;
       try {
         for (const localPath of surchargePhotos.value) {
-          const pid = await uploadParcelPhoto(id, localPath, "surcharge");
+          let pid = surchargeUploadedIds[localPath];
+          if (!pid) {
+            const pending = surchargeUploadTasks.get(localPath);
+            if (pending) {
+              const pre = await pending;
+              if (pre) pid = pre;
+            }
+          }
+          if (!pid) {
+            surchargePhotoState[localPath] = "uploading";
+            pid = await uploadParcelPhoto(id, localPath, "surcharge");
+            surchargeUploadedIds[localPath] = pid;
+            surchargePhotoState[localPath] = "done";
+          }
           uploadedIds.push(pid);
         }
       } catch (e) {
@@ -810,6 +928,7 @@ async function submitSurcharge() {
     });
     for (const p of surchargePhotos.value) removeTempFile(p);
     surchargePhotos.value = [];
+    clearSurchargeDraftUploads();
     surchargeOpen.value = false;
     toast("已发起加价申请，等待消费者确认支付");
   });
@@ -1330,6 +1449,9 @@ async function rejectSurcharge() {
               class="surcharge-photo-thumb-wrap"
             >
               <image class="surcharge-photo-thumb" :src="p" mode="aspectFill" @tap="previewSurchargeDraft(idx)" />
+              <text v-if="surchargePhotoState[p] === 'uploading' || surchargePhotoState[p] === 'done'" class="surcharge-photo-tag">
+                {{ surchargePhotoState[p] === "done" ? "已上传" : "上传中…" }}
+              </text>
               <view class="surcharge-photo-del" @tap.stop="removeSurchargePhoto(idx)">
                 <text>×</text>
               </view>
@@ -1556,4 +1678,5 @@ async function rejectSurcharge() {
 .detail-order-id__right { display: inline-flex; align-items: center; gap: 12rpx; }
 .detail-order-id__code { font-size: 24rpx; font-weight: 700; color: $p-sub; font-variant-numeric: tabular-nums; }
 .detail-order-id__copy { font-size: 22rpx; font-weight: 700; color: $p-brand; background: #eaf7ef; padding: 4rpx 14rpx; border-radius: 999rpx; }
+.surcharge-photo-tag { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-size: 18rpx; font-weight: 700; color: #fff; background: rgba(15, 23, 42, 0.62); padding: 3rpx 0; pointer-events: none; }
 </style>

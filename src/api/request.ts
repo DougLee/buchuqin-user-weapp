@@ -294,37 +294,101 @@ export async function uploadImage(filePath: string): Promise<string> {
   return body.data.url;
   // #endif
   // #ifndef H5
-  return new Promise<string>((resolve, reject) => {
-    uni.uploadFile({
-      url,
-      filePath,
-      name: "file",
-      header: token ? { Authorization: `Bearer ${token}` } : {},
-      success(res) {
-        if (getAuthToken() !== String(token || "")) {
-          reject(new ApiError("身份或校区已变化，请重试", "network")); return;
+  const FAST_SKIP_BYTES = 400 * 1024;
+  const getSize = (p: string): Promise<number> =>
+    new Promise((resolve) => {
+      try {
+        const fs = typeof uni.getFileSystemManager === "function" ? uni.getFileSystemManager() : null;
+        if (fs && typeof fs.getFileInfo === "function") {
+          fs.getFileInfo({
+            filePath: p,
+            success: (r) => resolve(typeof r?.size === "number" ? r.size : 0),
+            fail: () => resolve(0),
+          });
+          return;
         }
-        try {
-          const body = JSON.parse(res.data) as ApiResult<UploadResult>;
-          if (
-            res.statusCode >= 200 &&
-            res.statusCode < 300 &&
-            body.code === 0
-          ) {
-            resolve(body.data.url);
+      } catch {
+        /* ignore */
+      }
+      resolve(0);
+    });
+  const compressIfLarge = async (p: string): Promise<string> => {
+    const size = await getSize(p);
+    if (size > 0 && size <= FAST_SKIP_BYTES) return p;
+    return new Promise((resolve) => {
+      if (typeof uni.compressImage !== "function") {
+        resolve(p);
+        return;
+      }
+      uni.compressImage({
+        src: p,
+        quality: 75,
+        compressedWidth: 1600,
+        success: (r) => resolve(r?.tempFilePath || p),
+        fail: () => resolve(p),
+      });
+    });
+  };
+  const uploadOnce = (path: string) =>
+    new Promise<{ url?: string; error?: Error; retryable?: boolean }>((resolve) => {
+      uni.uploadFile({
+        url,
+        filePath: path,
+        name: "file",
+        timeout: 45000,
+        header: token ? { Authorization: `Bearer ${token}` } : {},
+        success(res) {
+          if (getAuthToken() !== String(token || "")) {
+            resolve({ error: new ApiError("身份或校区已变化，请重试", "network"), retryable: false });
             return;
           }
-          throw new Error(body.message || "图片上传失败");
-        } catch (error) {
-          uni.showToast({ title: "图片上传失败", icon: "none" });
-          reject(error instanceof Error ? error : new Error("图片上传失败"));
-        }
-      },
-      fail(error) {
-        uni.showToast({ title: "服务暂时不可用", icon: "none" });
-        reject(error);
-      },
+          try {
+            const body = JSON.parse(res.data) as ApiResult<UploadResult>;
+            if (res.statusCode >= 200 && res.statusCode < 300 && body.code === 0 && body.data?.url) {
+              resolve({ url: body.data.url });
+              return;
+            }
+            resolve({
+              error: new Error(body.message || "图片上传失败"),
+              retryable: res.statusCode >= 500 || res.statusCode === 429 || res.statusCode === 408,
+            });
+          } catch (error) {
+            resolve({
+              error: error instanceof Error ? error : new Error("图片上传失败"),
+              retryable: res.statusCode >= 500,
+            });
+          }
+        },
+        fail(error) {
+          resolve({
+            error: error instanceof Error ? error : new Error("服务暂时不可用"),
+            retryable: true,
+          });
+        },
+      });
     });
-  });
+  const compressed = await compressIfLarge(filePath);
+  try {
+    const candidates = compressed !== filePath ? [compressed, filePath] : [filePath, filePath];
+    let lastErr: Error = new Error("图片上传失败");
+    for (let i = 0; i < candidates.length; i++) {
+      if (i > 0) await new Promise((r) => setTimeout(r, 500));
+      const res = await uploadOnce(candidates[i]!);
+      if (res.url) return String(res.url);
+      lastErr = res.error || lastErr;
+      if (!res.retryable && candidates[i] === filePath) break;
+    }
+    uni.showToast({ title: lastErr.message || "图片上传失败", icon: "none" });
+    throw lastErr;
+  } finally {
+    if (compressed !== filePath) {
+      try {
+        const fs = typeof uni.getFileSystemManager === "function" ? uni.getFileSystemManager() : null;
+        fs?.unlink({ filePath: compressed, fail: () => undefined });
+      } catch {
+        /* ignore */
+      }
+    }
+  }
   // #endif
 }

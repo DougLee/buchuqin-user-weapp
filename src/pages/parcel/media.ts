@@ -65,7 +65,31 @@ export function removeTempFile(path?: string) {
   }
 }
 
-function compressPhoto(path: string): Promise<string> {
+const FAST_UPLOAD_SKIP_COMPRESS_BYTES = 400 * 1024;
+
+function getFileSize(path: string): Promise<number> {
+  return new Promise((resolve) => {
+    try {
+      const fs = typeof uni.getFileSystemManager === "function" ? uni.getFileSystemManager() : null;
+      if (fs && typeof fs.getFileInfo === "function") {
+        fs.getFileInfo({
+          filePath: path,
+          success: (r) => resolve(typeof r?.size === "number" ? r.size : 0),
+          fail: () => resolve(0),
+        });
+        return;
+      }
+    } catch {
+      /* ignore */
+    }
+    resolve(0);
+  });
+}
+
+async function compressPhoto(path: string): Promise<string> {
+  // 小程序内嵌 <camera resolution="medium"> 直拍图通常仅 100~250KB，直接跳过二次压缩省去 300~800ms
+  const size = await getFileSize(path);
+  if (size > 0 && size <= FAST_UPLOAD_SKIP_COMPRESS_BYTES) return path;
   return new Promise((resolve) => {
     if (typeof uni.compressImage !== "function") {
       resolve(path);
@@ -166,23 +190,27 @@ export interface PickupOcrResult {
   phone: string;
   message?: string;
 }
-export function ocrPickupPhoto(path: string): Promise<PickupOcrResult> {
+export async function ocrPickupPhoto(path: string): Promise<PickupOcrResult> {
   const owner = token();
   if (!owner) {
-    return Promise.resolve({
+    return {
       available: false,
       pickupCode: "",
       phoneTail: "",
       phone: "",
       message: "请重新登录",
-    });
+    };
   }
+  const compressed = await compressPhoto(path);
   return new Promise((resolve) =>
     uni.uploadFile({
       url: BASE_URL + "/parcel/ocr-pickup",
-      filePath: path,
+      filePath: compressed,
       name: "file",
       header: { Authorization: "Bearer " + owner },
+      complete: () => {
+        if (compressed !== path) removeTempFile(compressed);
+      },
       success: (r) => {
         if (owner !== token()) {
           resolve({
