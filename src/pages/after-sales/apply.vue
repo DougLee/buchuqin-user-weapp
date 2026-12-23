@@ -16,6 +16,7 @@ setupDefaultShare();
 const orderId = ref(""),
   /** IKKTWM 售后页浮动客服入口（道哥 2026-10-11） */
   serviceOpen = ref(false),
+  camOpen = ref(false),
   submitting = ref(false),
   uploading = ref(false),
   /** IKHZKA v2：订单商品行（部分退款勾选用） */
@@ -191,6 +192,7 @@ async function submit() {
         ></view
       ><text class="label">问题描述</text
       ><textarea
+        v-if="!camOpen"
         v-model="form.description"
         maxlength="300"
         placeholder="请说明商品出现了什么问题"
@@ -200,7 +202,7 @@ async function submit() {
         >退款原因至少 5 个字，还需输入 {{ 5 - form.description.length }} 字</text
       ><text class="label">问题凭证</text
       ><view class="proof"><view v-for="image in form.images" :key="image" class="proof-item"><image :src="api.toAbsoluteUrl(image)" mode="aspectFill" @tap="uni.previewImage({ current: image, urls: form.images.map(api.toAbsoluteUrl) })" /><button :disabled="uploading || submitting" @tap="form.images = form.images.filter(url => url !== image)">移除</button></view></view>
-      <ProofImagePicker v-model="form.images" :max="3" :disabled="submitting || !orderLoaded" label="上传问题凭证（至少1张）" @busy="uploading = $event" />
+      <ProofImagePicker v-model="form.images" :max="3" :disabled="submitting || !orderLoaded" label="上传问题凭证（至少1张）" @busy="uploading = $event" @camera-open="camOpen = $event" />
       </view
     ><button
       class="primary-btn"

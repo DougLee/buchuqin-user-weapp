@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { choosePhoto, removeTempFile, uploadParcelPhoto } from "./media";
-import ParcelLiveCamera from "./ParcelLiveCamera.vue";
+import LiveCameraOverlay from "../../components/LiveCameraOverlay.vue";
 import PhotoLightbox from "./PhotoLightbox.vue";
 import { sizeLabels, toast } from "./ui";
 import type { ParcelMode, ParcelPackageItem, PickupPhotoItem } from "../../api/parcel";
@@ -537,7 +537,7 @@ async function usePhoto() {
       }}
     </text>
     <PhotoLightbox :visible="lightboxOpen" :urls="lightboxUrls" :initial-index="lightboxIndex" @close="lightboxOpen = false" />
-    <ParcelLiveCamera
+    <LiveCameraOverlay
       :visible="liveCamOpen"
       :title="liveCamTitle"
       :hint="liveCamHint"

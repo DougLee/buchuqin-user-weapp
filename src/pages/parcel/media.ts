@@ -3,14 +3,20 @@ import type { ApiResult } from "../../types";
 const photoPath = (order: string) =>
   BASE_URL + "/parcel/orders/" + encodeURIComponent(order) + "/photos";
 const token = () => String(uni.getStorageSync("token") || "");
-export function choosePhoto(live: boolean): Promise<string> {
+export function choosePhoto(source: boolean | "album"): Promise<string> {
+  const sourceType =
+    source === "album"
+      ? ["album"]
+      : source
+        ? ["camera"]
+        : ["album", "camera"];
   return new Promise((resolve, reject) => {
     const wxApi = (globalThis as { wx?: { chooseMedia?: (o: Record<string, unknown>) => void } }).wx;
     if (wxApi && typeof wxApi.chooseMedia === "function") {
       wxApi.chooseMedia({
         count: 1,
         mediaType: ["image"],
-        sourceType: live ? ["camera"] : ["album", "camera"],
+        sourceType,
         sizeType: ["compressed"],
         camera: "back",
         success: (r: { tempFiles?: Array<{ tempFilePath?: string }> }) => {
@@ -24,7 +30,7 @@ export function choosePhoto(live: boolean): Promise<string> {
     }
     uni.chooseImage({
       count: 1,
-      sourceType: live ? ["camera"] : ["album", "camera"],
+      sourceType,
       sizeType: ["compressed"],
       success: (r) =>
         resolve(

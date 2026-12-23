@@ -4,8 +4,9 @@ import { computed, nextTick, reactive, ref, watch } from "vue";
 import { api } from "../../api";
 import { parcelApi, type Entry, type ParcelCoupon, type ParcelMode, type ParcelOrder, type ParcelQuote, type ParcelSize, type QuoteInput } from "../../api/parcel";
 import { useSessionStore } from "../../stores/session";
+import LiveCameraOverlay from "../../components/LiveCameraOverlay.vue";
 import ServiceSheet from "../../components/ServiceSheet.vue";
-import { choosePhoto, ocrPickupPhoto, uploadParcelPhoto } from "./media";
+import { choosePhoto, ocrPickupPhoto, removeTempFile, uploadParcelPhoto } from "./media";
 import ParcelFeeSheet from "./ParcelFeeSheet.vue";
 import ParcelPackageListCard from "./ParcelPackageListCard.vue";
 import ParcelPriceGuideCard from "./ParcelPriceGuideCard.vue";
@@ -42,8 +43,16 @@ function hideAlertBanner() {
   if (alertTimer) clearTimeout(alertTimer);
   alertBanner.value = "";
 }
+const shotCamIndex = ref<number | null>(null);
+const cameraTempFiles = new Set<string>();
+const supportsShotLiveCam =
+  typeof uni.createCameraContext === "function" &&
+  typeof uni.showActionSheet === "function";
+
 onUnload(() => {
   if (alertTimer) clearTimeout(alertTimer);
+  for (const p of cameraTempFiles) removeTempFile(p);
+  cameraTempFiles.clear();
 });
 const ocrBusyIndex = ref<number | null>(null);
 const ocrNote = ref("");
@@ -365,18 +374,18 @@ function preuploadCreateShot(path: string) {
   uploadingShotTasks.set(path, task);
 }
 
-async function pickPackageShot(index: number) {
-  if (immutable.value) return;
-  let path = "";
-  try {
-    path = await choosePhoto(false);
-  } catch { return; }
+async function applyPickedPackageShot(index: number, path: string, fromCamera = false) {
   if (!path) return;
   const old = allPackages.value[index]?.shot;
   if (old) {
     uploadedShotIds.delete(old);
     uploadingShotTasks.delete(old);
+    if (cameraTempFiles.has(old) && old !== path) {
+      removeTempFile(old);
+      cameraTempFiles.delete(old);
+    }
   }
+  if (fromCamera) cameraTempFiles.add(path);
   setPackageShot(index, path);
   screenshotId = "";
   // 与 OCR 识别并行静默预上传取件截图，用户点击下单支付时免等待
@@ -425,6 +434,49 @@ async function pickPackageShot(index: number) {
   }
 }
 
+async function pickPackageShot(index: number) {
+  if (immutable.value) return;
+  let source: boolean | "album" = false;
+  if (supportsShotLiveCam) {
+    const choice = await new Promise<number>((resolve) => {
+      uni.showActionSheet({
+        itemList: ["从相册选择截图", "现场拍照（不存相册）"],
+        success: (r) => resolve(r.tapIndex),
+        fail: () => resolve(-1),
+      });
+    });
+    if (choice === -1) return;
+    if (choice === 1) {
+      shotCamIndex.value = index;
+      return;
+    }
+    source = "album";
+  }
+  let path = "";
+  try {
+    path = await choosePhoto(source);
+  } catch { return; }
+  await applyPickedPackageShot(index, path, false);
+}
+
+function onCreateCamCaptured(path: string) {
+  const idx = shotCamIndex.value;
+  shotCamIndex.value = null;
+  if (idx !== null && path) {
+    void applyPickedPackageShot(idx, path, true);
+  }
+}
+
+async function onCreateCamFallback() {
+  const idx = shotCamIndex.value;
+  shotCamIndex.value = null;
+  if (idx === null) return;
+  try {
+    const path = await choosePhoto(true);
+    if (path) await applyPickedPackageShot(idx, path, false);
+  } catch {}
+}
+
 async function pickShot() {
   await pickPackageShot(0);
 }
@@ -440,7 +492,14 @@ const previewShot = (currentPath?: string) => {
 const removePackageShot = (index: number) => {
   if (immutable.value) return;
   const removed = allPackages.value[index]?.shot;
-  if (removed) uploadedShotIds.delete(removed);
+  if (removed) {
+    uploadedShotIds.delete(removed);
+    uploadingShotTasks.delete(removed);
+    if (cameraTempFiles.has(removed)) {
+      removeTempFile(removed);
+      cameraTempFiles.delete(removed);
+    }
+  }
   setPackageShot(index, "");
   if (!shots.value.length) {
     shotVersion++;
@@ -777,6 +836,7 @@ async function submit() {
           <text class="remark-card__opt">选填 · {{ form.remark.length }}/120</text>
         </view>
         <textarea
+          v-if="shotCamIndex === null"
           v-model="form.remark"
           class="remark-card__input"
           :disabled="immutable"
@@ -881,6 +941,15 @@ async function submit() {
       </view>
 
       <PhotoLightbox :visible="lightboxOpen" :urls="shots" :initial-index="lightboxIndex" @close="lightboxOpen = false" />
+      <LiveCameraOverlay
+        :visible="shotCamIndex !== null"
+        title="拍摄取件码凭证"
+        hint="拍清取件码或短信内容，系统将自动识别并填充"
+        fallback-label="系统相机"
+        @capture="onCreateCamCaptured"
+        @fallback="onCreateCamFallback"
+        @close="shotCamIndex = null"
+      />
       <ServiceSheet :visible="serviceOpen" @close="serviceOpen = false" />
     </template>
   </view>

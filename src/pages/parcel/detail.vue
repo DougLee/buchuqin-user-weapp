@@ -7,7 +7,7 @@ import { preloadPayTemplates, requestSubscribeAuth } from "../../utils/payment";
 import { wxLoginCode } from "../../utils/wxAuth";
 import { choosePhoto, downloadPhoto, removeTempFile, uploadParcelPhoto } from "./media";
 import ParcelBuyerReceiptCard from "./ParcelBuyerReceiptCard.vue";
-import ParcelLiveCamera from "./ParcelLiveCamera.vue";
+import LiveCameraOverlay from "../../components/LiveCameraOverlay.vue";
 import ParcelOrderOpsCard from "./ParcelOrderOpsCard.vue";
 import ParcelPackagesCard from "./ParcelPackagesCard.vue";
 import ParcelRunnerTaskCard from "./ParcelRunnerTaskCard.vue";
@@ -43,7 +43,8 @@ const surchargeSizes = ref<ParcelSize[]>([]);
 const surchargeExtraYuan = ref("");
 const surchargeReason = ref("");
 const surchargePhotos = ref<string[]>([]);
-const liveCamMode = ref<"" | "surcharge" | "report">("");
+const liveCamMode = ref<"" | "surcharge" | "report" | "correct">("");
+const detailTempFiles = new Set<string>();
 const detailCamBanner = ref("");
 let detailCamBannerTimer: ReturnType<typeof setTimeout> | undefined;
 const surchargeUploading = ref(false);
@@ -438,6 +439,8 @@ onUnload(() => {
   clearSurchargeProofs();
   for (const p of surchargePhotos.value) removeTempFile(p);
   surchargePhotos.value = [];
+  for (const p of detailTempFiles) removeTempFile(p);
+  detailTempFiles.clear();
 });
 
 async function run(fn: () => Promise<void>) {
@@ -702,10 +705,10 @@ function openReport() {
   form.value = "report";
 }
 
-async function pickFromSystem(live: boolean) {
+async function pickFromSystem(source: boolean | "album") {
   pickingSystemMedia = true;
   try {
-    return await choosePhoto(live);
+    return await choosePhoto(source);
   } finally {
     setTimeout(() => { pickingSystemMedia = false; }, 400);
   }
@@ -734,8 +737,25 @@ async function pick(kind: "correct" | "report") {
     liveCamMode.value = "report";
     return;
   }
+  let source: boolean | "album" = false;
+  if (kind === "correct" && supportsLiveCam && typeof uni.showActionSheet === "function") {
+    const choice = await new Promise<number>((resolve) => {
+      uni.showActionSheet({
+        itemList: ["从相册选择截图", "现场拍照（不存相册）"],
+        success: (r) => resolve(r.tapIndex),
+        fail: () => resolve(-1),
+      });
+    });
+    if (choice === -1) return;
+    if (choice === 1) {
+      detailCamBanner.value = "";
+      liveCamMode.value = "correct";
+      return;
+    }
+    source = "album";
+  }
   try {
-    const s = await pickFromSystem(false);
+    const s = await pickFromSystem(source);
     if (!s) return;
     if (kind === "correct") correctionShot.value = s;
     else reportShot.value = s;
@@ -750,6 +770,16 @@ async function pickReportFromSystem() {
     if (!s) return;
     reportShot.value = s;
     preuploadDetailShot("report", s);
+  } catch {}
+}
+
+async function pickCorrectFromSystem() {
+  liveCamMode.value = "";
+  try {
+    const s = await pickFromSystem(false);
+    if (!s) return;
+    correctionShot.value = s;
+    preuploadDetailShot("correct", s);
   } catch {}
 }
 
@@ -903,8 +933,16 @@ function addSurchargePhoto() {
 function onDetailCamCaptured(path: string) {
   if (!path) return;
   if (liveCamMode.value === "report") {
+    detailTempFiles.add(path);
     reportShot.value = path;
     preuploadDetailShot("report", path);
+    closeDetailCam();
+    return;
+  }
+  if (liveCamMode.value === "correct") {
+    detailTempFiles.add(path);
+    correctionShot.value = path;
+    preuploadDetailShot("correct", path);
     closeDetailCam();
     return;
   }
@@ -927,18 +965,26 @@ function onDetailCamFallback() {
     void pickReportFromSystem();
     return;
   }
+  if (liveCamMode.value === "correct") {
+    void pickCorrectFromSystem();
+    return;
+  }
   void addSurchargePhotoFromSystem();
 }
 
 const detailCamTitle = computed(() =>
   liveCamMode.value === "report"
     ? "拍摄现场凭证"
-    : `拍摄规格证明（${surchargePhotos.value.length}/3）`,
+    : liveCamMode.value === "correct"
+      ? "拍摄补正取件凭证"
+      : `拍摄规格证明（${surchargePhotos.value.length}/3）`,
 );
 const detailCamHint = computed(() =>
   liveCamMode.value === "report"
     ? "拍清包裹异常或现场情况，便于校区运营快速处理"
-    : "拍清包裹实际大小/超重情况，方便消费者核实同意",
+    : liveCamMode.value === "correct"
+      ? "拍清最新取件码或短信凭证，便于跑腿员核对取件"
+      : "拍清包裹实际大小/超重情况，方便消费者核实同意",
 );
 const detailCamDoneLabel = computed(() =>
   liveCamMode.value === "surcharge" && surchargePhotos.value.length > 0
@@ -946,7 +992,7 @@ const detailCamDoneLabel = computed(() =>
     : "",
 );
 const detailCamFallbackLabel = computed(() =>
-  liveCamMode.value === "report" ? "相册/相机" : "系统相机",
+  liveCamMode.value === "report" || liveCamMode.value === "correct" ? "相册/相机" : "系统相机",
 );
 
 function removeSurchargePhoto(idx: number) {
@@ -1631,7 +1677,7 @@ async function rejectSurcharge() {
       </view>
       <ServiceSheet :visible="wechatModal" :contact="serviceContact" @close="wechatModal = false" />
       <PhotoLightbox :visible="lightboxOpen" :urls="lightboxUrls" :initial-index="lightboxIndex" @close="lightboxOpen = false" />
-      <ParcelLiveCamera
+      <LiveCameraOverlay
         :visible="!!liveCamMode"
         :title="detailCamTitle"
         :hint="detailCamHint"

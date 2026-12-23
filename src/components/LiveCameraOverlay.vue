@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
-import { toast } from "./ui";
 
 const props = defineProps<{
   visible: boolean;
@@ -21,6 +20,10 @@ const flash = ref<"auto" | "on" | "off">("auto");
 const taking = ref(false);
 const initFailed = ref(false);
 
+function tip(title: string) {
+  uni.showToast({ title, icon: "none" });
+}
+
 watch(
   () => props.visible,
   (open) => {
@@ -37,7 +40,7 @@ function cycleFlash() {
 
 function onCameraError() {
   initFailed.value = true;
-  toast("未开启摄像头权限，已切换系统相机");
+  tip("未开启摄像头权限，已切换系统相机");
   emit("fallback");
 }
 
@@ -52,13 +55,11 @@ function shoot() {
         taking.value = false;
         const path = res?.tempImagePath || "";
         if (path) emit("capture", path);
-        else {
-          toast("拍照未返回图片，请重试");
-        }
+        else tip("拍照未返回图片，请重试");
       },
       fail: () => {
         taking.value = false;
-        toast("拍照失败，已切换系统相机");
+        tip("拍照失败，已切换系统相机");
         emit("fallback");
       },
     });

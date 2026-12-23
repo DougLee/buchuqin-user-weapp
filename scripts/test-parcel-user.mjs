@@ -80,7 +80,7 @@ function page(name, exposed, api, extra = {}, globals = {}) {
     },
     "./ParcelDock.vue": {},
     "./ParcelTakeBar.vue": {},
-    "./ParcelLiveCamera.vue": {},
+    "../../components/LiveCameraOverlay.vue": {},
     ...extra,
   };
   vm.runInNewContext(js, {
