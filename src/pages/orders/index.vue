@@ -162,7 +162,11 @@ async function pay(order: UserOrderRow) {
 function formatOrderDate(iso: string) {
   const ms = new Date(iso).getTime();
   if (!Number.isFinite(ms)) return '—';
-  return new Date(ms + 8 * 3600000).toISOString().slice(0, 19).replace('T', ' ');
+  const dt = new Date(ms + 8 * 3600000).toISOString();
+  const nowYear = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 4);
+  return dt.slice(0, 4) === nowYear
+    ? `${dt.slice(5, 10)} ${dt.slice(11, 16)}`
+    : `${dt.slice(0, 10)} ${dt.slice(11, 16)}`;
 }
 onShow(() => { void preloadPayTemplates(); void load(); });
 onHide(() => { generation++; loading.value = false; loadingMore.value = false; });
@@ -179,13 +183,18 @@ onPullDownRefresh(async () => { try { await load(); } finally { uni.stopPullDown
     <view v-else-if="!orders.length && !partial.length" class="empty"><text class="empty__title">这里还没有订单</text><text class="muted">{{ channels.length ? '商城与跑腿订单都会显示在这里' : '下单后可在这里查看订单进度' }}</text></view>
     <template v-else>
       <view v-for="order in orders" :key="order.key" class="order card" @tap="open(order)">
-        <view class="order__head"><view><text v-if="channels.length" class="order-channel" :class="{ night: order.businessType === 'night', parcel: order.businessType === 'parcel' }">{{ order.businessType === 'night' ? '夜宵单' : order.businessType === 'parcel' ? '跑腿单' : '白天单' }}</text><text>订单 {{ order.orderNo.slice(-8) }}</text></view><text class="order__status">{{ order.statusText }}</text></view>
+        <view class="order__head">
+          <view class="order__head-left">
+            <text v-if="channels.length" class="order-channel" :class="{ night: order.businessType === 'night', parcel: order.businessType === 'parcel' }">{{ order.businessType === 'night' ? '夜宵单' : order.businessType === 'parcel' ? '跑腿单' : '白天单' }}</text>
+            <text class="order__time">{{ formatOrderDate(order.createdAt) }}</text>
+          </view>
+          <text class="order__status">{{ order.statusText }}</text>
+        </view>
         <view v-if="order.businessType === 'parcel'" class="order__parcel">
           <text class="order__parcel-route">{{ order.deliveryText }}</text>
           <text class="order__parcel-spec">{{ order.items[0]?.name || '跑腿服务' }}</text>
         </view>
         <view v-else class="order__goods"><image v-for="(line, index) in order.items.slice(0, 3)" :key="`${line.id}:${index}`" :src="line.image" mode="aspectFit" /><text class="muted">共 {{ order.items.reduce((n, i) => n + i.quantity, 0) }} 件</text></view>
-        <text class="order-date">{{ formatOrderDate(order.createdAt) }}</text>
         <view class="order__bottom"><text>{{ order.businessType === 'parcel' ? '点击查看取件与收货进度' : order.deliveryText }}</text><text class="order__price">{{ amountLabel(order) }} ¥{{ fenToYuan(order.payableAmount) }}</text></view>
         <view v-if="order.status === 'pending-payment'" class="order__pay" @tap.stop><text class="order__countdown">{{ countdownText(order) }}</text><button class="order__pay-btn" :disabled="!!paying" @tap="pay(order)">{{ paying === order.key ? '正在支付…' : '去支付' }}</button></view>
       </view>
@@ -235,7 +244,19 @@ onPullDownRefresh(async () => { try { await load(); } finally { uni.stopPullDown
   gap: 16rpx;
 }
 .order__head {
+  align-items: center;
   font-weight: 800;
+}
+.order__head-left {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.order__time {
+  font-size: 25rpx;
+  font-weight: 700;
+  color: #526158;
+  font-variant-numeric: tabular-nums;
 }
 .order__status {
   color: $primary-dark;
@@ -337,7 +358,7 @@ onPullDownRefresh(async () => { try { await load(); } finally { uni.stopPullDown
 .order-channel.night { background: #253f31; color: #ffe0a0; }
 .order-channel.parcel { background: #e6f7ec; color: #0f7a38; font-weight: 700; }
 .order__parcel {
-  margin: 20rpx 0 14rpx;
+  margin: 20rpx 0 18rpx;
   padding: 20rpx 22rpx;
   border-radius: 18rpx;
   background: #f6fbf8;
@@ -356,7 +377,6 @@ onPullDownRefresh(async () => { try { await load(); } finally { uni.stopPullDown
   color: #476855;
   font-weight: 600;
 }
-.order-date { display: block; font-size: 22rpx; color: #849184; margin-bottom: 16rpx; }
 .order-warning { padding: 22rpx; background: #fff2d6; color: #725829; font-size: 24rpx; border-radius: 20rpx; margin-bottom: 20rpx; }
 .order-warning button { font-size: 24rpx; margin-top: 14rpx; }
 </style>
