@@ -43,13 +43,17 @@ const surchargeSizes = ref<ParcelSize[]>([]);
 const surchargeExtraYuan = ref("");
 const surchargeReason = ref("");
 const surchargePhotos = ref<string[]>([]);
-const surchargeCamOpen = ref(false);
+const liveCamMode = ref<"" | "surcharge" | "report">("");
+const detailCamBanner = ref("");
+let detailCamBannerTimer: ReturnType<typeof setTimeout> | undefined;
 const surchargeUploading = ref(false);
 const surchargeProofUrls = reactive<Record<string, string>>({});
 const surchargeConfirmingId = ref("");
 const surchargeRefreshing = ref(false);
 let surchargeSyncTimer: ReturnType<typeof setTimeout> | undefined;
-const supportsSurchargeCam = typeof uni.createCameraContext === "function";
+let interventionTimer: ReturnType<typeof setTimeout> | undefined;
+let pickingSystemMedia = false;
+const supportsLiveCam = typeof uni.createCameraContext === "function";
 const SURCHARGE_EXTRA_PRESETS = ["", "1", "2", "3", "5"];
 const SIZE_ORDER: Record<ParcelSize, number> = { small: 0, medium: 1, large: 2 };
 const SIZES: ParcelSize[] = ["small", "medium", "large"];
@@ -339,12 +343,18 @@ async function loadEntry() {
 }
 
 const isTerminalStatus = (status?: string) => status === "completed" || status === "closed";
-const needsClock = (o?: ParcelOrder) =>
+// 仅在真正显示秒级倒计时（待支付 / 待接单）时才开 1 秒心跳；待取件阶段不再每秒重渲染 1600 行页面，改用单次超时定时器！
+const needsSecondClock = (o?: ParcelOrder) =>
   !!o &&
   !isTerminalStatus(o.status) &&
-  (o.status === "pending_payment" ||
-    o.status === "waiting" ||
-    (o.status === "accepted" && !o.pickedAt && !!o.interventionAt));
+  (o.status === "pending_payment" || o.status === "waiting");
+
+function clearInterventionTimer() {
+  if (interventionTimer !== undefined) {
+    clearTimeout(interventionTimer);
+    interventionTimer = undefined;
+  }
+}
 
 function stopTimers() {
   if (clock !== undefined) {
@@ -355,6 +365,7 @@ function stopTimers() {
     clearInterval(poll);
     poll = undefined;
   }
+  clearInterventionTimer();
   if (surchargeSyncTimer !== undefined) {
     clearTimeout(surchargeSyncTimer);
     surchargeSyncTimer = undefined;
@@ -367,9 +378,11 @@ function syncTimers() {
     return;
   }
   if (poll === undefined) {
-    poll = setInterval(() => { if (!busy.value) void reload(); }, 10000);
+    poll = setInterval(() => {
+      if (!busy.value && !liveCamMode.value) void reload();
+    }, 10000);
   }
-  if (needsClock(order.value)) {
+  if (needsSecondClock(order.value)) {
     if (clock === undefined) {
       now.value = Date.now();
       clock = setInterval(() => { now.value = Date.now(); }, 1000);
@@ -378,25 +391,49 @@ function syncTimers() {
     clearInterval(clock);
     clock = undefined;
   }
+  clearInterventionTimer();
+  const o = order.value;
+  if (isBuyer.value && o?.status === "accepted" && !o.pickedAt && o.interventionAt) {
+    const msLeft = new Date(o.interventionAt).getTime() - Date.now();
+    if (msLeft > 0) {
+      interventionTimer = setTimeout(() => {
+        now.value = Date.now();
+        interventionTimer = undefined;
+      }, Math.min(msLeft + 250, 2147483000));
+    } else {
+      now.value = Date.now();
+    }
+  }
 }
 
 watch(() => `${order.value?.status || ""}:${order.value?.pickedAt || ""}:${order.value?.interventionAt || ""}`, syncTimers);
 
 onShow(() => {
+  const fromPicker = pickingSystemMedia;
+  pickingSystemMedia = false;
   visible = true;
   void preloadPayTemplates();
   now.value = Date.now();
-  void reload(true);
+  // 从系统相册/相机返回时保留已渲染页面并静默刷新，不再整页白屏闪「正在核对订单…」
+  void reload(!(fromPicker && current.value && !!order.value));
   void loadEntry();
   syncTimers();
 });
 
 function hide() {
-  visible = false; entryVersion++; invalidateRead(); current.value = false; clearPhoto();
+  visible = false; entryVersion++; invalidateRead();
+  if (!pickingSystemMedia) current.value = false;
+  clearPhoto();
   stopTimers();
 }
 onHide(hide);
 onUnload(() => {
+  pickingSystemMedia = false;
+  liveCamMode.value = "";
+  if (detailCamBannerTimer !== undefined) {
+    clearTimeout(detailCamBannerTimer);
+    detailCamBannerTimer = undefined;
+  }
   hide();
   clearSurchargeProofs();
   for (const p of surchargePhotos.value) removeTempFile(p);
@@ -665,13 +702,54 @@ function openReport() {
   form.value = "report";
 }
 
-async function pick(kind: "correct" | "report") {
+async function pickFromSystem(live: boolean) {
+  pickingSystemMedia = true;
   try {
-    const s = await choosePhoto(false);
+    return await choosePhoto(live);
+  } finally {
+    setTimeout(() => { pickingSystemMedia = false; }, 400);
+  }
+}
+
+function flashDetailCamBanner(msg: string) {
+  if (detailCamBannerTimer !== undefined) {
+    clearTimeout(detailCamBannerTimer);
+    detailCamBannerTimer = undefined;
+  }
+  detailCamBanner.value = msg;
+  detailCamBannerTimer = setTimeout(() => {
+    detailCamBanner.value = "";
+    detailCamBannerTimer = undefined;
+  }, 1600);
+}
+
+function closeDetailCam() {
+  liveCamMode.value = "";
+  detailCamBanner.value = "";
+}
+
+async function pick(kind: "correct" | "report") {
+  if (kind === "report" && supportsLiveCam) {
+    detailCamBanner.value = "";
+    liveCamMode.value = "report";
+    return;
+  }
+  try {
+    const s = await pickFromSystem(false);
     if (!s) return;
     if (kind === "correct") correctionShot.value = s;
     else reportShot.value = s;
     preuploadDetailShot(kind, s);
+  } catch {}
+}
+
+async function pickReportFromSystem() {
+  liveCamMode.value = "";
+  try {
+    const s = await pickFromSystem(false);
+    if (!s) return;
+    reportShot.value = s;
+    preuploadDetailShot("report", s);
   } catch {}
 }
 
@@ -801,10 +879,10 @@ function openSurchargeSheet() {
 }
 
 async function addSurchargePhotoFromSystem() {
-  surchargeCamOpen.value = false;
+  liveCamMode.value = "";
   if (surchargePhotos.value.length >= 3) return;
   try {
-    const path = await choosePhoto(true);
+    const path = await pickFromSystem(true);
     if (path && surchargePhotos.value.length < 3) {
       surchargePhotos.value.push(path);
       preuploadSurchargePhoto(path);
@@ -814,20 +892,62 @@ async function addSurchargePhotoFromSystem() {
 
 function addSurchargePhoto() {
   if (busy.value || surchargeUploading.value || surchargePhotos.value.length >= 3) return;
-  if (supportsSurchargeCam) {
-    surchargeCamOpen.value = true;
+  if (supportsLiveCam) {
+    detailCamBanner.value = "";
+    liveCamMode.value = "surcharge";
     return;
   }
   void addSurchargePhotoFromSystem();
 }
 
-function onSurchargePhotoCaptured(path: string) {
-  surchargeCamOpen.value = false;
-  if (path && surchargePhotos.value.length < 3) {
-    surchargePhotos.value.push(path);
-    preuploadSurchargePhoto(path);
+function onDetailCamCaptured(path: string) {
+  if (!path) return;
+  if (liveCamMode.value === "report") {
+    reportShot.value = path;
+    preuploadDetailShot("report", path);
+    closeDetailCam();
+    return;
+  }
+  if (liveCamMode.value === "surcharge") {
+    if (surchargePhotos.value.length < 3) {
+      surchargePhotos.value.push(path);
+      preuploadSurchargePhoto(path);
+    }
+    // 加价证明支持同一相机界面连拍 1~3 张，拍满 3 张自动退出，避免反复开关重建原生 <camera>
+    if (surchargePhotos.value.length >= 3) {
+      closeDetailCam();
+    } else {
+      flashDetailCamBanner(`✓ 已拍 ${surchargePhotos.value.length}/3 张，可继续拍摄或点右下角完成`);
+    }
   }
 }
+
+function onDetailCamFallback() {
+  if (liveCamMode.value === "report") {
+    void pickReportFromSystem();
+    return;
+  }
+  void addSurchargePhotoFromSystem();
+}
+
+const detailCamTitle = computed(() =>
+  liveCamMode.value === "report"
+    ? "拍摄现场凭证"
+    : `拍摄规格证明（${surchargePhotos.value.length}/3）`,
+);
+const detailCamHint = computed(() =>
+  liveCamMode.value === "report"
+    ? "拍清包裹异常或现场情况，便于校区运营快速处理"
+    : "拍清包裹实际大小/超重情况，方便消费者核实同意",
+);
+const detailCamDoneLabel = computed(() =>
+  liveCamMode.value === "surcharge" && surchargePhotos.value.length > 0
+    ? `完成(${surchargePhotos.value.length})`
+    : "",
+);
+const detailCamFallbackLabel = computed(() =>
+  liveCamMode.value === "report" ? "相册/相机" : "系统相机",
+);
 
 function removeSurchargePhoto(idx: number) {
   const removed = surchargePhotos.value.splice(idx, 1)[0];
@@ -1389,9 +1509,9 @@ async function rejectSurcharge() {
         </view>
       </view>
 
-      <!-- 跑腿员发起规格不符加价弹窗 -->
-      <view v-if="surchargeOpen" class="p-mask" @tap="!busy && (surchargeOpen = false)" />
-      <view v-if="surchargeOpen" class="report-sheet" @tap.stop>
+      <!-- 跑腿员发起规格不符加价弹窗（打开相机时暂隐底栏与原生 textarea，消除原生组件叠层卡顿） -->
+      <view v-if="surchargeOpen && liveCamMode !== 'surcharge'" class="p-mask" @tap="!busy && (surchargeOpen = false)" />
+      <view v-if="surchargeOpen && liveCamMode !== 'surcharge'" class="report-sheet" @tap.stop>
         <view class="report-sheet__handle" />
         <view class="report-sheet__head">
           <text class="report-sheet__title">货物规格不符 · 发起加价</text>
@@ -1477,9 +1597,9 @@ async function rejectSurcharge() {
         </view>
       </view>
 
-      <!-- 反馈问题 / 无法拍照报异常 底部半屏弹窗（无论在页面顶部还是底部点击均即时弹出） -->
-      <view v-if="form === 'report'" class="p-mask" @tap="form = null" />
-      <view v-if="form === 'report'" class="report-sheet" @tap.stop>
+      <!-- 反馈问题 / 无法拍照报异常 底部半屏弹窗（打开相机时暂隐，避免原生 textarea 叠层） -->
+      <view v-if="form === 'report' && liveCamMode !== 'report'" class="p-mask" @tap="form = null" />
+      <view v-if="form === 'report' && liveCamMode !== 'report'" class="report-sheet" @tap.stop>
         <view class="report-sheet__handle" />
         <view class="report-sheet__head">
           <text class="report-sheet__title">{{ order.status === "completed" ? "申请售后" : "反馈问题 / 报异常" }}</text>
@@ -1512,12 +1632,15 @@ async function rejectSurcharge() {
       <ServiceSheet :visible="wechatModal" :contact="serviceContact" @close="wechatModal = false" />
       <PhotoLightbox :visible="lightboxOpen" :urls="lightboxUrls" :initial-index="lightboxIndex" @close="lightboxOpen = false" />
       <ParcelLiveCamera
-        :visible="surchargeCamOpen"
-        title="拍摄规格证明"
-        hint="拍清包裹实际大小/超重情况，方便消费者核实同意"
-        @capture="onSurchargePhotoCaptured"
-        @fallback="addSurchargePhotoFromSystem"
-        @close="surchargeCamOpen = false"
+        :visible="!!liveCamMode"
+        :title="detailCamTitle"
+        :hint="detailCamHint"
+        :done-label="detailCamDoneLabel"
+        :fallback-label="detailCamFallbackLabel"
+        :status-banner="detailCamBanner"
+        @capture="onDetailCamCaptured"
+        @fallback="onDetailCamFallback"
+        @close="closeDetailCam"
       />
     </view>
   </view>

@@ -6,6 +6,9 @@ const props = defineProps<{
   visible: boolean;
   title?: string;
   hint?: string;
+  doneLabel?: string;
+  fallbackLabel?: string;
+  statusBanner?: string;
 }>();
 
 const emit = defineEmits<{
@@ -84,6 +87,9 @@ function shoot() {
           <text>闪光:{{ flash === "auto" ? "自动" : flash === "on" ? "开" : "关" }}</text>
         </view>
       </view>
+      <view v-if="statusBanner" class="live-cam__banner">
+        <text>{{ statusBanner }}</text>
+      </view>
       <view v-if="hint" class="live-cam__hint">
         <text>{{ hint }}</text>
       </view>
@@ -94,13 +100,13 @@ function shoot() {
 
     <view class="live-cam__bottom">
       <view class="live-cam__side" @tap="emit('fallback')">
-        <text class="live-cam__side-txt">系统相机</text>
+        <text class="live-cam__side-txt">{{ fallbackLabel || "系统相机" }}</text>
       </view>
       <view class="live-cam__shutter" :class="{ busy: taking }" @tap="shoot">
         <view class="live-cam__shutter-inner" />
       </view>
-      <view class="live-cam__side" @tap="emit('close')">
-        <text class="live-cam__side-txt">返回</text>
+      <view class="live-cam__side" :class="{ 'live-cam__side--done': !!doneLabel }" @tap="emit('close')">
+        <text class="live-cam__side-txt">{{ doneLabel || "返回" }}</text>
       </view>
     </view>
   </view>
@@ -145,6 +151,17 @@ function shoot() {
   font-size: 24rpx;
   font-weight: 700;
 }
+.live-cam__banner {
+  margin-top: 16rpx;
+  padding: 10rpx 20rpx;
+  border-radius: 999rpx;
+  background: rgba(16, 185, 129, 0.92);
+  color: #ffffff;
+  font-size: 24rpx;
+  font-weight: 800;
+  text-align: center;
+  align-self: center;
+}
 .live-cam__hint {
   margin-top: 20rpx;
   padding: 14rpx 20rpx;
@@ -182,6 +199,9 @@ function shoot() {
   justify-content: center;
   padding: 0 22rpx;
   box-sizing: border-box;
+}
+.live-cam__side--done {
+  background: linear-gradient(135deg, #16a34a 0%, #15803d 100%);
 }
 .live-cam__side-txt {
   font-size: 25rpx;

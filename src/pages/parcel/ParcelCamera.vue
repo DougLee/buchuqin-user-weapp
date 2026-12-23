@@ -95,6 +95,9 @@ const lightboxIndex = ref(0);
 const liveCamOpen = ref(false);
 const liveCamTitle = ref("");
 const liveCamHint = ref("");
+const liveCamBanner = ref("");
+const liveCamDoneLabel = ref("");
+let liveCamBannerTimer: ReturnType<typeof setTimeout> | undefined;
 let liveCamTarget: { kind: "slot"; slot: SlotSpec } | { kind: "delivery" } | null = null;
 const supportsInAppCamera = typeof uni.createCameraContext === "function";
 
@@ -115,6 +118,23 @@ const allPickupReady = computed(() => capturedCount.value === pickupSlots.value.
 const identity = () => `${String(uni.getStorageSync("token") || "")}:${props.orderId}:${props.stage}`;
 let capturedFor = "";
 
+function clearCamBanner() {
+  if (liveCamBannerTimer !== undefined) {
+    clearTimeout(liveCamBannerTimer);
+    liveCamBannerTimer = undefined;
+  }
+  liveCamBanner.value = "";
+}
+
+function flashCamBanner(msg: string) {
+  clearCamBanner();
+  liveCamBanner.value = msg;
+  liveCamBannerTimer = setTimeout(() => {
+    liveCamBanner.value = "";
+    liveCamBannerTimer = undefined;
+  }, 1800);
+}
+
 function resetAll() {
   local.value = "";
   remote.value = "";
@@ -126,6 +146,8 @@ function resetAll() {
   slotUploadFailed.value = false;
   slotErrorMsg.value = "";
   liveCamOpen.value = false;
+  liveCamDoneLabel.value = "";
+  clearCamBanner();
   liveCamTarget = null;
   slotTasks.clear();
   slotSeq.clear();
@@ -220,14 +242,40 @@ async function openSystemCameraFallback() {
   liveCamTarget = null;
 }
 
+function formatSlotCamTitle(slot: SlotSpec) {
+  const prefix = pkgList.value.length > 1 ? `包裹 #${slot.packageIndex + 1} · ` : "";
+  return `${prefix}${slot.title.replace("（必拍）", "")}`;
+}
+
 function onLiveCaptured(path: string) {
+  const prevTarget = liveCamTarget;
   applyCapturedPath(path);
+  // 取件连拍优化：拍完面单照后若还有未拍槽位（如紧接着的全景照），不销毁重建原生 <camera>，0ms 无缝切到下一张！
+  if (prevTarget?.kind === "slot") {
+    const slots = pickupSlots.value;
+    const prevIdx = slots.findIndex((s) => s.key === prevTarget.slot.key);
+    const nextMissing =
+      slots.slice(prevIdx + 1).find((s) => !slotLocals[s.key]) ||
+      slots.find((s) => !slotLocals[s.key]);
+    if (nextMissing) {
+      liveCamTarget = { kind: "slot", slot: nextMissing };
+      liveCamTitle.value = formatSlotCamTitle(nextMissing);
+      liveCamHint.value = nextMissing.caption;
+      liveCamDoneLabel.value = `完成(${capturedCount.value}/${slots.length})`;
+      flashCamBanner(`✓ ${prevTarget.slot.title.replace("（必拍）", "")}已拍，请继续拍${nextMissing.title.replace("（必拍）", "")}`);
+      return;
+    }
+  }
   liveCamOpen.value = false;
+  liveCamDoneLabel.value = "";
+  clearCamBanner();
   liveCamTarget = null;
 }
 
 function closeLiveCamera() {
   liveCamOpen.value = false;
+  liveCamDoneLabel.value = "";
+  clearCamBanner();
   liveCamTarget = null;
 }
 
@@ -235,8 +283,10 @@ async function takeSlot(slot: SlotSpec) {
   if (busy.value || props.disabled) return;
   liveCamTarget = { kind: "slot", slot };
   if (supportsInAppCamera) {
-    liveCamTitle.value = slot.title;
+    clearCamBanner();
+    liveCamTitle.value = formatSlotCamTitle(slot);
     liveCamHint.value = slot.caption;
+    liveCamDoneLabel.value = capturedCount.value > 0 ? `完成(${capturedCount.value}/${pickupSlots.value.length})` : "";
     liveCamOpen.value = true;
     return;
   }
@@ -307,8 +357,10 @@ async function take() {
   if (busy.value) return;
   liveCamTarget = { kind: "delivery" };
   if (supportsInAppCamera) {
+    clearCamBanner();
     liveCamTitle.value = "拍照交付";
     liveCamHint.value = prompt.value;
+    liveCamDoneLabel.value = "";
     liveCamOpen.value = true;
     return;
   }
@@ -489,6 +541,8 @@ async function usePhoto() {
       :visible="liveCamOpen"
       :title="liveCamTitle"
       :hint="liveCamHint"
+      :done-label="liveCamDoneLabel"
+      :status-banner="liveCamBanner"
       @capture="onLiveCaptured"
       @fallback="openSystemCameraFallback"
       @close="closeLiveCamera"
