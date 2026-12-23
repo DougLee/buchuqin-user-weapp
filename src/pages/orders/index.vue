@@ -163,10 +163,7 @@ function formatOrderDate(iso: string) {
   const ms = new Date(iso).getTime();
   if (!Number.isFinite(ms)) return '—';
   const dt = new Date(ms + 8 * 3600000).toISOString();
-  const nowYear = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 4);
-  return dt.slice(0, 4) === nowYear
-    ? `${dt.slice(5, 10)} ${dt.slice(11, 16)}`
-    : `${dt.slice(0, 10)} ${dt.slice(11, 16)}`;
+  return `${dt.slice(0, 10)} ${dt.slice(11, 16)}`;
 }
 onShow(() => { void preloadPayTemplates(); void load(); });
 onHide(() => { generation++; loading.value = false; loadingMore.value = false; });
